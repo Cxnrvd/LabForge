@@ -20,6 +20,7 @@ import {
   type IconCategory,
   type VendorEntry,
 } from "@/lib/icons/catalog";
+import { useVendorCatalogVersion } from "@/lib/icons/use-vendor-catalog";
 import { VendorIconInner } from "@/components/icons/VendorIcon";
 
 interface IconPickerProps {
@@ -29,8 +30,14 @@ interface IconPickerProps {
   onToggle: (id: string) => void;
 }
 
-export function IconPicker({ open, onOpenChange, selected, onToggle }: IconPickerProps) {
+export function IconPicker({
+  open,
+  onOpenChange,
+  selected,
+  onToggle,
+}: IconPickerProps) {
   const [query, setQuery] = React.useState("");
+  const catalogVersion = useVendorCatalogVersion();
   const grouped = React.useMemo(() => {
     const results = searchVendors(query);
     const out = Object.fromEntries(
@@ -38,7 +45,9 @@ export function IconPicker({ open, onOpenChange, selected, onToggle }: IconPicke
     ) as Record<IconCategory, VendorEntry[]>;
     for (const entry of results) out[entry.category].push(entry);
     return out;
-  }, [query]);
+    // catalogVersion is a deliberate trigger: the vendor list can change after the API answers.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [query, catalogVersion]);
 
   const selectedSet = React.useMemo(() => new Set(selected), [selected]);
   const totalMatches = React.useMemo(
@@ -52,8 +61,8 @@ export function IconPicker({ open, onOpenChange, selected, onToggle }: IconPicke
         <DialogHeader>
           <DialogTitle>Add services & tooling</DialogTitle>
           <DialogDescription>
-            Pick the security stack, services, or platforms installed on this node. They appear
-            as logo badges on the canvas.
+            Pick the security stack, services, or platforms installed on this
+            node. They appear as logo badges on the canvas.
           </DialogDescription>
         </DialogHeader>
 

@@ -1,4 +1,6 @@
 {
+  "category": "Active Directory",
+  "difficulty": "beginner",
   "id": "basic-ad",
   "name": "Basic Active Directory",
   "description": "A small Active Directory environment: one domain controller, two domain-joined Windows 10 workstations, and a Kali attacker. Ideal for practicing common AD attack paths such as Kerberoasting, AS-REP roasting, and credential reuse.",

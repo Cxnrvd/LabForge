@@ -1,11 +1,12 @@
 "use client";
 
 import * as React from "react";
+import { Tile } from "@/components/ui/tile";
 import Link from "next/link";
 import { useQueries, useQuery } from "@tanstack/react-query";
 
 import { api } from "@/lib/api/client";
-import { ILLUSTRATIONS } from "@/components/canvas/illustrations";
+import { ILLUSTRATIONS } from "@/components/icons/iso-illustrations";
 import type { LabConfig, NodeType } from "@labforge/schema";
 
 interface Lab {
@@ -128,6 +129,19 @@ export default function MonitorIndex() {
     return map;
   }, [liveLabs, heartbeatQueries]);
 
+  const vmTotals = React.useMemo(() => {
+    let ready = 0;
+    let total = 0;
+    for (const hb of heartbeats.values()) {
+      const c = vmCounts(hb);
+      if (c) {
+        ready += c.ready;
+        total += c.total;
+      }
+    }
+    return total > 0 ? { ready, total } : null;
+  }, [heartbeats]);
+
   const building = labs.filter((l) => normaliseStatus(l.status) === "building");
   const running = labs.filter((l) => normaliseStatus(l.status) === "running");
   const recent = labs
@@ -156,16 +170,19 @@ export default function MonitorIndex() {
       <div className="pagehead">
         <div style={{ flex: 1 }}>
           <h1 className="h1">Labs</h1>
-          <div className="meta mono">
-            {totals.total} total · {totals.running} running · {totals.building} building ·{" "}
-            {totals.stopped} stopped · {totals.failed} failed
-          </div>
         </div>
         <div style={{ display: "flex", gap: 6 }}>
           <Link className="btn primary" href="/build">
             + New Lab
           </Link>
         </div>
+      </div>
+
+      <div className="mb-5 grid gap-3 [grid-template-columns:repeat(auto-fill,minmax(170px,1fr))]">
+        <Tile label="Labs" value={totals.total} />
+        <Tile label="Running" value={totals.running} tone={totals.running > 0 ? "ok" : "default"} hint={vmTotals ? `${vmTotals.ready} of ${vmTotals.total} machines ready` : undefined} />
+        <Tile label="Building" value={totals.building} tone={totals.building > 0 ? "warn" : "default"} />
+        <Tile label="Failed" value={totals.failed} tone={totals.failed > 0 ? "bad" : "default"} />
       </div>
 
       <div style={{ display: "flex", gap: 6, marginBottom: 18, flexWrap: "wrap" }}>
@@ -236,7 +253,7 @@ export default function MonitorIndex() {
                 Running · {running.length}
               </span>
             }
-            note="healthy heartbeats · last 10s"
+            note="from the latest heartbeat"
           />
           <div className="grid12">
             {running.map((lab) => (

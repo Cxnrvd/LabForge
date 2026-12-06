@@ -81,7 +81,8 @@ export function SavedTopologiesGrid() {
             <BookmarkIcon className="h-4 w-4" /> Saved topologies
           </CardTitle>
           <CardDescription className="text-xs">
-            Designs you saved from the canvas — click to load and continue editing.
+            Designs you saved from the canvas — click to load and continue
+            editing.
           </CardDescription>
         </div>
         <Button asChild size="sm" variant="outline" className="h-8">

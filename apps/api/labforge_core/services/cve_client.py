@@ -24,6 +24,7 @@ from typing import Any
 import httpx
 from labforge_schema import CVEEntry, Severity
 
+from labforge_core.services import app_settings
 from labforge_core.services.nvd_cache import lookup_cache, search_cache
 from labforge_core.settings import get_settings
 
@@ -108,8 +109,9 @@ async def _fetch_nvd(params: dict[str, Any]) -> dict[str, Any]:
     """Single-flight HTTP GET with backoff on 429 / 5xx / network errors."""
     settings = get_settings()
     headers: dict[str, str] = {}
-    if settings.nvd_api_key:
-        headers["apiKey"] = settings.nvd_api_key
+    nvd_key = app_settings.nvd_api_key()
+    if nvd_key:
+        headers["apiKey"] = nvd_key
 
     last_exc: Exception | None = None
     for attempt in range(1, _MAX_ATTEMPTS + 1):

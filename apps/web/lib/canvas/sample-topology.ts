@@ -97,6 +97,8 @@ export const SAMPLE_TOPOLOGY: LabConfig = {
       port: null,
       label: "TCP",
       attack_tags: [],
+      bidirectional: false,
+      dashed: false,
     },
     {
       id: "e-fw-target",
@@ -106,6 +108,8 @@ export const SAMPLE_TOPOLOGY: LabConfig = {
       port: 80,
       label: "HTTP",
       attack_tags: [],
+      bidirectional: false,
+      dashed: false,
     },
   ],
 };

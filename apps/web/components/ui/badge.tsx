@@ -18,6 +18,11 @@ const badgeVariants = cva(
         high: "border-transparent bg-orange-600 text-white",
         medium: "border-transparent bg-yellow-500 text-black",
         low: "border-transparent bg-emerald-600 text-white",
+        // State badges. Tinted, readable in light and dark.
+        ok: "border-[hsl(var(--ok)/0.35)] bg-[hsl(var(--ok)/0.12)] text-[hsl(var(--ok))]",
+        warn: "border-[hsl(var(--warn)/0.4)] bg-[hsl(var(--warn)/0.12)] text-[hsl(var(--warn))]",
+        bad: "border-destructive/40 bg-destructive/10 text-destructive",
+        neutral: "border-border bg-muted text-muted-foreground",
       },
     },
     defaultVariants: {
@@ -28,10 +33,18 @@ const badgeVariants = cva(
 
 export interface BadgeProps
   extends React.HTMLAttributes<HTMLDivElement>,
-    VariantProps<typeof badgeVariants> {}
+    VariantProps<typeof badgeVariants> {
+  /** Leading status dot in the badge colour. */
+  dot?: boolean;
+}
 
-function Badge({ className, variant, ...props }: BadgeProps) {
-  return <div className={cn(badgeVariants({ variant }), className)} {...props} />;
+function Badge({ className, variant, dot, children, ...props }: BadgeProps) {
+  return (
+    <div className={cn(badgeVariants({ variant }), dot && "gap-1.5", className)} {...props}>
+      {dot && <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-current" />}
+      {children}
+    </div>
+  );
 }
 
 export { Badge, badgeVariants };

@@ -1,6 +1,8 @@
 """SQLModel database models."""
 
 from labforge_core.models.db import (
+    AppSettings,
+    CatalogOverride,
     Lab,
     LabHeartbeat,
     StoredTopology,
@@ -10,6 +12,8 @@ from labforge_core.models.db import (
 )
 
 __all__ = [
+    "AppSettings",
+    "CatalogOverride",
     "Lab",
     "LabHeartbeat",
     "StoredTopology",

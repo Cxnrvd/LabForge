@@ -24,6 +24,8 @@ def list_all() -> list[TemplateSummary]:
             description=t.description,
             node_count=len(t.nodes),
             edge_count=len(t.edges),
+            category=t.category,
+            difficulty=t.difficulty,
         )
         for t in list_templates()
     ]

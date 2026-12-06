@@ -1,0 +1,945 @@
+[
+  {
+    "id": "splunk",
+    "label": "Splunk Enterprise",
+    "category": "SIEM",
+    "description": "Log search and SIEM platform",
+    "aliases": [
+      "splunk-enterprise",
+      "splunk-uf-receiver"
+    ],
+    "versions": [
+      "9.3.0",
+      "9.2.2",
+      "9.1.5",
+      "8.2.x"
+    ]
+  },
+  {
+    "id": "elastic",
+    "label": "Elastic",
+    "category": "SIEM",
+    "description": "Elastic Security / ELK stack",
+    "aliases": [
+      "elk",
+      "elasticsearch"
+    ],
+    "versions": [
+      "8.15.0",
+      "8.14.3",
+      "8.13.4",
+      "7.17.x"
+    ]
+  },
+  {
+    "id": "elasticstack",
+    "label": "Elastic Stack",
+    "category": "SIEM",
+    "description": "Full ELK observability stack",
+    "aliases": [
+      "elk-stack"
+    ],
+    "versions": []
+  },
+  {
+    "id": "kibana",
+    "label": "Kibana",
+    "category": "SIEM",
+    "description": "Elastic visualisation and dashboards",
+    "aliases": [],
+    "versions": []
+  },
+  {
+    "id": "logstash",
+    "label": "Logstash",
+    "category": "SIEM",
+    "description": "Log ingest pipeline",
+    "aliases": [],
+    "versions": []
+  },
+  {
+    "id": "grafana",
+    "label": "Grafana",
+    "category": "SIEM",
+    "description": "Time-series dashboards",
+    "aliases": [],
+    "versions": [
+      "11.2.0",
+      "11.0.0",
+      "10.4.5",
+      "9.5.x"
+    ]
+  },
+  {
+    "id": "prometheus",
+    "label": "Prometheus",
+    "category": "SIEM",
+    "description": "Metrics scraper and TSDB",
+    "aliases": [],
+    "versions": []
+  },
+  {
+    "id": "ms-sentinel",
+    "label": "Microsoft Sentinel",
+    "category": "SIEM",
+    "description": "Cloud-native SIEM/SOAR",
+    "aliases": [
+      "azure-sentinel",
+      "sentinel"
+    ],
+    "versions": []
+  },
+  {
+    "id": "mde",
+    "label": "Microsoft Defender for Endpoint",
+    "category": "EDR",
+    "description": "Microsoft enterprise EDR",
+    "aliases": [
+      "defender",
+      "msdefender",
+      "microsoft-defender"
+    ],
+    "versions": [
+      "P2-2024.09",
+      "P2-2024.06",
+      "P1-2024.04"
+    ]
+  },
+  {
+    "id": "crowdstrike",
+    "label": "CrowdStrike Falcon",
+    "category": "EDR",
+    "description": "CrowdStrike Falcon EDR",
+    "aliases": [
+      "falcon"
+    ],
+    "versions": []
+  },
+  {
+    "id": "sentinelone",
+    "label": "SentinelOne",
+    "category": "EDR",
+    "description": "SentinelOne Singularity agent",
+    "aliases": [
+      "s1"
+    ],
+    "versions": []
+  },
+  {
+    "id": "sophos",
+    "label": "Sophos Intercept X",
+    "category": "EDR",
+    "description": "Sophos endpoint protection",
+    "aliases": [],
+    "versions": []
+  },
+  {
+    "id": "sysmon",
+    "label": "Sysmon",
+    "category": "Host Monitoring",
+    "description": "Sysinternals system activity monitor",
+    "aliases": [],
+    "versions": []
+  },
+  {
+    "id": "winlogbeat",
+    "label": "Winlogbeat",
+    "category": "Host Monitoring",
+    "description": "Elastic Windows event log shipper",
+    "aliases": [
+      "beats"
+    ],
+    "versions": []
+  },
+  {
+    "id": "wazuh",
+    "label": "Wazuh",
+    "category": "Host Monitoring",
+    "description": "Open-source XDR/SIEM agent",
+    "aliases": [],
+    "versions": [
+      "4.9.0",
+      "4.8.2",
+      "4.7.5",
+      "4.6.0"
+    ]
+  },
+  {
+    "id": "ossec",
+    "label": "OSSEC",
+    "category": "Host Monitoring",
+    "description": "Host intrusion detection",
+    "aliases": [],
+    "versions": []
+  },
+  {
+    "id": "falco",
+    "label": "Falco",
+    "category": "Host Monitoring",
+    "description": "Runtime kernel-event detection",
+    "aliases": [],
+    "versions": []
+  },
+  {
+    "id": "snort",
+    "label": "Snort",
+    "category": "IDS/NSM",
+    "description": "Cisco Snort IDS/IPS",
+    "aliases": [],
+    "versions": []
+  },
+  {
+    "id": "suricata",
+    "label": "Suricata",
+    "category": "IDS/NSM",
+    "description": "Multi-threaded IDS/IPS",
+    "aliases": [],
+    "versions": []
+  },
+  {
+    "id": "zeek",
+    "label": "Zeek",
+    "category": "IDS/NSM",
+    "description": "Bro/Zeek network analysis framework",
+    "aliases": [
+      "bro"
+    ],
+    "versions": []
+  },
+  {
+    "id": "wireshark",
+    "label": "Wireshark",
+    "category": "IDS/NSM",
+    "description": "Packet analyser",
+    "aliases": [],
+    "versions": []
+  },
+  {
+    "id": "apache",
+    "label": "Apache HTTP Server",
+    "category": "Web Server",
+    "description": "Apache 2 web server",
+    "aliases": [],
+    "versions": []
+  },
+  {
+    "id": "nginx",
+    "label": "nginx",
+    "category": "Web Server",
+    "description": "Reverse proxy / web server",
+    "aliases": [],
+    "versions": []
+  },
+  {
+    "id": "mysql",
+    "label": "MySQL",
+    "category": "Database",
+    "description": "MySQL relational database",
+    "aliases": [],
+    "versions": []
+  },
+  {
+    "id": "postgresql",
+    "label": "PostgreSQL",
+    "category": "Database",
+    "description": "PostgreSQL relational database",
+    "aliases": [
+      "postgres"
+    ],
+    "versions": []
+  },
+  {
+    "id": "mssql",
+    "label": "Microsoft SQL Server",
+    "category": "Database",
+    "description": "Microsoft SQL Server",
+    "aliases": [
+      "sql-server"
+    ],
+    "versions": []
+  },
+  {
+    "id": "mongodb",
+    "label": "MongoDB",
+    "category": "Database",
+    "description": "Document database",
+    "aliases": [],
+    "versions": []
+  },
+  {
+    "id": "redis",
+    "label": "Redis",
+    "category": "Database",
+    "description": "In-memory data store",
+    "aliases": [],
+    "versions": []
+  },
+  {
+    "id": "docker",
+    "label": "Docker",
+    "category": "Container",
+    "description": "Container runtime",
+    "aliases": [],
+    "versions": []
+  },
+  {
+    "id": "kubernetes",
+    "label": "Kubernetes",
+    "category": "Container",
+    "description": "Container orchestrator",
+    "aliases": [
+      "k8s"
+    ],
+    "versions": []
+  },
+  {
+    "id": "podman",
+    "label": "Podman",
+    "category": "Container",
+    "description": "Daemonless container engine",
+    "aliases": [],
+    "versions": []
+  },
+  {
+    "id": "trivy",
+    "label": "Trivy",
+    "category": "Container",
+    "description": "Container vulnerability scanner",
+    "aliases": [],
+    "versions": []
+  },
+  {
+    "id": "github",
+    "label": "GitHub",
+    "category": "DevOps",
+    "description": "Source control hosting",
+    "aliases": [],
+    "versions": []
+  },
+  {
+    "id": "gitlab",
+    "label": "GitLab",
+    "category": "DevOps",
+    "description": "Self-hosted GitLab",
+    "aliases": [],
+    "versions": []
+  },
+  {
+    "id": "jenkins",
+    "label": "Jenkins",
+    "category": "DevOps",
+    "description": "CI/CD orchestrator",
+    "aliases": [],
+    "versions": []
+  },
+  {
+    "id": "ansible",
+    "label": "Ansible",
+    "category": "DevOps",
+    "description": "Config management",
+    "aliases": [],
+    "versions": []
+  },
+  {
+    "id": "terraform",
+    "label": "Terraform",
+    "category": "DevOps",
+    "description": "Infra-as-code",
+    "aliases": [],
+    "versions": []
+  },
+  {
+    "id": "active-directory",
+    "label": "Active Directory",
+    "category": "Identity",
+    "description": "Microsoft AD DS",
+    "aliases": [
+      "ad-domain-services",
+      "ad",
+      "addc"
+    ],
+    "versions": []
+  },
+  {
+    "id": "keycloak",
+    "label": "Keycloak",
+    "category": "Identity",
+    "description": "Open-source identity provider",
+    "aliases": [],
+    "versions": []
+  },
+  {
+    "id": "okta",
+    "label": "Okta",
+    "category": "Identity",
+    "description": "Hosted identity provider",
+    "aliases": [],
+    "versions": []
+  },
+  {
+    "id": "auth0",
+    "label": "Auth0",
+    "category": "Identity",
+    "description": "Auth-as-a-service",
+    "aliases": [],
+    "versions": []
+  },
+  {
+    "id": "vault",
+    "label": "HashiCorp Vault",
+    "category": "Identity",
+    "description": "Secrets management",
+    "aliases": [],
+    "versions": []
+  },
+  {
+    "id": "cisco",
+    "label": "Cisco IOS",
+    "category": "Network",
+    "description": "Cisco routing/switching",
+    "aliases": [],
+    "versions": []
+  },
+  {
+    "id": "pfsense",
+    "label": "pfSense",
+    "category": "Network",
+    "description": "FreeBSD-based firewall",
+    "aliases": [],
+    "versions": []
+  },
+  {
+    "id": "opnsense",
+    "label": "OPNsense",
+    "category": "Network",
+    "description": "OPNsense firewall",
+    "aliases": [],
+    "versions": []
+  },
+  {
+    "id": "frr",
+    "label": "FRRouting",
+    "category": "Network",
+    "description": "OSPF / BGP routing suite",
+    "aliases": [
+      "ospf",
+      "bgp"
+    ],
+    "versions": []
+  },
+  {
+    "id": "kali",
+    "label": "Kali Linux",
+    "category": "Offensive",
+    "description": "Offensive security distro",
+    "aliases": [
+      "kali-rolling"
+    ],
+    "versions": []
+  },
+  {
+    "id": "metasploit",
+    "label": "Metasploit",
+    "category": "Offensive",
+    "description": "Exploitation framework",
+    "aliases": [],
+    "versions": []
+  },
+  {
+    "id": "burpsuite",
+    "label": "Burp Suite",
+    "category": "Offensive",
+    "description": "Web pentest proxy",
+    "aliases": [
+      "burp"
+    ],
+    "versions": []
+  },
+  {
+    "id": "impacket",
+    "label": "Impacket",
+    "category": "Offensive",
+    "description": "Python network protocol toolkit",
+    "aliases": [],
+    "versions": []
+  },
+  {
+    "id": "bloodhound",
+    "label": "BloodHound",
+    "category": "Offensive",
+    "description": "AD attack-path mapper",
+    "aliases": [],
+    "versions": []
+  },
+  {
+    "id": "hackthebox",
+    "label": "Hack The Box",
+    "category": "Offensive",
+    "description": "HTB-style scenario",
+    "aliases": [
+      "htb"
+    ],
+    "versions": []
+  },
+  {
+    "id": "tryhackme",
+    "label": "TryHackMe",
+    "category": "Offensive",
+    "description": "THM-style scenario",
+    "aliases": [
+      "thm"
+    ],
+    "versions": []
+  },
+  {
+    "id": "ubuntu",
+    "label": "Ubuntu",
+    "category": "OS",
+    "description": "Ubuntu Linux",
+    "aliases": [],
+    "versions": []
+  },
+  {
+    "id": "debian",
+    "label": "Debian",
+    "category": "OS",
+    "description": "Debian Linux",
+    "aliases": [],
+    "versions": []
+  },
+  {
+    "id": "centos",
+    "label": "CentOS",
+    "category": "OS",
+    "description": "CentOS Stream",
+    "aliases": [],
+    "versions": []
+  },
+  {
+    "id": "alpine",
+    "label": "Alpine Linux",
+    "category": "OS",
+    "description": "Musl-based minimal Linux",
+    "aliases": [
+      "alpinelinux"
+    ],
+    "versions": []
+  },
+  {
+    "id": "windows",
+    "label": "Windows",
+    "category": "OS",
+    "description": "Microsoft Windows",
+    "aliases": [
+      "windows-10",
+      "windows-11",
+      "windows-server"
+    ],
+    "versions": [
+      "11 24H2",
+      "11 23H2",
+      "10 22H2",
+      "Server 2022",
+      "Server 2019"
+    ]
+  },
+  {
+    "id": "siemens-simatic",
+    "label": "Siemens SIMATIC",
+    "category": "ICS / SCADA",
+    "description": "S7-1200 / S7-1500 PLC family",
+    "aliases": [
+      "s7-1500",
+      "s7-1200",
+      "simatic"
+    ],
+    "versions": [
+      "TIA Portal V19",
+      "TIA Portal V18",
+      "TIA Portal V17"
+    ]
+  },
+  {
+    "id": "schneider-modicon",
+    "label": "Schneider Modicon",
+    "category": "ICS / SCADA",
+    "description": "Schneider Electric M580/M340 PLCs",
+    "aliases": [
+      "modicon",
+      "schneider"
+    ],
+    "versions": [
+      "EcoStruxure 15.x",
+      "EcoStruxure 14.x"
+    ]
+  },
+  {
+    "id": "rockwell-allenbradley",
+    "label": "Rockwell Allen-Bradley",
+    "category": "ICS / SCADA",
+    "description": "ControlLogix / CompactLogix PLCs",
+    "aliases": [
+      "controllogix",
+      "compactlogix",
+      "rockwell"
+    ],
+    "versions": [
+      "Studio 5000 v36",
+      "v35",
+      "v34"
+    ]
+  },
+  {
+    "id": "mitsubishi-melsec",
+    "label": "Mitsubishi MELSEC",
+    "category": "ICS / SCADA",
+    "description": "MELSEC iQ-R / iQ-F PLC family",
+    "aliases": [],
+    "versions": [
+      "GX Works3 1.090",
+      "1.085"
+    ]
+  },
+  {
+    "id": "openplc",
+    "label": "OpenPLC",
+    "category": "ICS / SCADA",
+    "description": "Open-source IEC 61131-3 PLC runtime",
+    "aliases": [],
+    "versions": [
+      "v3",
+      "v2"
+    ]
+  },
+  {
+    "id": "rapidscada",
+    "label": "Rapid SCADA",
+    "category": "ICS / SCADA",
+    "description": "Open-source SCADA HMI",
+    "aliases": [],
+    "versions": [
+      "6.1",
+      "6.0",
+      "5.8"
+    ]
+  },
+  {
+    "id": "modbus-tcp",
+    "label": "Modbus TCP",
+    "category": "ICS / SCADA",
+    "description": "Industrial fieldbus protocol",
+    "aliases": [
+      "modbus",
+      "modbus-master"
+    ],
+    "versions": []
+  },
+  {
+    "id": "opcua",
+    "label": "OPC UA",
+    "category": "ICS / SCADA",
+    "description": "OPC Unified Architecture",
+    "aliases": [
+      "opc-ua"
+    ],
+    "versions": []
+  },
+  {
+    "id": "snap7",
+    "label": "snap7 Server",
+    "category": "ICS / SCADA",
+    "description": "Siemens S7 emulator for testing",
+    "aliases": [],
+    "versions": []
+  },
+  {
+    "id": "ignition",
+    "label": "Ignition SCADA",
+    "category": "ICS / SCADA",
+    "description": "Inductive Automation Ignition",
+    "aliases": [],
+    "versions": [
+      "8.1.40",
+      "8.1.35",
+      "8.1.30"
+    ]
+  },
+  {
+    "id": "openai",
+    "label": "OpenAI API",
+    "category": "AI / ML",
+    "description": "GPT-4o / o-series API endpoint",
+    "aliases": [
+      "gpt-4",
+      "chatgpt"
+    ],
+    "versions": [
+      "o1-preview",
+      "gpt-4o",
+      "gpt-4o-mini",
+      "gpt-3.5-turbo"
+    ]
+  },
+  {
+    "id": "anthropic",
+    "label": "Anthropic Claude API",
+    "category": "AI / ML",
+    "description": "Claude 3.5 family API",
+    "aliases": [
+      "claude"
+    ],
+    "versions": [
+      "claude-3-5-sonnet",
+      "claude-3-opus",
+      "claude-3-haiku"
+    ]
+  },
+  {
+    "id": "google-gemini",
+    "label": "Google Gemini API",
+    "category": "AI / ML",
+    "description": "Gemini Pro / Flash family",
+    "aliases": [
+      "gemini"
+    ],
+    "versions": [
+      "1.5-pro",
+      "1.5-flash",
+      "1.0-pro"
+    ]
+  },
+  {
+    "id": "ollama",
+    "label": "Ollama",
+    "category": "AI / ML",
+    "description": "Local LLM runner",
+    "aliases": [],
+    "versions": [
+      "0.4.0",
+      "0.3.14",
+      "0.3.0"
+    ]
+  },
+  {
+    "id": "llama",
+    "label": "Meta Llama",
+    "category": "AI / ML",
+    "description": "Open-weight Llama family",
+    "aliases": [
+      "llama3",
+      "meta-llama"
+    ],
+    "versions": [
+      "3.3-70B",
+      "3.2-11B",
+      "3.1-405B",
+      "3.1-70B",
+      "3-8B"
+    ]
+  },
+  {
+    "id": "huggingface",
+    "label": "Hugging Face",
+    "category": "AI / ML",
+    "description": "Model hub / inference endpoints",
+    "aliases": [
+      "hf"
+    ],
+    "versions": []
+  },
+  {
+    "id": "langchain",
+    "label": "LangChain",
+    "category": "AI / ML",
+    "description": "LLM application framework",
+    "aliases": [],
+    "versions": [
+      "0.3.x",
+      "0.2.x",
+      "0.1.x"
+    ]
+  },
+  {
+    "id": "pytorch",
+    "label": "PyTorch",
+    "category": "AI / ML",
+    "description": "Deep learning framework",
+    "aliases": [],
+    "versions": [
+      "2.5",
+      "2.4",
+      "2.3"
+    ]
+  },
+  {
+    "id": "tensorflow",
+    "label": "TensorFlow",
+    "category": "AI / ML",
+    "description": "Google ML framework",
+    "aliases": [],
+    "versions": [
+      "2.18",
+      "2.17",
+      "2.16"
+    ]
+  },
+  {
+    "id": "scikit-learn",
+    "label": "scikit-learn",
+    "category": "AI / ML",
+    "description": "Classical ML toolkit",
+    "aliases": [],
+    "versions": [
+      "1.5.x",
+      "1.4.x"
+    ]
+  },
+  {
+    "id": "keras",
+    "label": "Keras",
+    "category": "AI / ML",
+    "description": "High-level neural-net API",
+    "aliases": [],
+    "versions": [
+      "3.6",
+      "3.5"
+    ]
+  },
+  {
+    "id": "vllm",
+    "label": "vLLM",
+    "category": "AI / ML",
+    "description": "High-throughput LLM inference",
+    "aliases": [],
+    "versions": [
+      "0.6.x",
+      "0.5.x"
+    ]
+  },
+  {
+    "id": "ai-jailbreak-detector",
+    "label": "Prompt-Injection Detector",
+    "category": "AI / ML",
+    "description": "LLM red-team eval suite",
+    "aliases": [
+      "garak",
+      "prompt-injection"
+    ],
+    "versions": []
+  },
+  {
+    "id": "mediamtx",
+    "label": "MediaMTX",
+    "category": "Camera / IoT",
+    "description": "RTSP / RTMP / WebRTC server",
+    "aliases": [
+      "rtsp-simple-server",
+      "rtsp-server"
+    ],
+    "versions": [
+      "1.9.x",
+      "1.8.x"
+    ]
+  },
+  {
+    "id": "motion",
+    "label": "Motion",
+    "category": "Camera / IoT",
+    "description": "Linux motion-detection CCTV daemon",
+    "aliases": [],
+    "versions": [
+      "4.6.x",
+      "4.5.x"
+    ]
+  },
+  {
+    "id": "frigate",
+    "label": "Frigate NVR",
+    "category": "Camera / IoT",
+    "description": "ML-aware home/SMB NVR",
+    "aliases": [],
+    "versions": [
+      "0.14",
+      "0.13"
+    ]
+  },
+  {
+    "id": "hikvision",
+    "label": "Hikvision",
+    "category": "Camera / IoT",
+    "description": "Hikvision IP camera firmware",
+    "aliases": [],
+    "versions": []
+  },
+  {
+    "id": "dahua",
+    "label": "Dahua",
+    "category": "Camera / IoT",
+    "description": "Dahua IP camera firmware",
+    "aliases": [],
+    "versions": []
+  },
+  {
+    "id": "mqtt",
+    "label": "MQTT Broker",
+    "category": "Camera / IoT",
+    "description": "Mosquitto / EMQX MQTT broker",
+    "aliases": [
+      "mosquitto",
+      "emqx"
+    ],
+    "versions": []
+  },
+  {
+    "id": "influxdb",
+    "label": "InfluxDB",
+    "category": "Observability",
+    "description": "Time-series database",
+    "aliases": [],
+    "versions": [
+      "3.0",
+      "2.7",
+      "1.11"
+    ]
+  },
+  {
+    "id": "clickhouse",
+    "label": "ClickHouse",
+    "category": "Observability",
+    "description": "Column store analytics DB",
+    "aliases": [],
+    "versions": [
+      "24.10",
+      "24.8"
+    ]
+  },
+  {
+    "id": "neo4j",
+    "label": "Neo4j",
+    "category": "Observability",
+    "description": "Graph DB (BloodHound backend)",
+    "aliases": [],
+    "versions": [
+      "5.x",
+      "4.4"
+    ]
+  },
+  {
+    "id": "cloudflare",
+    "label": "Cloudflare",
+    "category": "Observability",
+    "description": "Edge / WAF",
+    "aliases": [],
+    "versions": []
+  },
+  {
+    "id": "google-cloud",
+    "label": "Google Cloud",
+    "category": "Observability",
+    "description": "GCP project / VPC",
+    "aliases": [
+      "gcp"
+    ],
+    "versions": []
+  }
+]

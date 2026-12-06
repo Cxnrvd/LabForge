@@ -141,3 +141,64 @@ export function layoutTopology(
 
   return out;
 }
+
+/* ------------------------------------------------------------------ zones */
+
+export const LAYOUT_NODE_W = 104;
+export const LAYOUT_NODE_H = 100;
+
+export interface LayoutBox {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export interface LayoutZone {
+  id: string;
+  box: LayoutBox;
+}
+
+const inside = (b: LayoutBox, x: number, y: number): boolean =>
+  x >= b.x && y >= b.y && x <= b.x + b.width && y <= b.y + b.height;
+
+const area = (b: LayoutBox): number => b.width * b.height;
+
+/**
+ * After nodes moved, grow or shrink each zone to wrap the nodes it held before the move.
+ * `before` holds the node centres and zone boxes from before the layout ran. Nested zones are
+ * handled smallest first, so an outer zone wraps the new box of every zone that was inside it.
+ * Zones that held nothing stay where they are.
+ */
+export function fitZonesToNodes(
+  zones: readonly LayoutZone[],
+  beforeCentres: ReadonlyMap<string, { x: number; y: number }>,
+  after: ReadonlyMap<string, { x: number; y: number }>,
+  pad = 36,
+  headerPad = 48,
+): LayoutZone[] {
+  const sorted = [...zones].sort((a, b) => area(a.box) - area(b.box));
+  const next = new Map<string, LayoutBox>();
+  for (const z of sorted) {
+    const rects: LayoutBox[] = [];
+    for (const [id, c] of beforeCentres) {
+      const p = after.get(id);
+      if (p && inside(z.box, c.x, c.y)) rects.push({ x: p.x, y: p.y, width: LAYOUT_NODE_W, height: LAYOUT_NODE_H });
+    }
+    for (const other of sorted) {
+      if (other.id === z.id || area(other.box) >= area(z.box)) continue;
+      const nb = next.get(other.id);
+      if (nb && inside(z.box, other.box.x + other.box.width / 2, other.box.y + other.box.height / 2)) rects.push(nb);
+    }
+    if (rects.length === 0) {
+      next.set(z.id, z.box);
+      continue;
+    }
+    const x0 = Math.min(...rects.map((r) => r.x)) - pad;
+    const y0 = Math.min(...rects.map((r) => r.y)) - headerPad;
+    const x1 = Math.max(...rects.map((r) => r.x + r.width)) + pad;
+    const y1 = Math.max(...rects.map((r) => r.y + r.height)) + pad;
+    next.set(z.id, { x: x0, y: y0, width: x1 - x0, height: y1 - y0 });
+  }
+  return zones.map((z) => ({ id: z.id, box: next.get(z.id) ?? z.box }));
+}

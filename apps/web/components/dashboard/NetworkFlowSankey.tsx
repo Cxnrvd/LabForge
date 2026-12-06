@@ -5,7 +5,13 @@ import { useQuery } from "@tanstack/react-query";
 import { Cable } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import type { LabConfig } from "@labforge/schema";
@@ -32,7 +38,9 @@ export function NetworkFlowSankey() {
       if (!templates) return [];
       const all = await Promise.all(
         templates.map((t) =>
-          fetch(`/api/v1/templates/${t.id}`).then((r) => r.json() as Promise<LabConfig>),
+          fetch(`/api/v1/templates/${t.id}`).then(
+            (r) => r.json() as Promise<LabConfig>,
+          ),
         ),
       );
       return all;
@@ -42,13 +50,19 @@ export function NetworkFlowSankey() {
 
   // Compute degree (in+out) per (lab, host)
   const rows = React.useMemo(() => {
-    if (!topologies) return [] as Array<{
+    if (!topologies)
+      return [] as Array<{
+        lab: string;
+        host: string;
+        protocol: string;
+        degree: number;
+      }>;
+    const out: Array<{
       lab: string;
       host: string;
       protocol: string;
       degree: number;
-    }>;
-    const out: Array<{ lab: string; host: string; protocol: string; degree: number }> = [];
+    }> = [];
     for (const t of topologies) {
       const counts = new Map<string, number>();
       for (const e of t.edges) {
@@ -58,8 +72,15 @@ export function NetworkFlowSankey() {
       for (const [host, degree] of counts) {
         const node = t.nodes.find((n) => n.id === host);
         if (!node) continue;
-        const proto = t.edges.find((e) => e.source === host || e.target === host)?.protocol ?? "tcp";
-        out.push({ lab: t.name, host: node.config.hostname, protocol: proto, degree });
+        const proto =
+          t.edges.find((e) => e.source === host || e.target === host)
+            ?.protocol ?? "tcp";
+        out.push({
+          lab: t.name,
+          host: node.config.hostname,
+          protocol: proto,
+          degree,
+        });
       }
     }
     out.sort((a, b) => b.degree - a.degree);
@@ -73,8 +94,8 @@ export function NetworkFlowSankey() {
           <Cable className="h-4 w-4" /> Top edges
         </CardTitle>
         <CardDescription className="text-xs">
-          Hosts with the most connections across saved topologies. v2 will swap this for
-          live tcpdump flows.
+          Hosts with the most connections across saved topologies. v2 will swap
+          this for live tcpdump flows.
         </CardDescription>
       </CardHeader>
       <CardContent>
@@ -101,7 +122,10 @@ export function NetworkFlowSankey() {
                       </Badge>
                     </td>
                     <td className="py-1 pr-2">
-                      <Badge variant="outline" className="text-[10px] uppercase">
+                      <Badge
+                        variant="outline"
+                        className="text-[10px] uppercase"
+                      >
                         {r.protocol}
                       </Badge>
                     </td>

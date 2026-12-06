@@ -1,4 +1,6 @@
 {
+  "category": "Web and apps",
+  "difficulty": "advanced",
   "id": "llm-red-team-range",
   "name": "LLM Red Team Range",
   "description": "Self-contained range for prompt-injection, jailbreak, and exfiltration practice. Boots end-to-end with `vagrant up`: an Ollama host running Llama 3.2-3B (small enough to fit on a laptop — swap to llama3.1:70b later if you have the RAM), a LangChain RAG agent, a customer chatbot API fronting OpenAI + Anthropic, a vector DB, a single-node Wazuh manager watching the bastion, and a Kali attacker with garak. Total RAM ~13 GB.",

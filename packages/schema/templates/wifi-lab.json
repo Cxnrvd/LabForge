@@ -188,5 +188,7 @@
       "port": null,
       "label": "802.11 (over-the-air, second AP)"
     }
-  ]
+  ],
+  "category": "WiFi",
+  "difficulty": "intermediate"
 }

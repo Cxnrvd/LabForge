@@ -82,6 +82,36 @@ class TemplateSummary(BaseModel):
     description: str
     node_count: int
     edge_count: int
+    category: str | None = None
+    difficulty: Literal["beginner", "intermediate", "advanced"] | None = None
+
+
+class VendorInstallers(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    linux: bool
+    windows: bool
+    docker: bool
+
+
+class VendorEntry(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    id: str
+    label: str
+    category: str
+    description: str
+    aliases: list[str] = []
+    versions: list[str] = []
+    templates: int
+    images: int
+    installers: VendorInstallers
+    hidden: bool = False
+    pinned_image: str | None = None
+
+
+class VendorOverrideIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    hidden: bool = False
+    pinned_image: str | None = Field(default=None, max_length=256)
 
 
 class LabSummary(BaseModel):

@@ -1,4 +1,6 @@
 {
+  "category": "ICS and OT",
+  "difficulty": "advanced",
   "id": "smart-factory",
   "name": "Smart Factory (ICS Monitoring)",
   "description": "An OT/IT segmented factory ready to `vagrant up` end-to-end. 2 PLCs running OpenPLC over Modbus TCP, an HMI workstation running Rapid SCADA on Linux, 2 IP cameras streaming via MediaMTX (Hikvision + Dahua flavours), a single-node Wazuh manager, an engineering workstation with the OpenPLC editor, an IT/OT firewall, and a Kali red-teamer. All Linux base boxes — first `vagrant up` takes ~10 minutes for box downloads and another 5-8 minutes for provisioning. Total RAM ~12 GB.",

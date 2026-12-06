@@ -1,0 +1,98 @@
+"use client";
+
+import * as React from "react";
+import { useQuery } from "@tanstack/react-query";
+
+import { Button } from "@/components/ui/button";
+import { Callout } from "@/components/ui/callout";
+import { api, type BuildPhasesPayload } from "@/lib/api/client";
+import { useLabActions } from "@/lib/lab-actions";
+import type { LabConfig } from "@labforge/schema";
+
+interface Props {
+  labId: number;
+  labName: string;
+  provider: string;
+  topology: LabConfig | undefined;
+  phases: BuildPhasesPayload | undefined;
+  exitCode: number | null | undefined;
+  /** Newest last. */
+  logLines: string[];
+}
+
+/** What went wrong in a failed build: the stage, the exit code, the end of the log and a retry. */
+export function FailedBuildCard({
+  labId,
+  labName,
+  provider,
+  topology,
+  phases,
+  exitCode,
+  logLines,
+}: Props): React.ReactElement {
+  // The first machine that never reached ready is where the build stopped.
+  const stuck = Object.entries(phases?.per_vm ?? {}).find(
+    ([, p]) => p !== "ready",
+  );
+  const windowsGuests = (topology?.nodes ?? []).filter((n) =>
+    String(n.config.os).startsWith("windows"),
+  ).length;
+  const pre = useQuery({
+    queryKey: ["preflight-windows", windowsGuests],
+    queryFn: () => api.preflight({ windowsGuests }),
+    enabled: windowsGuests > 0,
+    retry: 0,
+  });
+  const kvm = pre.data?.checks.find((c) => c.id === "kvm" && c.status !== "ok");
+
+  const { start } = useLabActions();
+  const tail = logLines.slice(-12);
+
+  return (
+    <div className="mb-5 space-y-3 rounded-xl border border-destructive/40 bg-destructive/5 p-4 text-sm">
+      <div className="flex flex-wrap items-center gap-3">
+        <strong className="text-destructive">Build failed</strong>
+        <span className="text-muted-foreground">
+          {stuck ? (
+            <>
+              Stopped at{" "}
+              <span className="font-mono text-foreground">{stuck[0]}</span>{" "}
+              during{" "}
+              <span className="font-mono text-foreground">{stuck[1]}</span>.
+            </>
+          ) : (
+            "No stage data was recorded."
+          )}
+        </span>
+        <span className="text-muted-foreground">
+          Exit code{" "}
+          <span className="font-mono text-foreground">
+            {exitCode != null ? exitCode : "unknown"}
+          </span>
+        </span>
+        <Button
+          className="ml-auto"
+          size="sm"
+          disabled={start.isPending}
+          onClick={() => start.mutate({ id: labId, name: labName, provider })}
+        >
+          {start.isPending ? "Starting" : "Retry start"}
+        </Button>
+      </div>
+      {kvm && (
+        <Callout tone="warn" title="Windows guests need /dev/kvm">
+          {kvm.detail}
+          {kvm.fix ? (
+            <code className="mt-1 block font-mono text-xs">{kvm.fix}</code>
+          ) : null}
+        </Callout>
+      )}
+      <pre
+        className="max-h-56 overflow-auto rounded-lg border border-border bg-background p-3 font-mono text-xs leading-relaxed whitespace-pre-wrap break-words"
+        aria-label="End of the build log"
+      >
+        {tail.length === 0 ? "No log output yet." : tail.join("\n")}
+      </pre>
+    </div>
+  );
+}

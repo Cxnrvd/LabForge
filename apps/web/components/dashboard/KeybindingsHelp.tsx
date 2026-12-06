@@ -1,6 +1,13 @@
 "use client";
 
 import * as React from "react";
+import {
+  SHORTCUTS,
+  effectiveCombo,
+  formatCombo,
+  isMac,
+  useShortcutStore,
+} from "@/lib/shortcuts";
 
 import {
   Dialog,
@@ -15,20 +22,13 @@ interface Binding {
   description: string;
 }
 
-const GROUPS: { name: string; bindings: Binding[] }[] = [
-  {
-    name: "Anywhere",
-    bindings: [
-      { combo: ["⌘", "K"], description: "Open command palette" },
-      { combo: ["?"], description: "Show this dialog" },
-    ],
-  },
+/** Fixed bindings that cannot be rebound. */
+const FIXED: { name: string; bindings: Binding[] }[] = [
   {
     name: "Canvas (/build)",
     bindings: [
-      { combo: ["⌫"], description: "Delete selected node / edge" },
-      { combo: ["⌘", "Z"], description: "Undo" },
-      { combo: ["⇧", "⌘", "Z"], description: "Redo" },
+      { combo: ["Backspace"], description: "Delete selected node or edge" },
+      { combo: ["Esc"], description: "Clear the selection" },
       { combo: ["Drag handle"], description: "Connect two nodes" },
     ],
   },
@@ -41,23 +41,50 @@ const GROUPS: { name: string; bindings: Binding[] }[] = [
   },
 ];
 
+function useGroups(): { name: string; bindings: Binding[] }[] {
+  const overrides = useShortcutStore((s) => s.overrides);
+  const [mac, setMac] = React.useState(false);
+  React.useEffect(() => setMac(isMac()), []);
+  const rebindable = (scope: "Anywhere" | "Canvas"): Binding[] =>
+    SHORTCUTS.filter((d) => d.scope === scope).map((d) => ({
+      combo: formatCombo(effectiveCombo(d.id, overrides), mac),
+      description: d.label,
+    }));
+  return [
+    {
+      name: "Anywhere",
+      bindings: [
+        ...rebindable("Anywhere"),
+        { combo: ["["], description: "Collapse or expand the sidebar" },
+        { combo: ["↑", "↓"], description: "Move through the sidebar links" },
+      ],
+    },
+    {
+      name: "Canvas (/build)",
+      bindings: [...rebindable("Canvas"), ...FIXED[0]!.bindings],
+    },
+    FIXED[1]!,
+  ];
+}
+
 interface KeybindingsHelpProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }
 
 export function KeybindingsHelp({ open, onOpenChange }: KeybindingsHelpProps) {
+  const groups = useGroups();
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-md">
         <DialogHeader>
           <DialogTitle>Keyboard shortcuts</DialogTitle>
           <DialogDescription>
-            Quick reference. Cmd is shown for Mac; use Ctrl on Windows/Linux.
+            Quick reference. Change the rebindable ones in Settings.
           </DialogDescription>
         </DialogHeader>
         <div className="space-y-4">
-          {GROUPS.map((group) => (
+          {groups.map((group) => (
             <div key={group.name}>
               <p className="mb-1.5 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
                 {group.name}

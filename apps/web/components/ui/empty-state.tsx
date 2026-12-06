@@ -14,6 +14,10 @@ interface EmptyStateProps {
     onClick?: () => void;
     href?: string;
   };
+  secondaryAction?: {
+    label: string;
+    href: string;
+  };
   className?: string;
 }
 
@@ -27,6 +31,7 @@ export function EmptyState({
   title,
   description,
   action,
+  secondaryAction,
   className,
 }: EmptyStateProps) {
   return (
@@ -44,13 +49,33 @@ export function EmptyState({
       <div className="space-y-1">
         <h3 className="text-sm font-semibold">{title}</h3>
         {description && (
-          <p className="max-w-md text-xs text-muted-foreground">{description}</p>
+          <p className="max-w-md text-xs text-muted-foreground">
+            {description}
+          </p>
         )}
       </div>
-      {action && (
-        <Button asChild={!!action.href} variant="outline" size="sm" onClick={action.onClick}>
-          {action.href ? <a href={action.href}>{action.label}</a> : action.label}
-        </Button>
+      {(action || secondaryAction) && (
+        <div className="flex flex-wrap justify-center gap-2">
+          {action && (
+            <Button
+              asChild={!!action.href}
+              variant="outline"
+              size="sm"
+              onClick={action.onClick}
+            >
+              {action.href ? (
+                <a href={action.href}>{action.label}</a>
+              ) : (
+                action.label
+              )}
+            </Button>
+          )}
+          {secondaryAction && (
+            <Button asChild variant="outline" size="sm">
+              <a href={secondaryAction.href}>{secondaryAction.label}</a>
+            </Button>
+          )}
+        </div>
       )}
     </div>
   );

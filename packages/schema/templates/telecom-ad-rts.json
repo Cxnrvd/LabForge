@@ -1,4 +1,6 @@
 {
+  "category": "Active Directory",
+  "difficulty": "advanced",
   "id": "telecom-ad-rts",
   "name": "Telecom AD Red Team Range",
   "description": "Mirrors the CWL AD-RTS (AD Red Team Specialist) telecom cyber-range topology: a perimeter firewall, an IIS web front-end, an externally-exposed DNS service, a Windows AD forest backed by MSSQL, an Active Directory Certificate Authority, and an Exchange mail server — all driven from a Kali adversary that walks RECON → PRIV-ESC → LATERAL MOVEMENT → DATA EXFIL across the lab. Sized for a single host: 6 Windows VMs at 2 GB each plus the Kali attacker (~14 GB RAM total).",

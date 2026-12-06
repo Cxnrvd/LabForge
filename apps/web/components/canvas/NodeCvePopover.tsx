@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Separator } from "@/components/ui/separator";
 import { lookupVendor, parseRole } from "@/lib/icons/catalog";
+import { useVendorCatalogVersion } from "@/lib/icons/use-vendor-catalog";
 import { useCuratedCves, useRoleCves } from "@/lib/api/hooks";
 import { useTopologyStore } from "@/lib/store/topology-store";
 
@@ -26,6 +27,7 @@ interface NodeCvePopoverProps {
 }
 
 export function NodeCvePopover({ nodeId, role, children }: NodeCvePopoverProps) {
+  useVendorCatalogVersion();
   const [open, setOpen] = React.useState(false);
   const parsed = parseRole(role);
   const vendor = lookupVendor(role);

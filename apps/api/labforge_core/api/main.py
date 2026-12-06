@@ -14,11 +14,22 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from labforge_core.api.browser_guard import BrowserGuardMiddleware
-from labforge_core.api.routers import cves, generate, host, images, labs, templates, topologies
+from labforge_core.api.routers import (
+    cves,
+    generate,
+    host,
+    images,
+    labs,
+    summary,
+    templates,
+    topologies,
+    vendors,
+)
 from labforge_core.api.routers import settings as settings_router
 from labforge_core.logging_setup import configure_logging
 from labforge_core.models import create_db_and_tables, get_session
 from labforge_core.provisioners.role_registry import load_plugins as _load_role_plugins
+from labforge_core.services import app_settings
 from labforge_core.services.build_runner import reattach_daemons, reconcile_orphan_builds
 from labforge_core.settings import get_settings
 
@@ -136,7 +147,7 @@ app.add_middleware(
     # web app actually issues. Add new verbs here when new endpoints
     # require them; "*" interacts badly with allow_credentials=True
     # under spec, and surfaces accidentally-exposed methods.
-    allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=["Authorization", "Content-Type", "Accept", "Origin"],
 )
 
@@ -151,9 +162,14 @@ app.add_middleware(
 
 @app.exception_handler(RequestValidationError)
 async def _validation_handler(_: Request, exc: RequestValidationError) -> JSONResponse:
+    parts: list[str] = []
+    for err in exc.errors():
+        field = ".".join(str(p) for p in err.get("loc", ()) if p != "body" and not isinstance(p, int))
+        msg = str(err.get("msg", "Invalid value")).removeprefix("Value error, ")
+        parts.append(f"{field}: {msg}" if field else msg)
     return JSONResponse(
         status_code=422,
-        content={"detail": str(exc.errors()), "code": "validation_error"},
+        content={"detail": "; ".join(parts) or "Invalid request", "code": "validation_error"},
     )
 
 
@@ -167,7 +183,7 @@ def _health_payload() -> dict[str, object]:
         "status": "ok",
         "version": "0.1.0",
         "auth_required": bool(settings.agent_token),
-        "nvd_key_set": bool(settings.nvd_api_key),
+        "nvd_key_set": bool(app_settings.nvd_api_key()),
     }
 
 
@@ -188,9 +204,11 @@ def health_v1() -> dict[str, object]:
 
 app.include_router(topologies.router, prefix=API_PREFIX)
 app.include_router(templates.router, prefix=API_PREFIX)
+app.include_router(vendors.router, prefix=API_PREFIX)
 app.include_router(generate.router, prefix=API_PREFIX)
 app.include_router(cves.router, prefix=API_PREFIX)
 app.include_router(labs.router, prefix=API_PREFIX)
 app.include_router(host.router, prefix=API_PREFIX)
 app.include_router(images.router, prefix=API_PREFIX)
 app.include_router(settings_router.router, prefix=API_PREFIX)
+app.include_router(summary.router, prefix=API_PREFIX)

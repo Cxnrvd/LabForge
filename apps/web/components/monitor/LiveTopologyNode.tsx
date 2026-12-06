@@ -4,7 +4,7 @@ import * as React from "react";
 import { Handle, Position } from "@xyflow/react";
 
 import type { NodeType, OsType } from "@labforge/schema";
-import { ILLUSTRATIONS } from "@/components/canvas/illustrations";
+import { ILLUSTRATIONS } from "@/components/icons/iso-illustrations";
 import { cn } from "@/lib/utils/cn";
 
 import type { BuildPhase } from "@/lib/api/client";

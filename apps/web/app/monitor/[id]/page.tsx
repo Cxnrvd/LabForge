@@ -8,11 +8,26 @@ import { toast } from "sonner";
 
 import type { LabConfig } from "@labforge/schema";
 import { cn } from "@/lib/utils/cn";
-import { api, type ApiError, type BuildPhasesPayload, type BuildStatusPayload, type LabEndpoint } from "@/lib/api/client";
+import {
+  api,
+  type ApiError,
+  type BuildPhasesPayload,
+  type BuildStatusPayload,
+  type LabEndpoint,
+} from "@/lib/api/client";
 import { useLiveBus, type LiveBusEvent } from "@/lib/api/live-bus";
 import { useImageActions } from "@/lib/api/images";
+import { Button } from "@/components/ui/button";
+import { Chip } from "@/components/ui/chip";
+import { StatusBadge } from "@/components/ui/status-badge";
+import { Tile } from "@/components/ui/tile";
+import { Segmented } from "@/components/ui/segmented";
+import { FailedBuildCard } from "@/components/monitor/FailedBuildCard";
 import { LiveTopologyView } from "@/components/monitor/LiveTopologyView";
-import { TimeScrubber, type ScrubberSample } from "@/components/monitor/TimeScrubber";
+import {
+  TimeScrubber,
+  type ScrubberSample,
+} from "@/components/monitor/TimeScrubber";
 
 interface Lab {
   id: number;
@@ -69,9 +84,11 @@ const TABS: { id: ViewTab; label: string }[] = [
 
 function parseLogLevel(line: string): { level: FeedRow["level"]; src: string } {
   const lower = line.toLowerCase();
-  if (/\b(error|fail|critical|alert)\b/.test(lower)) return { level: "err", src: "log" };
+  if (/\b(error|fail|critical|alert)\b/.test(lower))
+    return { level: "err", src: "log" };
   if (/\bwarn(ing)?\b/.test(lower)) return { level: "warn", src: "log" };
-  if (/==> .*: Running provisioner/.test(line)) return { level: "op", src: "prov" };
+  if (/==> .*: Running provisioner/.test(line))
+    return { level: "op", src: "prov" };
   if (line.startsWith("==>")) return { level: "op", src: "vagrant" };
   return { level: "", src: "log" };
 }
@@ -151,7 +168,9 @@ export default function BuildMonitorPage() {
     setSshFocusHost(hostname);
     setSshOpen(true);
   }, []);
-  const [eventsFilter, setEventsFilter] = React.useState<"" | "op" | "warn" | "err">("");
+  const [eventsFilter, setEventsFilter] = React.useState<
+    "" | "op" | "warn" | "err"
+  >("");
 
   // Heartbeat-derived feed (live event log) — populated from WS.
   const [feed, setFeed] = React.useState<FeedRow[]>([]);
@@ -163,9 +182,8 @@ export default function BuildMonitorPage() {
   const [hbSamples, setHbSamples] = React.useState<
     ScrubberSample<HeartbeatPayload>[]
   >([]);
-  const [scrubbedSample, setScrubbedSample] = React.useState<
-    ScrubberSample<HeartbeatPayload> | null
-  >(null);
+  const [scrubbedSample, setScrubbedSample] =
+    React.useState<ScrubberSample<HeartbeatPayload> | null>(null);
 
   // Tail-of-build-log polling for the Logs tab embed (every 2s).
   const logsTabActive = view === "logs";
@@ -216,7 +234,8 @@ export default function BuildMonitorPage() {
   });
 
   const phase = statusQ.data?.phase ?? "running";
-  const isTerminal = phase === "succeeded" || phase === "failed" || phase === "aborted";
+  const isTerminal =
+    phase === "succeeded" || phase === "failed" || phase === "aborted";
 
   // ----- live bus: build the rolling event feed
   const onLiveEvent = React.useCallback((ev: LiveBusEvent) => {
@@ -258,7 +277,9 @@ export default function BuildMonitorPage() {
     });
   }, []);
 
-  const { status: wsStatus } = useLiveBus(enabled ? id : null, { onEvent: onLiveEvent });
+  const { status: wsStatus } = useLiveBus(enabled ? id : null, {
+    onEvent: onLiveEvent,
+  });
 
   const qc = useQueryClient();
   const { golden: goldenMut } = useImageActions();
@@ -315,7 +336,10 @@ export default function BuildMonitorPage() {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["lab", id] });
       qc.invalidateQueries({ queryKey: ["labs"] });
-      toast.success("Lab paused", { description: "VM state is saved to disk. Press Resume for a fast restore." });
+      toast.success("Lab paused", {
+        description:
+          "VM state is saved to disk. Press Resume for a fast restore.",
+      });
     },
     onError: (err) => {
       toast.error("Could not pause the lab", { description: err.detail });
@@ -329,7 +353,9 @@ export default function BuildMonitorPage() {
       qc.invalidateQueries({ queryKey: ["build-status", id] });
       toast.success("Starting the lab", {
         description:
-          labQ.data?.provider === "docker" ? "Containers are coming back up." : "The VMs are booting/restoring.",
+          labQ.data?.provider === "docker"
+            ? "Containers are coming back up."
+            : "The VMs are booting/restoring.",
       });
     },
     onError: (err) => {
@@ -373,7 +399,9 @@ export default function BuildMonitorPage() {
     mutationFn: () => api.destroyLab(id),
     onSuccess: () => {
       // Stop every poll of this lab first, otherwise they answer 404 while the page navigates away.
-      qc.removeQueries({ predicate: (q) => Array.isArray(q.queryKey) && q.queryKey.includes(id) });
+      qc.removeQueries({
+        predicate: (q) => Array.isArray(q.queryKey) && q.queryKey.includes(id),
+      });
       toast.success("Lab destroyed");
       qc.invalidateQueries({ queryKey: ["labs"] });
       router.push("/labs");
@@ -449,7 +477,12 @@ export default function BuildMonitorPage() {
     .map((n) => n.config.hostname);
   const handleGolden = (): void => {
     const hostName =
-      windowsHosts.length === 1 ? windowsHosts[0] : window.prompt(`Which machine? (${windowsHosts.join(", ")})`, windowsHosts[0]);
+      windowsHosts.length === 1
+        ? windowsHosts[0]
+        : window.prompt(
+            `Which machine? (${windowsHosts.join(", ")})`,
+            windowsHosts[0],
+          );
     if (!hostName || !windowsHosts.includes(hostName)) return;
     const name = window.prompt(
       "Name for the golden image? It is a copy of this machine's disk, kept only on this computer. The machine is stopped while it is copied.",
@@ -459,14 +492,20 @@ export default function BuildMonitorPage() {
     goldenMut.mutate(
       { source_id: `lab:${id}:${hostName}`, name },
       {
-        onSuccess: () => toast.success("Saving the golden image", { description: "Follow it on the Images page." }),
-        onError: (e) => toast.error("Could not save the image", { description: e.message }),
+        onSuccess: () =>
+          toast.success("Saving the golden image", {
+            description: "Follow it on the Images page.",
+          }),
+        onError: (e) =>
+          toast.error("Could not save the image", { description: e.message }),
       },
     );
   };
 
   const canResume =
-    !!lab && ["stopped", "paused", "failed", "partial"].includes(lab.status) && phase !== "running";
+    !!lab &&
+    ["stopped", "paused", "failed", "partial"].includes(lab.status) &&
+    phase !== "running";
   // Vagrant pause = vagrant suspend (RAM state saved to disk, VM powered
   // off). Docker pause = docker compose pause (cgroup-freeze, containers
   // stay resident in memory) — a different mechanism, but available for
@@ -487,125 +526,143 @@ export default function BuildMonitorPage() {
 
   return (
     <main className="page">
-      {/* ---- top strip: title + status badges + actions ---- */}
-      <div
-        style={{
-          display: "flex",
-          alignItems: "center",
-          gap: 12,
-          paddingBottom: 14,
-          marginBottom: 18,
-          borderBottom: "1px solid var(--line)",
-          flexWrap: "wrap",
-        }}
-      >
-        <Link href="/monitor" className="mono" style={{ color: "var(--ink-mute)" }}>
-          labs
+      {/* ---- header: title, state chips, actions ---- */}
+      <div className="mb-5 flex flex-wrap items-center gap-3 border-b border-border pb-4">
+        <Link
+          href="/monitor"
+          className="text-xs text-muted-foreground hover:text-foreground"
+        >
+          Monitor
         </Link>
-        <span className="mono" style={{ color: "var(--ink-faint)" }}>/</span>
-        <b style={{ fontWeight: 500 }}>{lab?.name ?? `lab #${id}`}</b>
-        {lab?.provider && <span className="badge mono">{lab.provider}</span>}
-        <span className={cn("badge", wsHealthy ? "live" : "warn")}>
-          <span className="d" />
-          {wsHealthy ? "Live · WebSocket" : `WS · ${wsStatus}`}
+        <span className="text-muted-foreground" aria-hidden="true">
+          /
         </span>
-        <span className="badge mono">lab #{id}</span>
+        <h1 className="text-base font-semibold">{lab?.name ?? `lab #${id}`}</h1>
+        {lab?.status && <StatusBadge state={lab.status} size="sm" />}
+        {lab?.provider && <Chip>{lab.provider}</Chip>}
+        <Chip
+          className={
+            wsHealthy
+              ? "border-[hsl(var(--ok)/0.5)] text-[hsl(var(--ok))]"
+              : "border-[hsl(var(--warn)/0.5)] text-[hsl(var(--warn))]"
+          }
+        >
+          {wsHealthy ? "Live" : `Live feed ${wsStatus}`}
+        </Chip>
 
-        <div style={{ flex: 1 }} />
-
-        {(endpointsQ.data ?? []).map((ep) =>
-          ep.url ? (
-            <a
-              key={`${ep.host}-${ep.host_port}`}
-              className="btn sm primary"
-              href={ep.url}
-              target="_blank"
-              rel="noreferrer"
-              title={ep.url}
+        <div className="ml-auto flex flex-wrap items-center gap-2">
+          {(endpointsQ.data ?? []).map((ep) =>
+            ep.url ? (
+              <Button key={`${ep.host}-${ep.host_port}`} asChild size="sm">
+                <a
+                  href={ep.url}
+                  target="_blank"
+                  rel="noreferrer"
+                  title={ep.url}
+                >
+                  Open {ep.label}
+                </a>
+              </Button>
+            ) : (
+              <Chip
+                key={`${ep.host}-${ep.host_port}`}
+                mono
+                title={`${ep.label} on ${ep.host}`}
+              >
+                {ep.label} {ep.address}
+              </Chip>
+            ),
+          )}
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => {
+              setSshFocusHost(null);
+              setSshOpen(true);
+            }}
+            aria-label={
+              lab?.provider === "docker"
+                ? "Show container shell commands"
+                : "Show SSH commands"
+            }
+          >
+            {lab?.provider === "docker" ? "Shell" : "SSH"}
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={handleReload}
+            aria-label="Reload lab data"
+          >
+            Reload
+          </Button>
+          {windowsHosts.length > 0 &&
+            lab?.provider === "docker" &&
+            lab.status === "running" && (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={handleGolden}
+                disabled={goldenMut.isPending}
+              >
+                Save Windows disk
+              </Button>
+            )}
+          {canResume && (
+            <Button
+              size="sm"
+              onClick={() => resumeMut.mutate()}
+              disabled={resumeMut.isPending}
+              aria-label="Start lab"
             >
-              Open {ep.label}
-            </a>
-          ) : (
-            <span key={`${ep.host}-${ep.host_port}`} className="badge mono" title={`${ep.label} on ${ep.host}`}>
-              {ep.label} {ep.address}
-            </span>
-          ),
-        )}
-
-        <button
-          className="btn sm"
-          type="button"
-          onClick={() => {
-            setSshFocusHost(null);
-            setSshOpen(true);
-          }}
-          aria-label={lab?.provider === "docker" ? "Show container shell commands" : "Show SSH commands"}
-        >
-          {lab?.provider === "docker" ? "Shell" : "SSH"}
-        </button>
-        <button
-          className="btn"
-          type="button"
-          onClick={handleReload}
-          aria-label="Reload lab data"
-        >
-          Reload
-        </button>
-        {windowsHosts.length > 0 && lab?.provider === "docker" && lab.status === "running" && (
-          <button className="btn sm" type="button" onClick={handleGolden} disabled={goldenMut.isPending}>
-            Save Windows disk
-          </button>
-        )}
-        {canResume && (
-          <button
-            className="btn primary"
-            type="button"
-            onClick={() => resumeMut.mutate()}
-            disabled={resumeMut.isPending}
-            aria-label="Start lab"
+              {resumeMut.isPending
+                ? "Starting"
+                : lab?.status === "stopped"
+                  ? "Start"
+                  : lab?.status === "paused"
+                    ? "Resume"
+                    : "Retry start"}
+            </Button>
+          )}
+          {canPause && (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={handlePause}
+              disabled={pauseMut.isPending}
+              aria-label="Pause lab"
+            >
+              {pauseMut.isPending ? "Pausing" : "Pause"}
+            </Button>
+          )}
+          {lab?.status !== "stopped" && lab?.status !== "paused" && (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={phase === "running" ? handleStop : handleHalt}
+              disabled={stopMut.isPending || haltMut.isPending}
+              aria-label={phase === "running" ? "Cancel build" : "Stop lab"}
+            >
+              {phase === "running"
+                ? stopMut.isPending
+                  ? "Cancelling"
+                  : "Cancel build"
+                : haltMut.isPending || stopMut.isPending
+                  ? "Stopping"
+                  : "Stop lab"}
+            </Button>
+          )}
+          <Button
+            variant="outline"
+            size="sm"
+            className="text-destructive hover:bg-destructive/10"
+            onClick={handleDestroy}
+            disabled={destroyMut.isPending}
+            aria-label="Destroy lab"
           >
-            {resumeMut.isPending
-              ? "Starting…"
-              : lab?.status === "stopped"
-                ? "Start"
-                : lab?.status === "paused"
-                  ? "Resume"
-                  : "Retry start"}
-          </button>
-        )}
-        {canPause && (
-          <button
-            className="btn"
-            type="button"
-            onClick={handlePause}
-            disabled={pauseMut.isPending}
-            aria-label="Pause lab"
-          >
-            {pauseMut.isPending ? "Pausing…" : "Pause"}
-          </button>
-        )}
-        {lab?.status !== "stopped" && lab?.status !== "paused" && (
-          <button
-            className="btn"
-            type="button"
-            onClick={phase === "running" ? handleStop : handleHalt}
-            disabled={stopMut.isPending || haltMut.isPending}
-            aria-label={phase === "running" ? "Cancel build" : "Stop lab"}
-          >
-            {phase === "running"
-              ? stopMut.isPending ? "Cancelling…" : "Cancel build"
-              : haltMut.isPending || stopMut.isPending ? "Stopping…" : "Stop"}
-          </button>
-        )}
-        <button
-          className="btn danger"
-          type="button"
-          onClick={handleDestroy}
-          disabled={destroyMut.isPending}
-          aria-label="Destroy lab"
-        >
-          {destroyMut.isPending ? "Destroying…" : "Destroy"}
-        </button>
+            {destroyMut.isPending ? "Destroying" : "Destroy"}
+          </Button>
+        </div>
       </div>
 
       {sshOpen && (
@@ -621,101 +678,88 @@ export default function BuildMonitorPage() {
       )}
 
       {buildFailed && (
-        <div className="banner err" style={{ marginBottom: 18 }}>
-          <span>
-            <b>Build failed.</b> Inspect the log tail — common causes are missing Vagrant boxes
-            or insufficient host RAM.
-          </span>
-        </div>
+        <FailedBuildCard
+          labId={id}
+          labName={lab?.name ?? `lab #${id}`}
+          provider={lab?.provider ?? "docker"}
+          topology={topologyQ.data}
+          phases={phasesQ.data}
+          exitCode={statusQ.data?.exit_code}
+          logLines={lines}
+        />
       )}
       {!wsHealthy && wsStatus === "error" && (
         <div className="banner warn" style={{ marginBottom: 18 }}>
           <span>
-            <b>No heartbeats.</b> WebSocket disconnected; polling fallback in effect.
+            <b>No heartbeats.</b> WebSocket disconnected; polling fallback in
+            effect.
           </span>
         </div>
       )}
 
-      {/* ---- pagehead: title + meta + tab row ---- */}
-      <div className="pagehead">
-        <div className="grow">
-          <h1 className="h1">{lab?.name ?? `lab #${id}`}</h1>
-          <div className="meta mono">
-            {latestHb?.captured_at ? `last heartbeat ${shortTime(latestHb.captured_at)} · ` : ""}
-            {runningVms}/{totalVms || "?"} healthy
-            {neverBuilt.length > 0 && (
-              <span style={{ color: "var(--amber, #f59e0b)" }}>
-                {" "}
-                · {neverBuilt.length} never built ({neverBuilt.map((n) => n.hostname).join(", ")})
-              </span>
-            )}
-            {lab?.provider ? ` · ${lab.provider}` : ""}
-            {lab?.topology_slug ? ` · ${lab.topology_slug}` : ""}
-          </div>
-        </div>
-        <div style={{ display: "flex", gap: 4 }}>
-          {TABS.map((t) => {
-            const active = view === t.id;
-            return (
-              <button
-                key={t.id}
-                type="button"
-                role="tab"
-                aria-selected={active}
-                onClick={() => setViewPersist(t.id)}
-                className={cn("btn sm", active && "act primary")}
-              >
-                {t.label}
-              </button>
-            );
-          })}
-        </div>
+      {/* ---- sub line and view switch ---- */}
+      <div className="mb-4 flex flex-wrap items-center gap-3">
+        <p className="text-xs text-muted-foreground">
+          {latestHb?.captured_at
+            ? `Last heartbeat ${shortTime(latestHb.captured_at)}. `
+            : ""}
+          {runningVms}/{totalVms || "?"} healthy
+          {neverBuilt.length > 0 && (
+            <span className="text-[hsl(var(--warn))]">
+              {" "}
+              ({neverBuilt.length} never built:{" "}
+              {neverBuilt.map((n) => n.hostname).join(", ")})
+            </span>
+          )}
+          {lab?.topology_slug ? `. Template ${lab.topology_slug}` : ""}
+        </p>
+        <Segmented
+          className="ml-auto"
+          aria-label="Monitor view"
+          value={view}
+          onChange={(v) => setViewPersist(v)}
+          options={TABS.map((t) => ({ value: t.id, label: t.label }))}
+        />
       </div>
 
       {/* ---- KPI strip (Live view only) ---- */}
       {view === "live" && (
-        <div className="stats" style={{ marginBottom: 18 }}>
-          <div className="stat">
-            <div className="l">Hosts up</div>
-            <div className="v">
-              {runningVms}
-              <span style={{ color: "var(--ink-faint)", fontSize: 18 }}>/{totalVms || 0}</span>
-            </div>
-            <div className="d">
-              <span className="mono" style={{ color: "var(--ink-mute)" }}>
-                {latestHb?.captured_at ? shortTime(latestHb.captured_at) : "—"}
-              </span>
-              {neverBuilt.length > 0 && (
-                <span className="mono" style={{ color: "var(--amber, #f59e0b)" }}>
-                  {" "}
-                  · {neverBuilt.length} never built
+        <div className="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
+          <Tile
+            label="Nodes up"
+            value={
+              <>
+                {runningVms}
+                <span className="text-base text-muted-foreground">
+                  /{totalVms || 0}
                 </span>
-              )}
-            </div>
-          </div>
-          <div className="stat">
-            <div className="l">Alerts</div>
-            <div className="v">0</div>
-            <div className="d">
-              <span className="mono" style={{ color: "var(--ink-mute)" }}>none</span>
-            </div>
-          </div>
-          <div className="stat">
-            <div className="l">Warnings</div>
-            <div className="v">0</div>
-            <div className="d">
-              <span className="mono" style={{ color: "var(--ink-mute)" }}>none</span>
-            </div>
-          </div>
-          <div className="stat">
-            <div className="l">Build phase</div>
-            <div className="v" style={{ fontSize: 22 }}>
-              {overall}
-            </div>
-            <div className="d">
-              <span className="mono" style={{ color: "var(--ink-mute)" }}>{phase}</span>
-            </div>
-          </div>
+              </>
+            }
+            hint={
+              neverBuilt.length > 0
+                ? `${neverBuilt.length} never built`
+                : latestHb?.captured_at
+                  ? `Heartbeat ${shortTime(latestHb.captured_at)}`
+                  : "No heartbeat yet"
+            }
+          />
+          <Tile
+            label="Errors"
+            value={feed.filter((r) => r.level === "err").length}
+            hint="In the event log"
+            tone={feed.some((r) => r.level === "err") ? "bad" : "default"}
+          />
+          <Tile
+            label="Warnings"
+            value={feed.filter((r) => r.level === "warn").length}
+            hint="In the event log"
+            tone={feed.some((r) => r.level === "warn") ? "warn" : "default"}
+          />
+          <Tile
+            label="Build phase"
+            value={<span className="text-lg">{overall}</span>}
+            hint={phase}
+          />
         </div>
       )}
 
@@ -727,7 +771,9 @@ export default function BuildMonitorPage() {
               <div className="card-h">
                 <h3>Live topology</h3>
                 <div className="sub mono">
-                  {latestHb?.captured_at ? `last ${shortTime(latestHb.captured_at)}` : "awaiting heartbeat"}
+                  {latestHb?.captured_at
+                    ? `last ${shortTime(latestHb.captured_at)}`
+                    : "awaiting heartbeat"}
                 </div>
                 <div className="grow" />
                 <span className={cn("badge", wsHealthy ? "live" : "warn")}>
@@ -743,7 +789,9 @@ export default function BuildMonitorPage() {
             <div className="card s4">
               <div className="card-h">
                 <h3>Event log</h3>
-                <div className="sub mono">heartbeat tail · {feed.length} rows</div>
+                <div className="sub mono">
+                  heartbeat tail · {feed.length} rows
+                </div>
                 <div className="grow" />
                 <span className={cn("badge", wsHealthy ? "live" : "warn")}>
                   <span className="d" />
@@ -763,7 +811,9 @@ export default function BuildMonitorPage() {
                   feed.map((row) => (
                     <div key={row.id} className="ev">
                       <span className="t">{row.t}</span>
-                      <span className={cn("src", row.level && row.level)}>{row.src}</span>
+                      <span className={cn("src", row.level && row.level)}>
+                        {row.src}
+                      </span>
                       <span className="m">{row.message}</span>
                     </div>
                   ))
@@ -782,8 +832,12 @@ export default function BuildMonitorPage() {
               </button>
             </div>
             {vms.length === 0 ? (
-              <div className="card-b" style={{ color: "var(--ink-mute)", fontSize: 13 }}>
-                No VMs reported yet. They will appear here once the agent sends a heartbeat.
+              <div
+                className="card-b"
+                style={{ color: "var(--ink-mute)", fontSize: 13 }}
+              >
+                No VMs reported yet. They will appear here once the agent sends
+                a heartbeat.
               </div>
             ) : (
               <div
@@ -795,18 +849,38 @@ export default function BuildMonitorPage() {
                 }}
               >
                 {vms.map((vm) => (
-                  <VmCard key={vm.hostname} vm={vm} labId={id} onSsh={handleSshFocus} />
+                  <VmCard
+                    key={vm.hostname}
+                    vm={vm}
+                    labId={id}
+                    onSsh={handleSshFocus}
+                  />
                 ))}
               </div>
             )}
             {neverBuilt.length > 0 && (
-              <div className="card-b" style={{ borderTop: "1px solid var(--line)" }}>
-                <div className="sub" style={{ marginBottom: 6, color: "var(--amber, #f59e0b)" }}>
+              <div
+                className="card-b"
+                style={{ borderTop: "1px solid var(--line)" }}
+              >
+                <div
+                  className="sub"
+                  style={{ marginBottom: 6, color: "var(--amber, #f59e0b)" }}
+                >
                   Never built — these nodes do not exist in this lab at all
                 </div>
                 {neverBuilt.map((n) => (
-                  <div key={n.hostname} className="mono" style={{ fontSize: 12.5, color: "var(--ink-mute)", padding: "2px 0" }}>
-                    <span style={{ color: "var(--ink)" }}>{n.hostname}</span> — {n.reason}
+                  <div
+                    key={n.hostname}
+                    className="mono"
+                    style={{
+                      fontSize: 12.5,
+                      color: "var(--ink-mute)",
+                      padding: "2px 0",
+                    }}
+                  >
+                    <span style={{ color: "var(--ink)" }}>{n.hostname}</span> —{" "}
+                    {n.reason}
                   </div>
                 ))}
               </div>
@@ -820,7 +894,9 @@ export default function BuildMonitorPage() {
           <div className="card-h">
             <h3>Topology</h3>
             <div className="sub mono">
-              {latestHb?.captured_at ? `last ${shortTime(latestHb.captured_at)}` : "awaiting heartbeat"}
+              {latestHb?.captured_at
+                ? `last ${shortTime(latestHb.captured_at)}`
+                : "awaiting heartbeat"}
             </div>
             <div className="grow" />
             <span className={cn("badge", wsHealthy ? "live" : "warn")}>
@@ -838,7 +914,9 @@ export default function BuildMonitorPage() {
         <div className="card s12">
           <div className="card-h">
             <h3>Events</h3>
-            <div className="sub mono">{feed.length} rows · heartbeat-derived</div>
+            <div className="sub mono">
+              {feed.length} rows · heartbeat-derived
+            </div>
             <div className="grow" />
             <div style={{ display: "flex", gap: 4 }}>
               {(["", "op", "warn", "err"] as const).map((lv) => (
@@ -854,7 +932,8 @@ export default function BuildMonitorPage() {
             </div>
           </div>
           <div className="feed" style={{ maxHeight: 720 }}>
-            {feed.filter((r) => !eventsFilter || r.level === eventsFilter).length === 0 ? (
+            {feed.filter((r) => !eventsFilter || r.level === eventsFilter)
+              .length === 0 ? (
               <div className="ev">
                 <span className="t">—</span>
                 <span className="src">empty</span>
@@ -868,7 +947,9 @@ export default function BuildMonitorPage() {
                 .map((row) => (
                   <div key={row.id} className="ev">
                     <span className="t">{row.t}</span>
-                    <span className={cn("src", row.level && row.level)}>{row.src}</span>
+                    <span className={cn("src", row.level && row.level)}>
+                      {row.src}
+                    </span>
                     <span className="m">{row.message}</span>
                   </div>
                 ))
@@ -887,8 +968,8 @@ export default function BuildMonitorPage() {
           <div style={{ padding: 16 }}>
             {hbSamples.length === 0 ? (
               <div style={{ color: "var(--ink-mute)", fontSize: 13 }}>
-                No recorded samples yet. Heartbeats will start populating
-                once the lab agent reports in.
+                No recorded samples yet. Heartbeats will start populating once
+                the lab agent reports in.
               </div>
             ) : (
               <>
@@ -899,14 +980,21 @@ export default function BuildMonitorPage() {
                 <div style={{ marginTop: 18 }}>
                   <div
                     className="mono"
-                    style={{ fontSize: 12, color: "var(--ink-mute)", marginBottom: 8 }}
+                    style={{
+                      fontSize: 12,
+                      color: "var(--ink-mute)",
+                      marginBottom: 8,
+                    }}
                   >
-                    Snapshot {scrubbedSample
+                    Snapshot{" "}
+                    {scrubbedSample
                       ? new Date(scrubbedSample.capturedAt).toLocaleString()
                       : "—"}
                   </div>
                   {(() => {
-                    const snap = scrubbedSample?.data ?? hbSamples[hbSamples.length - 1]?.data;
+                    const snap =
+                      scrubbedSample?.data ??
+                      hbSamples[hbSamples.length - 1]?.data;
                     const snapVms = snap?.vms ?? [];
                     if (snapVms.length === 0) {
                       return (
@@ -925,7 +1013,12 @@ export default function BuildMonitorPage() {
                         }}
                       >
                         {snapVms.map((vm) => (
-                          <VmCard key={vm.hostname} vm={vm} labId={id} onSsh={handleSshFocus} />
+                          <VmCard
+                            key={vm.hostname}
+                            vm={vm}
+                            labId={id}
+                            onSsh={handleSshFocus}
+                          />
                         ))}
                       </div>
                     );
@@ -1002,34 +1095,38 @@ export default function BuildMonitorPage() {
                       ? "Waiting for docker compose up to start…"
                       : "Waiting for vagrant up to start…"}
                 </span>
-              ) : (() => {
-                const needle = logFilter.trim().toLowerCase();
-                const visible = needle
-                  ? lines
-                      .map((ln, idx) => ({ ln, idx }))
-                      .filter(({ ln }) => ln.toLowerCase().includes(needle))
-                  : lines.map((ln, idx) => ({ ln, idx }));
-                if (visible.length === 0) {
-                  return (
-                    <span style={{ color: "var(--ink-faint)" }}>
-                      No lines match &quot;{logFilter}&quot;.
-                    </span>
-                  );
-                }
-                return visible.map(({ ln, idx }) => {
-                  const lower = ln.toLowerCase();
-                  let color: string | undefined;
-                  if (lower.includes("error")) color = "var(--red)";
-                  else if (/\bwarn(?:ing)?\b/i.test(ln)) color = "var(--amber)";
-                  else if (/==> .*: Running provisioner/.test(ln)) color = "var(--green)";
-                  else if (ln.startsWith("==>")) color = "var(--blue)";
-                  return (
-                    <div key={idx} style={{ color }}>
-                      {ln || " "}
-                    </div>
-                  );
-                });
-              })()}
+              ) : (
+                (() => {
+                  const needle = logFilter.trim().toLowerCase();
+                  const visible = needle
+                    ? lines
+                        .map((ln, idx) => ({ ln, idx }))
+                        .filter(({ ln }) => ln.toLowerCase().includes(needle))
+                    : lines.map((ln, idx) => ({ ln, idx }));
+                  if (visible.length === 0) {
+                    return (
+                      <span style={{ color: "var(--ink-faint)" }}>
+                        No lines match &quot;{logFilter}&quot;.
+                      </span>
+                    );
+                  }
+                  return visible.map(({ ln, idx }) => {
+                    const lower = ln.toLowerCase();
+                    let color: string | undefined;
+                    if (lower.includes("error")) color = "var(--red)";
+                    else if (/\bwarn(?:ing)?\b/i.test(ln))
+                      color = "var(--amber)";
+                    else if (/==> .*: Running provisioner/.test(ln))
+                      color = "var(--green)";
+                    else if (ln.startsWith("==>")) color = "var(--blue)";
+                    return (
+                      <div key={idx} style={{ color }}>
+                        {ln || " "}
+                      </div>
+                    );
+                  });
+                })()
+              )}
             </pre>
           </div>
           <SidePanel
@@ -1041,7 +1138,9 @@ export default function BuildMonitorPage() {
           <div className="card s12" style={{ marginTop: 18 }}>
             <div className="card-h">
               <h3>Lab log tail</h3>
-              <div className="sub mono">polls every 2s · {tailQ.data?.length ?? 0} lines</div>
+              <div className="sub mono">
+                polls every 2s · {tailQ.data?.length ?? 0} lines
+              </div>
             </div>
             <pre
               className="mono"
@@ -1075,7 +1174,12 @@ export default function BuildMonitorPage() {
 function defaultLogService(roles: string[] | undefined): string {
   const r = roles ?? [];
   if (r.includes("freeradius") || r.includes("radius")) return "freeradius";
-  if (r.includes("wazuh-manager") || r.includes("wazuh-agent") || r.includes("siem")) return "wazuh-agent";
+  if (
+    r.includes("wazuh-manager") ||
+    r.includes("wazuh-agent") ||
+    r.includes("siem")
+  )
+    return "wazuh-agent";
   if (r.includes("captive-portal")) return "labforge-captive-portal";
   return "hostapd";
 }
@@ -1094,7 +1198,11 @@ function VmCard({
   const [logsOpen, setLogsOpen] = React.useState(false);
   const qc = useQueryClient();
 
-  const nodeMut = useMutation<unknown, ApiError, "start" | "stop" | "pause" | "resume">({
+  const nodeMut = useMutation<
+    unknown,
+    ApiError,
+    "start" | "stop" | "pause" | "resume"
+  >({
     mutationFn: (action) => {
       if (action === "start") return api.startNode(labId, vm.hostname);
       if (action === "stop") return api.stopNode(labId, vm.hostname);
@@ -1103,11 +1211,20 @@ function VmCard({
     },
     onSuccess: (_data, action) => {
       qc.invalidateQueries({ queryKey: ["lab", labId] });
-      const verb = action === "stop" ? "stopped" : action === "pause" ? "paused" : action === "resume" ? "resumed" : "started";
+      const verb =
+        action === "stop"
+          ? "stopped"
+          : action === "pause"
+            ? "paused"
+            : action === "resume"
+              ? "resumed"
+              : "started";
       toast.success(`${vm.hostname} ${verb}`);
     },
     onError: (err, action) => {
-      toast.error(`Could not ${action} ${vm.hostname}`, { description: err.detail });
+      toast.error(`Could not ${action} ${vm.hostname}`, {
+        description: err.detail,
+      });
     },
   });
 
@@ -1119,7 +1236,14 @@ function VmCard({
 
   return (
     <div style={{ background: "var(--bg)", padding: 16 }}>
-      <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 6 }}>
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          gap: 8,
+          marginBottom: 6,
+        }}
+      >
         <span
           style={{
             width: 8,
@@ -1142,7 +1266,9 @@ function VmCard({
         {vm.type ? ` · ${vm.type}` : ""}
       </div>
       {vm.roles && vm.roles.length > 0 && (
-        <div style={{ display: "flex", gap: 6, marginTop: 8, flexWrap: "wrap" }}>
+        <div
+          style={{ display: "flex", gap: 6, marginTop: 8, flexWrap: "wrap" }}
+        >
           {vm.roles.slice(0, 4).map((r) => (
             <span key={r} className="tag">
               {r}
@@ -1201,7 +1327,10 @@ function VmCard({
               disabled={nodeMut.isPending}
               style={{ flex: 1, justifyContent: "center" }}
               onClick={() =>
-                confirmAndRun("pause", `Pause ${vm.hostname}?\n\nSuspends just this VM (vagrant suspend), keeping the rest of the lab running.`)
+                confirmAndRun(
+                  "pause",
+                  `Pause ${vm.hostname}?\n\nSuspends just this VM (vagrant suspend), keeping the rest of the lab running.`,
+                )
               }
               title="Suspend just this VM (vagrant suspend), leaving the rest of the lab running"
             >
@@ -1213,7 +1342,10 @@ function VmCard({
               disabled={nodeMut.isPending}
               style={{ flex: 1, justifyContent: "center" }}
               onClick={() =>
-                confirmAndRun("stop", `Stop ${vm.hostname}?\n\nPowers off just this VM (vagrant halt), leaving the rest of the lab running.`)
+                confirmAndRun(
+                  "stop",
+                  `Stop ${vm.hostname}?\n\nPowers off just this VM (vagrant halt), leaving the rest of the lab running.`,
+                )
               }
               title="Power off just this VM (vagrant halt), leaving the rest of the lab running"
             >
@@ -1250,7 +1382,13 @@ function VmCard({
   );
 }
 
-const LOG_SERVICES = ["hostapd", "dnsmasq", "wazuh-agent", "freeradius", "labforge-captive-portal"] as const;
+const LOG_SERVICES = [
+  "hostapd",
+  "dnsmasq",
+  "wazuh-agent",
+  "freeradius",
+  "labforge-captive-portal",
+] as const;
 
 function NodeLogModal({
   labId,
@@ -1308,7 +1446,10 @@ function NodeLogModal({
           flexDirection: "column",
         }}
       >
-        <div className="card-h" style={{ borderBottom: "1px solid var(--line)" }}>
+        <div
+          className="card-h"
+          style={{ borderBottom: "1px solid var(--line)" }}
+        >
           <h3>{hostname} — logs</h3>
           <select
             className="btn sm"
@@ -1323,7 +1464,11 @@ function NodeLogModal({
             ))}
           </select>
           <div className="sub mono">
-            {logQ.isFetching ? "refreshing…" : logQ.dataUpdatedAt ? "live · every 4s" : ""}
+            {logQ.isFetching
+              ? "refreshing…"
+              : logQ.dataUpdatedAt
+                ? "live · every 4s"
+                : ""}
           </div>
           <div className="grow" />
           <button className="btn sm" type="button" onClick={onClose}>
@@ -1371,15 +1516,27 @@ function SidePanel({
         <h3>Build</h3>
         <div className="sub mono">{phase}</div>
       </div>
-      <div className="card-b" style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+      <div
+        className="card-b"
+        style={{ display: "flex", flexDirection: "column", gap: 12 }}
+      >
         <SidePanelRow label="Lab status" value={lab?.status ?? "—"} />
-        <SidePanelRow label="PID" value={status?.pid != null ? String(status.pid) : "—"} mono />
+        <SidePanelRow
+          label="PID"
+          value={status?.pid != null ? String(status.pid) : "—"}
+          mono
+        />
         <SidePanelRow
           label="Exit code"
           value={status?.exit_code != null ? String(status.exit_code) : "—"}
           mono
         />
-        <SidePanelRow label="Workspace" value={lab?.workspace_path ?? "—"} mono small />
+        <SidePanelRow
+          label="Workspace"
+          value={lab?.workspace_path ?? "—"}
+          mono
+          small
+        />
         <SidePanelRow label="Lines" value={String(lines)} mono />
         {phase === "failed" && (
           <div className="banner err">
@@ -1388,14 +1545,26 @@ function SidePanel({
         )}
         {phase === "aborted" && (
           <div className="banner warn">
-            <span>Build stopped. Re-run Build to retry, or delete the lab to clean up.</span>
+            <span>
+              Build stopped. Re-run Build to retry, or delete the lab to clean
+              up.
+            </span>
           </div>
         )}
         {phase === "succeeded" && lab && (
-          <div className="banner" style={{ borderColor: "rgba(10,124,74,0.25)", background: "rgba(10,124,74,0.05)" }}>
+          <div
+            className="banner"
+            style={{
+              borderColor: "rgba(10,124,74,0.25)",
+              background: "rgba(10,124,74,0.05)",
+            }}
+          >
             <span>
               Build succeeded.{" "}
-              <Link href={`/labs/${lab.id}`} style={{ color: "var(--green)", fontWeight: 500 }}>
+              <Link
+                href={`/labs/${lab.id}`}
+                style={{ color: "var(--green)", fontWeight: 500 }}
+              >
                 Open live lab →
               </Link>
             </span>
@@ -1421,10 +1590,13 @@ function SshModal({
 }) {
   // Prefer running VMs; if none are up yet, fall back to topology
   // hostnames so the user at least sees what the lab WILL expose.
-  const upHosts = vms.filter((v) => v.state === "running").map((v) => v.hostname);
+  const upHosts = vms
+    .filter((v) => v.state === "running")
+    .map((v) => v.hostname);
   const allHosts = upHosts.length > 0 ? upHosts : topologyHostnames;
   const [showAll, setShowAll] = React.useState(!focusHost);
-  const hosts = !showAll && focusHost ? allHosts.filter((h) => h === focusHost) : allHosts;
+  const hosts =
+    !showAll && focusHost ? allHosts.filter((h) => h === focusHost) : allHosts;
   const stillBuilding = upHosts.length === 0;
   const isDocker = provider === "docker";
 
@@ -1475,19 +1647,43 @@ function SshModal({
           overflowY: "auto",
         }}
       >
-        <div className="card-h" style={{ borderBottom: "1px solid var(--line)" }}>
+        <div
+          className="card-h"
+          style={{ borderBottom: "1px solid var(--line)" }}
+        >
           <h3>{isDocker ? "Container shell commands" : "SSH commands"}</h3>
-          <div className="sub mono">{hosts.length} {isDocker ? "container(s)" : "VM(s)"}</div>
+          <div className="sub mono">
+            {hosts.length} {isDocker ? "container(s)" : "VM(s)"}
+          </div>
           <div className="grow" />
           <button className="btn sm" type="button" onClick={onClose}>
             Close
           </button>
         </div>
-        <div style={{ padding: 16, display: "flex", flexDirection: "column", gap: 10 }}>
-          <div style={{ color: "var(--ink-mute)", fontSize: 12, display: "flex", alignItems: "center", gap: 8 }}>
+        <div
+          style={{
+            padding: 16,
+            display: "flex",
+            flexDirection: "column",
+            gap: 10,
+          }}
+        >
+          <div
+            style={{
+              color: "var(--ink-mute)",
+              fontSize: 12,
+              display: "flex",
+              alignItems: "center",
+              gap: 8,
+            }}
+          >
             <span>
-              Run from this lab&apos;s workspace folder (shown on this page), the folder holding{" "}
-              <code className="mono">{isDocker ? "docker-compose.yml" : "Vagrantfile"}</code>.
+              Run from this lab&apos;s workspace folder (shown on this page),
+              the folder holding{" "}
+              <code className="mono">
+                {isDocker ? "docker-compose.yml" : "Vagrantfile"}
+              </code>
+              .
             </span>
             {!showAll && focusHost && (
               <button
@@ -1593,7 +1789,10 @@ function NetworkView({
         <div className="card-h">
           <h3>Network</h3>
         </div>
-        <div className="card-b" style={{ color: "var(--ink-mute)", fontSize: 13 }}>
+        <div
+          className="card-b"
+          style={{ color: "var(--ink-mute)", fontSize: 13 }}
+        >
           Topology not yet available for this lab.
         </div>
       </div>
@@ -1607,9 +1806,18 @@ function NetworkView({
         <div className="sub mono">{topology.nodes.length} nodes</div>
       </div>
       <div style={{ overflowX: "auto" }}>
-        <table className="mono" style={{ width: "100%", borderCollapse: "collapse", fontSize: 12 }}>
+        <table
+          className="mono"
+          style={{ width: "100%", borderCollapse: "collapse", fontSize: 12 }}
+        >
           <thead>
-            <tr style={{ textAlign: "left", color: "var(--ink-mute)", borderBottom: "1px solid var(--line)" }}>
+            <tr
+              style={{
+                textAlign: "left",
+                color: "var(--ink-mute)",
+                borderBottom: "1px solid var(--line)",
+              }}
+            >
               <th style={{ padding: "8px 12px" }}>Hostname</th>
               <th style={{ padding: "8px 12px" }}>IP</th>
               <th style={{ padding: "8px 12px" }}>VLAN</th>
@@ -1624,16 +1832,30 @@ function NetworkView({
               const ports = portsByNodeId.get(n.id) ?? [];
               const state = hb?.state ?? "—";
               return (
-                <tr key={n.id} style={{ borderBottom: "1px solid var(--line)" }}>
-                  <td style={{ padding: "8px 12px", color: "var(--ink)" }}>{n.config.hostname}</td>
-                  <td style={{ padding: "8px 12px" }}>{hb?.ip ?? n.config.ip}</td>
-                  <td style={{ padding: "8px 12px" }}>{n.config.vlan ?? "—"}</td>
+                <tr
+                  key={n.id}
+                  style={{ borderBottom: "1px solid var(--line)" }}
+                >
+                  <td style={{ padding: "8px 12px", color: "var(--ink)" }}>
+                    {n.config.hostname}
+                  </td>
+                  <td style={{ padding: "8px 12px" }}>
+                    {hb?.ip ?? n.config.ip}
+                  </td>
+                  <td style={{ padding: "8px 12px" }}>
+                    {n.config.vlan ?? "—"}
+                  </td>
                   <td style={{ padding: "8px 12px" }}>{n.config.os}</td>
                   <td style={{ padding: "8px 12px" }}>
                     {ports.length === 0 ? "—" : ports.join(", ")}
                   </td>
                   <td style={{ padding: "8px 12px" }}>
-                    <span className={cn("badge", state === "running" ? "live" : "warn")}>
+                    <span
+                      className={cn(
+                        "badge",
+                        state === "running" ? "live" : "warn",
+                      )}
+                    >
                       <span className="d" />
                       {state}
                     </span>
@@ -1661,7 +1883,14 @@ function SidePanelRow({
 }) {
   return (
     <div>
-      <div style={{ fontSize: 11, color: "var(--ink-mute)", textTransform: "uppercase", letterSpacing: "0.06em" }}>
+      <div
+        style={{
+          fontSize: 11,
+          color: "var(--ink-mute)",
+          textTransform: "uppercase",
+          letterSpacing: "0.06em",
+        }}
+      >
         {label}
       </div>
       <div
