@@ -150,7 +150,7 @@ def read(session: Session) -> dict[str, Any]:
     network = NetworkDefaults(**{**BUILTIN_NETWORK, **(row.network_defaults or {})}).model_dump()
     creds_raw = row.credential_defaults or {}
     creds = CredentialDefaults(
-        fallback=creds_raw.get("fallback") or BUILTIN_FALLBACK,
+        fallback=Login(**(creds_raw.get("fallback") or BUILTIN_FALLBACK)),
         by_type=creds_raw.get("by_type") or {},
         generate_strong=bool(creds_raw.get("generate_strong", False)),
     ).model_dump()
