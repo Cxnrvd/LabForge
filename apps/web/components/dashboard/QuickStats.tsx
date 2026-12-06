@@ -21,12 +21,37 @@ interface QuickStatsProps {
   alerts: number | null;
 }
 
-export function QuickStats({ topologies, labs, runningVms, alerts }: QuickStatsProps) {
+export function QuickStats({
+  topologies,
+  labs,
+  runningVms,
+  alerts,
+}: QuickStatsProps) {
   const tiles: StatTile[] = [
-    { label: "Topologies", value: topologies ?? "—", Icon: Boxes, accent: "text-blue-500" },
-    { label: "Active labs", value: labs ?? "—", Icon: Server, accent: "text-emerald-500" },
-    { label: "Running VMs", value: runningVms ?? "—", Icon: Activity, accent: "text-purple-500" },
-    { label: "Open alerts", value: alerts ?? "—", Icon: AlertTriangle, accent: "text-orange-500" },
+    {
+      label: "Topologies",
+      value: topologies ?? "—",
+      Icon: Boxes,
+      accent: "text-blue-500",
+    },
+    {
+      label: "Active labs",
+      value: labs ?? "—",
+      Icon: Server,
+      accent: "text-emerald-500",
+    },
+    {
+      label: "Running VMs",
+      value: runningVms ?? "—",
+      Icon: Activity,
+      accent: "text-purple-500",
+    },
+    {
+      label: "Open alerts",
+      value: alerts ?? "—",
+      Icon: AlertTriangle,
+      accent: "text-orange-500",
+    },
   ];
 
   return (

@@ -8,6 +8,7 @@
 @import "../styles/labforge-ds.css";
 @import "../styles/labforge-d10.css";
 @import "../styles/labforge-soft.css";
+@import "../styles/labforge-sidebar.css";
 
 @plugin "tailwindcss-animate";
 
@@ -62,6 +63,22 @@
   --input: 0 0% 90%;
   --ring: 0 0% 4%;
   --radius: 0.5rem;
+  --ok: 142 70% 38%;
+  --warn: 38 92% 45%;
+
+  /* Isometric icon theme (see components/icons/IsoSprite.tsx) */
+  --ic-t: 220 12% 95%;
+  --ic-l: 220 9% 80%;
+  --ic-r: 220 9% 63%;
+  --ic-edge: 220 10% 42%;
+  --ic-slot: 220 14% 22%;
+  --ic-l-hi: 220 9% 94%;
+  --ic-r-lo: 220 9% 48%;
+  --ic-screen: 215 28% 13%;
+  --ic-glyph: 0 0% 88%;
+  --ic-ok: 142 70% 48%;
+  --ic-warn: 38 92% 58%;
+  --ic-shadow: 0 0% 0% / 0.14;
 }
 
 .dark {
@@ -84,6 +101,17 @@
   --border: 0 0% 15%;          /* #262626 */
   --input: 0 0% 15%;
   --ring: 0 0% 84%;
+  --ok: 142 70% 50%;
+  --warn: 38 92% 58%;
+
+  --ic-t: 220 10% 74%;
+  --ic-l: 220 9% 50%;
+  --ic-r: 220 9% 33%;
+  --ic-edge: 220 12% 12%;
+  --ic-slot: 220 14% 10%;
+  --ic-l-hi: 220 9% 66%;
+  --ic-r-lo: 220 9% 22%;
+  --ic-shadow: 0 0% 0% / 0.5;
 }
 
 @layer base {
@@ -152,4 +180,17 @@ html.dark .canvas-area {
 .react-flow__edge-path,
 .react-flow__connection-path {
   marker-end: url(#labforge-arrow);
+}
+
+/* Attack path edges: red dashes that travel along the line */
+@keyframes lf-dash {
+  to { stroke-dashoffset: -20; }
+}
+.react-flow__edge .lf-attack-edge,
+.lf-attack-edge {
+  stroke-dasharray: 6 4 !important;
+  animation: lf-dash 0.8s linear infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .lf-attack-edge { animation: none; }
 }

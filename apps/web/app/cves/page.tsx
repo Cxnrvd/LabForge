@@ -1,12 +1,9 @@
 "use client";
 
 /**
- * CVE Library — page #p7 from labforge-designs.html.
- *
- * Layout: PageToolbars (tabs + actions) → 220px .filt rail + main table +
- * 380px detail .card panel. All visual styling uses `.lf .…` classes from
- * apps/web/styles/labforge-d10.css (no inline cosmetic styles beyond grid
- * geometry / row highlight tints that the design markup also uses inline).
+ * CVE Library: search, severity chips, result table and a detail panel with Pin to node.
+ * The API has no exploit flag or CVSS vector, so there is no exploit filter. Pins stay in
+ * this browser (localStorage) and feed the node badges on the canvas.
  *
  * Backend endpoints:
  *   GET /api/v1/cves/search?q=…&limit=…  → CVEEntry[]
@@ -32,9 +29,24 @@ import Link from "next/link";
 
 import { api } from "@/lib/api/client";
 import { useCuratedCves } from "@/lib/api/hooks";
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { useTopologyStore } from "@/lib/store/topology-store";
 import { PageToolbars } from "@/components/dashboard/AppShell";
+import { Search, X } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Chip } from "@/components/ui/chip";
+import { Input } from "@/components/ui/input";
+import { Segmented } from "@/components/ui/segmented";
+import { DataTable, Td, Th } from "@/components/ui/table";
+import { Tile } from "@/components/ui/tile";
+import { cn } from "@/lib/utils/cn";
 import type { CVEEntry } from "@labforge/schema";
 
 /**
@@ -65,29 +77,6 @@ interface PinnedNodeMap {
   [cveId: string]: string;
 }
 
-/** Compact "Nh ago" / "Nd ago" / "just now" relative time. */
-function formatRelative(value: string | null | undefined): string {
-  if (!value) return "—";
-  const t = new Date(value).getTime();
-  if (!Number.isFinite(t)) return "—";
-  const diffSec = Math.max(0, Math.round((Date.now() - t) / 1000));
-  if (diffSec < 60) return "just now";
-  const diffMin = Math.round(diffSec / 60);
-  if (diffMin < 60) return `${diffMin}m ago`;
-  const diffH = Math.round(diffMin / 60);
-  if (diffH < 24) return `${diffH}h ago`;
-  const diffD = Math.round(diffH / 24);
-  return `${diffD}d ago`;
-}
-
-function cvssTone(score: number | null | undefined): "crit" | "hi" | "med" | "lo" {
-  const v = score ?? 0;
-  if (v >= 9) return "crit";
-  if (v >= 7) return "hi";
-  if (v >= 4) return "med";
-  return "lo";
-}
-
 function severityLabel(entry: CVEEntry): SeverityKey {
   const s = entry.severity;
   if (s === "NONE") return "LOW";
@@ -100,20 +89,6 @@ function severityFromScore(score: number | null | undefined): SeverityKey {
   if (v >= 7) return "HIGH";
   if (v >= 4) return "MEDIUM";
   return "LOW";
-}
-
-function pillToneFor(key: SeverityKey): "danger" | "warn" | "info" | "mute" {
-  switch (key) {
-    case "CRITICAL":
-      return "danger";
-    case "HIGH":
-      return "warn";
-    case "MEDIUM":
-      return "info";
-    case "LOW":
-    default:
-      return "mute";
-  }
 }
 
 function shortTitle(entry: CVEEntry): string {
@@ -190,11 +165,14 @@ function highlightBash(source: string): React.ReactNode[] {
             </span>,
           );
         } else {
-          out.push(<React.Fragment key={`l-${idx}-${ti}`}>{tok}</React.Fragment>);
+          out.push(
+            <React.Fragment key={`l-${idx}-${ti}`}>{tok}</React.Fragment>,
+          );
         }
       });
     }
-    if (idx < lines.length - 1) out.push(<React.Fragment key={`nl-${idx}`}>{"\n"}</React.Fragment>);
+    if (idx < lines.length - 1)
+      out.push(<React.Fragment key={`nl-${idx}`}>{"\n"}</React.Fragment>);
   });
   return out;
 }
@@ -244,7 +222,13 @@ function readPinnedNodeMap(): PinnedNodeMap {
 
 export default function CvesPage(): React.ReactElement {
   return (
-    <React.Suspense fallback={<div style={{ padding: 24, color: "var(--d10-fg-faint)" }}>Loading CVE library…</div>}>
+    <React.Suspense
+      fallback={
+        <div className="p-6 text-sm text-muted-foreground">
+          Loading CVE library...
+        </div>
+      }
+    >
       <CvesPageInner />
     </React.Suspense>
   );
@@ -260,11 +244,12 @@ function CvesPageInner(): React.ReactElement {
   const [activeTab, setActiveTab] = React.useState<TabKey>("all");
   // Deep-linked CVE → start with every severity enabled so it can't be
   // filtered out by the default High/Critical-only checkboxes.
-  const [activeSeverities, setActiveSeverities] = React.useState<Set<SeverityKey>>(
-    () =>
-      linkedToSingleCve
-        ? new Set<SeverityKey>(["CRITICAL", "HIGH", "MEDIUM", "LOW"])
-        : new Set<SeverityKey>(["CRITICAL", "HIGH", "MEDIUM", "LOW"]),
+  const [activeSeverities, setActiveSeverities] = React.useState<
+    Set<SeverityKey>
+  >(() =>
+    linkedToSingleCve
+      ? new Set<SeverityKey>(["CRITICAL", "HIGH", "MEDIUM", "LOW"])
+      : new Set<SeverityKey>(["CRITICAL", "HIGH", "MEDIUM", "LOW"]),
   );
   const [curatedOnly, setCuratedOnly] = React.useState(false);
   const [selectedId, setSelectedId] = React.useState<string | null>(
@@ -322,7 +307,9 @@ function CvesPageInner(): React.ReactElement {
   const curatedDetailsQ = useQuery<CVEEntry[]>({
     queryKey: ["cves-curated-entries", curatedIds.join("|")],
     queryFn: async () => {
-      const results = await Promise.allSettled(curatedIds.map((id) => api.getCve(id)));
+      const results = await Promise.allSettled(
+        curatedIds.map((id) => api.getCve(id)),
+      );
       const out: CVEEntry[] = [];
       for (const r of results) if (r.status === "fulfilled") out.push(r.value);
       return out;
@@ -339,7 +326,9 @@ function CvesPageInner(): React.ReactElement {
   const pinnedDetailsQ = useQuery<CVEEntry[]>({
     queryKey: ["cves-pinned-entries", pinnedIds.join("|")],
     queryFn: async () => {
-      const results = await Promise.allSettled(pinnedIds.map((id) => api.getCve(id)));
+      const results = await Promise.allSettled(
+        pinnedIds.map((id) => api.getCve(id)),
+      );
       const out: CVEEntry[] = [];
       for (const r of results) if (r.status === "fulfilled") out.push(r.value);
       return out;
@@ -357,9 +346,17 @@ function CvesPageInner(): React.ReactElement {
     () => searchQ.data ?? [],
     [searchQ.data],
   );
-  const curatedSet = React.useMemo<Set<string>>(() => new Set(curatedIds), [curatedIds]);
+  const curatedSet = React.useMemo<Set<string>>(
+    () => new Set(curatedIds),
+    [curatedIds],
+  );
   const fullyProvisionedSet = React.useMemo<Set<string>>(
-    () => new Set((curatedQ.data ?? []).filter((c) => c.fully_provisioned).map((c) => c.cve_id.toUpperCase())),
+    () =>
+      new Set(
+        (curatedQ.data ?? [])
+          .filter((c) => c.fully_provisioned)
+          .map((c) => c.cve_id.toUpperCase()),
+      ),
     [curatedQ.data],
   );
 
@@ -387,7 +384,12 @@ function CvesPageInner(): React.ReactElement {
     const q = trimmed.toLowerCase();
     for (const e of curatedDetailsQ.data ?? []) {
       // While searching, curated entries only show when they match, like every other result.
-      if (!q || e.id.toLowerCase().includes(q) || (e.description ?? "").toLowerCase().includes(q)) push(e);
+      if (
+        !q ||
+        e.id.toLowerCase().includes(q) ||
+        (e.description ?? "").toLowerCase().includes(q)
+      )
+        push(e);
     }
     for (const e of allResults) push(e);
     return out;
@@ -423,14 +425,20 @@ function CvesPageInner(): React.ReactElement {
         // flight.
         const fromCurated = curatedDetailsQ.data ?? [];
         if (fromCurated.length > 0) return fromCurated;
-        return mergedAllResults.filter((c) => curatedSet.has(c.id.toUpperCase()));
+        return mergedAllResults.filter((c) =>
+          curatedSet.has(c.id.toUpperCase()),
+        );
       }
       case "stubs":
-        return mergedAllResults.filter((c) => !curatedSet.has(c.id.toUpperCase()));
+        return mergedAllResults.filter(
+          (c) => !curatedSet.has(c.id.toUpperCase()),
+        );
       case "pinned": {
         const fromPinned = pinnedDetailsQ.data ?? [];
         if (fromPinned.length > 0) return fromPinned;
-        return mergedAllResults.filter((c) => pinnedSet.has(c.id.toUpperCase()));
+        return mergedAllResults.filter((c) =>
+          pinnedSet.has(c.id.toUpperCase()),
+        );
       }
       default:
         return mergedAllResults;
@@ -484,7 +492,12 @@ function CvesPageInner(): React.ReactElement {
   const [pinOpen, setPinOpen] = React.useState(false);
   const pickable = canvasNodes.filter((n) => n.type !== "zone") as Array<{
     id: string;
-    data: { topologyNode: { config: { hostname: string; os: string; cves: string[] }; label: string } };
+    data: {
+      topologyNode: {
+        config: { hostname: string; os: string; cves: string[] };
+        label: string;
+      };
+    };
   }>;
 
   const handlePinToNode = (): void => {
@@ -497,32 +510,27 @@ function CvesPageInner(): React.ReactElement {
     const target = pickable.find((n) => n.id === nodeId);
     updateNodeConfig(nodeId, (node) => ({
       ...node,
-      config: { ...node.config, cves: Array.from(new Set([...(node.config.cves ?? []), selectedId])) },
+      config: {
+        ...node.config,
+        cves: Array.from(new Set([...(node.config.cves ?? []), selectedId])),
+      },
     }));
     const next = new Set(pinnedSet);
     next.add(selectedId);
     writePinnedSet(next);
-    writePinnedNodeMap({ ...readPinnedNodeMap(), [selectedId]: target?.data.topologyNode.config.hostname ?? nodeId });
+    writePinnedNodeMap({
+      ...readPinnedNodeMap(),
+      [selectedId]: target?.data.topologyNode.config.hostname ?? nodeId,
+    });
     setPinnedTick((n) => n + 1);
     setPinOpen(false);
-    toast.success(`${selectedId} pinned to ${target?.data.topologyNode.config.hostname ?? "the machine"}`, {
-      description: "It is part of the lab now. Open the canvas to see it on the machine.",
-    });
-  };
-
-  const handleSyncNVD = (): void => {
-    // TODO(LabForge): wire to POST /api/v1/cves/sync once backend exposes it.
-    toast.info("Sync is not available yet", {
-      description: "The API has no sync endpoint, so results come live from NVD when you search.",
-    });
-  };
-
-  const handleAddCurated = (): void => {
-    // TODO(LabForge): open the "Add curated CVE" wizard once
-    // /api/v1/cves/curated supports POST.
-    toast.info("Not available yet", {
-      description: "Adding your own curated CVE needs an API endpoint that does not exist. Curated entries are the script files in the API's provisioner folder.",
-    });
+    toast.success(
+      `${selectedId} pinned to ${target?.data.topologyNode.config.hostname ?? "the machine"}`,
+      {
+        description:
+          "It is part of the lab now. Open the canvas to see it on the machine.",
+      },
+    );
   };
 
   /* ------- Selected CVE detail ------- */
@@ -542,194 +550,132 @@ function CvesPageInner(): React.ReactElement {
     enabled: Boolean(detail && CVE_ID_RE.test(detail.id)),
     staleTime: Infinity,
   });
-  const provisionerScript = scriptQ.data?.script ?? (scriptQ.isLoading ? "# Loading…" : "");
+  const provisionerScript =
+    scriptQ.data?.script ?? (scriptQ.isLoading ? "# Loading…" : "");
 
   /* -------------------------------------------------------------- *
    * Render                                                         *
    * -------------------------------------------------------------- */
 
+  const TAB_OPTIONS = [
+    { value: "all" as TabKey, label: "All", count: searchTotal },
+    { value: "curated" as TabKey, label: "Curated", count: curatedTotal },
+    { value: "stubs" as TabKey, label: "Stubs", count: nonCuratedTotal },
+    { value: "pinned" as TabKey, label: "Pinned", count: pinnedTotal },
+  ];
+  const SEV_TONE: Record<SeverityKey, "bad" | "warn" | "neutral" | "ok"> = {
+    CRITICAL: "bad",
+    HIGH: "warn",
+    MEDIUM: "neutral",
+    LOW: "ok",
+  };
+  const scoreTone = (
+    score: number | null | undefined,
+  ): "bad" | "warn" | "default" =>
+    score == null
+      ? "default"
+      : score >= 9
+        ? "bad"
+        : score >= 7
+          ? "warn"
+          : "default";
+
   return (
     <>
-      <PageToolbars
-        tabs={[
-          {
-            id: "all",
-            label: "All CVEs",
-            count: searchTotal,
-            active: activeTab === "all",
-            onSelect: () => setActiveTab("all"),
-          },
-          {
-            id: "curated",
-            label: "Curated",
-            count: curatedTotal,
-            countTone: "ok",
-            active: activeTab === "curated",
-            onSelect: () => setActiveTab("curated"),
-          },
-          {
-            id: "stubs",
-            label: "Stubs",
-            count: nonCuratedTotal,
-            active: activeTab === "stubs",
-            onSelect: () => setActiveTab("stubs"),
-          },
-          {
-            id: "pinned",
-            label: "Pinned to topology",
-            count: pinnedTotal,
-            countTone: "accent",
-            active: activeTab === "pinned",
-            onSelect: () => setActiveTab("pinned"),
-          },
-        ]}
-        tabHint={<span style={{ color: "var(--d10-fg-faint)" }}>Live from NVD, curated entries first</span>}
-        actions={
-          <>
-            <input
-              className="search"
-              style={{ width: 340 }}
-              placeholder="Search CVE-YYYY-NNNNN, vendor, product…"
-              value={rawQuery}
-              onChange={(e) => setRawQuery(e.target.value)}
-              aria-label="Search CVEs"
-            />
-            <div className="right">
-              <button type="button" className="btn" onClick={handleSyncNVD}>
-                ↻ Sync NVD
-              </button>
-              <button
-                type="button"
-                className="btn primary"
-                onClick={handleAddCurated}
-              >
-                + Add curated CVE
-              </button>
+      <PageToolbars noTabs noActions />
+      <div className="flex min-h-0 flex-1">
+        <div className="min-w-0 flex-1 overflow-auto p-6">
+          <div className="mb-4">
+            <h1 className="text-lg font-semibold">CVEs</h1>
+            <p className="text-xs text-muted-foreground">
+              Search the NVD, read the detail and pin a CVE to a node. Pinned
+              CVEs show as a badge on the canvas and stay in this browser.
+            </p>
+          </div>
+          <div className="mb-4 flex flex-wrap items-center gap-3">
+            <div className="relative w-full max-w-md">
+              <Search
+                className="pointer-events-none absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground"
+                aria-hidden="true"
+              />
+              <Input
+                className="pl-8"
+                placeholder="Search by CVE id, product or keyword"
+                aria-label="Search CVEs"
+                value={rawQuery}
+                onChange={(e) => setRawQuery(e.target.value)}
+              />
             </div>
-          </>
-        }
-      />
-
-      <div
-        style={{
-          display: "grid",
-          gridTemplateColumns: selectedId ? "200px minmax(0, 1fr) 380px" : "200px minmax(0, 1fr)",
-          flex: 1,
-          minHeight: 0,
-        }}
-      >
-        {/* -------- Left rail -------- */}
-        {/* .filt already sets overflow-y: auto; ensure min-height: 0 so it
-            scrolls inside the grid track instead of pushing the whole row. */}
-        <div className="filt" style={{ minHeight: 0 }}>
-          <div className="group">
-            <div className="lh">Severity</div>
+            <Segmented
+              aria-label="CVE list"
+              value={activeTab}
+              onChange={setActiveTab}
+              options={TAB_OPTIONS}
+            />
+          </div>
+          <div
+            className="mb-4 flex flex-wrap items-center gap-2"
+            role="group"
+            aria-label="Severity"
+          >
+            <span className="text-xs text-muted-foreground">Severity</span>
             {(["CRITICAL", "HIGH", "MEDIUM", "LOW"] as SeverityKey[]).map(
-              (key) => {
-                const ctTone =
-                  key === "CRITICAL"
-                    ? "err"
-                    : key === "HIGH"
-                      ? "warn"
-                      : key === "MEDIUM"
-                        ? "yellow"
-                        : "ok";
-                return (
-                  <label key={key}>
-                    <input
-                      type="checkbox"
-                      checked={activeSeverities.has(key)}
-                      onChange={() => toggleSeverity(key)}
-                    />
-                    <span style={{ textTransform: "capitalize" }}>
-                      {key.toLowerCase()}
-                    </span>
-                    <span className={`ct ${ctTone}`}>{severityCounts[key]}</span>
-                  </label>
-                );
-              },
+              (key) => (
+                <Chip
+                  key={key}
+                  active={activeSeverities.has(key)}
+                  onClick={() => toggleSeverity(key)}
+                >
+                  <span className="capitalize">{key.toLowerCase()}</span>{" "}
+                  {severityCounts[key]}
+                </Chip>
+              ),
             )}
+            <Chip
+              active={curatedOnly}
+              onClick={() => setCuratedOnly((v) => !v)}
+            >
+              Curated only
+            </Chip>
           </div>
-          <div className="group">
-            <div className="lh">Stack</div>
-            {/* TODO(LabForge): wire stack chips to a vendor/product filter
-                once /api/v1/cves/search supports it. Visual-only for now. */}
-            {[
-              "Apache",
-              "Windows",
-              "Linux Kernel",
-              "OpenSSL",
-              "Spring",
-              "Log4j",
-              "ICS",
-            ].map((s) => (
-              <label key={s}>
-                <input type="checkbox" />
-                <span>{s}</span>
-              </label>
-            ))}
-          </div>
-          <div className="group">
-            <div className="lh">Provisioner</div>
-            <label>
-              <input
-                type="checkbox"
-                checked={curatedOnly}
-                onChange={(e) => setCuratedOnly(e.target.checked)}
-              />
-              <span>Curated only</span>
-            </label>
-            <label>
-              <input
-                type="checkbox"
-                checked={!curatedOnly}
-                onChange={(e) => setCuratedOnly(!e.target.checked)}
-              />
-              <span>Include stubs</span>
-            </label>
-          </div>
-        </div>
 
-        {/* -------- Centre: results table -------- */}
-        <div style={{ overflow: "auto", minHeight: 0 }}>
-          <div className="home-sub" style={{ padding: "10px 14px 0" }}>
-            Click a row to see its details, the provisioner script and the pin to topology action.
-          </div>
-          <table style={{ minWidth: 780 }}>
+          <DataTable>
             <thead>
               <tr>
-                <th>CVE</th>
-                <th>Title</th>
-                <th>Severity</th>
-                <th>Provisioner</th>
-                <th>Pinned to</th>
-                <th>Published</th>
+                <Th>CVE</Th>
+                <Th>Title</Th>
+                <Th>Severity</Th>
+                <Th>Provisioner</Th>
+                <Th>Pinned to</Th>
+                <Th>Published</Th>
               </tr>
             </thead>
             <tbody>
               {searchQ.isFetching && mergedAllResults.length === 0 && (
                 <tr>
-                  <td colSpan={6} style={{ padding: "20px 12px", color: "var(--d10-fg-faint)" }}>
-                    Searching NVD…
-                  </td>
+                  <Td colSpan={6} className="text-muted-foreground">
+                    Searching NVD...
+                  </Td>
                 </tr>
               )}
               {!searchQ.isFetching &&
                 trimmed.length > 0 &&
                 mergedAllResults.length === 0 && (
                   <tr>
-                    <td colSpan={6} style={{ padding: "20px 12px", color: "var(--d10-fg-faint)" }}>
-                      0 results from NVD for &ldquo;{trimmed}&rdquo;.
-                    </td>
+                    <Td colSpan={6} className="text-muted-foreground">
+                      No results from NVD for &ldquo;{trimmed}&rdquo;.
+                    </Td>
                   </tr>
                 )}
-              {!searchQ.isFetching && mergedAllResults.length > 0 && filtered.length === 0 && (
-                <tr>
-                  <td colSpan={6} style={{ padding: "20px 12px", color: "var(--d10-fg-faint)" }}>
-                    No CVEs match this tab + filter combination.
-                  </td>
-                </tr>
-              )}
+              {!searchQ.isFetching &&
+                mergedAllResults.length > 0 &&
+                filtered.length === 0 && (
+                  <tr>
+                    <Td colSpan={6} className="text-muted-foreground">
+                      No CVEs match this list and severity filter.
+                    </Td>
+                  </tr>
+                )}
               {filtered.map((entry) => {
                 const upper = entry.id.toUpperCase();
                 const isCurated = curatedSet.has(upper);
@@ -741,186 +687,204 @@ function CvesPageInner(): React.ReactElement {
                   <tr
                     key={entry.id}
                     onClick={() => setSelectedId(upper)}
-                    style={
-                      isSelected
-                        ? {
-                            background: "rgba(var(--d10-accent-rgb), 0.04)",
-                            cursor: "pointer",
-                          }
-                        : { cursor: "pointer" }
-                    }
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        setSelectedId(upper);
+                      }
+                    }}
+                    tabIndex={0}
+                    className={cn(
+                      "cursor-pointer hover:bg-muted/50",
+                      isSelected && "bg-muted",
+                    )}
+                    aria-selected={isSelected}
                   >
-                    <td>
-                      <span className="cve-id">{entry.id}</span>
-                    </td>
-                    <td>
-                      <strong>{shortTitle(entry)}</strong>
-                      <span className="sub">{shortDescription(entry)}</span>
-                    </td>
-                    <td>
-                      <span className={`cvss ${cvssTone(entry.cvss_score)}`}>
-                        ● {entry.cvss_score?.toFixed(1) ?? "—"}
-                      </span>{" "}
-                      <span className={`pill ${pillToneFor(sev)}`}>{sev}</span>
-                    </td>
-                    <td>
+                    <Td className="whitespace-nowrap font-mono text-xs">
+                      {entry.id}
+                    </Td>
+                    <Td className="max-w-md">
+                      <div className="font-medium">{shortTitle(entry)}</div>
+                      <div className="line-clamp-1 text-xs text-muted-foreground">
+                        {shortDescription(entry)}
+                      </div>
+                    </Td>
+                    <Td className="whitespace-nowrap">
+                      <Badge variant={SEV_TONE[sev]}>
+                        {entry.cvss_score?.toFixed(1) ?? "n/a"}{" "}
+                        {sev.toLowerCase()}
+                      </Badge>
+                    </Td>
+                    <Td>
                       {isFullyProvisioned ? (
-                        <span className="pill act">curated.sh</span>
+                        <Badge variant="ok">Curated</Badge>
                       ) : isCurated ? (
-                        <span className="pill warn">notes only</span>
+                        <Badge variant="warn">Notes only</Badge>
                       ) : (
-                        <span className="pill mute">stub</span>
+                        <Badge variant="neutral">Stub</Badge>
                       )}
-                    </td>
-                    <td>
+                    </Td>
+                    <Td className="text-xs">
                       {pinnedTo ? (
-                        <span className="pill warn">{pinnedTo}</span>
+                        <Chip>{pinnedTo}</Chip>
                       ) : pinnedSet.has(upper) ? (
-                        <span className="pill warn">pinned</span>
+                        <Chip>pinned</Chip>
                       ) : (
-                        <span className="muted">—</span>
+                        <span className="text-muted-foreground">none</span>
                       )}
-                    </td>
-                    <td className="mono">{entry.published?.slice(0, 10) ?? "—"}</td>
+                    </Td>
+                    <Td className="whitespace-nowrap font-mono text-xs">
+                      {entry.published?.slice(0, 10) ?? "n/a"}
+                    </Td>
                   </tr>
                 );
               })}
             </tbody>
-          </table>
+          </DataTable>
         </div>
 
-        {/* -------- Right: detail panel -------- */}
-        {/* Only this panel scrolls when CPE/references lists overflow. */}
-        {selectedId && <div style={{ padding: 14, overflowY: "auto", minHeight: 0 }}>
-          {!detail ? (
-            <div
-              className="card"
-              style={{
-                padding: 24,
-                color: "var(--d10-fg-faint)",
-                fontSize: 12,
-                textAlign: "center",
-              }}
-            >
-              Select a CVE row to view its details and provisioner script.
-            </div>
-          ) : (
-            <div className="card">
-              <div className="card-h">
-                <span
-                  style={{
-                    width: 24,
-                    height: 24,
-                    borderRadius: 4,
-                    background: "rgba(var(--d10-accent-rgb), 0.15)",
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                  }}
-                >
-                  ⚠
-                </span>
-                <span className="title">{detail.id}</span>
-                <span className="sub">
-                  {detail.severity.toLowerCase()} ·{" "}
-                  {scriptQ.data?.fully_provisioned
-                    ? "curated provisioner"
-                    : detailCurated
-                      ? "notes only, nothing is set up"
-                      : "stub"}
-                </span>
-              </div>
-              <div className="card-b">
-                <div style={{ display: "flex", gap: 8, marginBottom: 14 }}>
-                  <span className={`cvss ${cvssTone(detail.cvss_score)}`}>
-                    CVSS {detail.cvss_score?.toFixed(1) ?? "—"}
-                  </span>
-                  <span className={`pill ${pillToneFor(detailSeverity)}`}>
-                    {detailSeverity}
-                  </span>
-                  <span className="pill mute">NVD</span>
+        {selectedId && (
+          <aside
+            className="w-[380px] shrink-0 overflow-y-auto border-l border-border p-5"
+            aria-label="CVE detail"
+          >
+            {!detail ? (
+              <p className="text-sm text-muted-foreground">
+                Loading {selectedId}...
+              </p>
+            ) : (
+              <div className="space-y-4">
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <h2 className="font-mono text-sm font-semibold">
+                      {detail.id}
+                    </h2>
+                    <p className="text-xs text-muted-foreground">
+                      {scriptQ.data?.fully_provisioned
+                        ? "Curated provisioner"
+                        : detailCurated
+                          ? "Notes only, nothing is set up"
+                          : "Stub"}
+                    </p>
+                  </div>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    aria-label="Close detail"
+                    onClick={() => setSelectedId(null)}
+                  >
+                    <X className="h-4 w-4" aria-hidden="true" />
+                  </Button>
                 </div>
-
-                <div
-                  style={{
-                    fontSize: 12,
-                    color: "var(--d10-fg)",
-                    lineHeight: 1.55,
-                    marginBottom: 14,
-                  }}
-                >
-                  {detail.description}
+                <div className="grid grid-cols-2 gap-3">
+                  <Tile
+                    label="CVSS"
+                    value={detail.cvss_score?.toFixed(1) ?? "n/a"}
+                    tone={scoreTone(detail.cvss_score)}
+                  />
+                  <Tile
+                    label="Severity"
+                    value={
+                      <span className="text-lg capitalize">
+                        {detailSeverity.toLowerCase()}
+                      </span>
+                    }
+                    hint={
+                      detail.published
+                        ? `Published ${detail.published.slice(0, 10)}`
+                        : undefined
+                    }
+                  />
                 </div>
+                <p className="text-sm leading-relaxed">{detail.description}</p>
 
-                <div className="uplabel">Affected</div>
-                <div style={{ marginBottom: 14, display: "flex", flexWrap: "wrap", gap: 4 }}>
+                <div>
+                  <div className="mb-1.5 text-xs font-medium text-muted-foreground">
+                    Affected
+                  </div>
                   {detail.affected_products.length === 0 ? (
-                    <span className="muted" style={{ fontSize: 11 }}>
+                    <span className="text-xs text-muted-foreground">
                       No affected products listed.
                     </span>
                   ) : (
-                    <>
+                    <div className="flex flex-wrap gap-1.5">
                       {detail.affected_products.slice(0, 8).map((p) => (
-                        <span key={p} className="role-chip mono" title={p}>
+                        <Chip
+                          key={p}
+                          mono
+                          title={p}
+                          className="max-w-full truncate"
+                        >
                           {p}
-                        </span>
+                        </Chip>
                       ))}
                       {detail.affected_products.length > 8 && (
-                        <span className="muted" style={{ fontSize: 11 }}>
+                        <span className="text-xs text-muted-foreground">
                           and {detail.affected_products.length - 8} more
                         </span>
                       )}
-                    </>
+                    </div>
                   )}
                 </div>
 
-                <div className="uplabel">Provisioner script</div>
-                <pre className="code" style={{ fontSize: 10 }}>
-                  {highlightBash(provisionerScript)}
-                </pre>
+                <div>
+                  <div className="mb-1.5 text-xs font-medium text-muted-foreground">
+                    Provisioner script
+                  </div>
+                  <pre className="max-h-64 overflow-auto rounded-lg border border-border bg-muted/40 p-3 font-mono text-[11px] leading-relaxed">
+                    {highlightBash(provisionerScript)}
+                  </pre>
+                </div>
 
-                <div style={{ display: "flex", gap: 6, marginTop: 14, position: "sticky", bottom: 0, paddingTop: 10, background: "var(--d10-bg-elev-1)" }}>
-                  <button
-                    type="button"
-                    className="btn primary"
-                    onClick={handlePinToNode}
-                  >
-                    Pin to topology…
-                  </button>
-                  <a
-                    className="btn"
-                    href={`https://nvd.nist.gov/vuln/detail/${detail.id}`}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                  >
-                    NVD page
-                  </a>
+                <div className="sticky bottom-0 -mx-5 flex gap-2 border-t border-border bg-background px-5 py-3">
+                  <Button onClick={handlePinToNode}>Pin CVE to a node</Button>
+                  <Button variant="outline" asChild>
+                    <a
+                      href={`https://nvd.nist.gov/vuln/detail/${detail.id}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      NVD page
+                    </a>
+                  </Button>
                 </div>
               </div>
-            </div>
-          )}
-        </div>}
+            )}
+          </aside>
+        )}
       </div>
+
       <Dialog open={pinOpen} onOpenChange={setPinOpen}>
         <DialogContent className="max-w-md">
           <DialogHeader>
             <DialogTitle>Pin {selectedId} to a machine</DialogTitle>
             <DialogDescription>
-              The CVE is added to the machine on your canvas and its provisioner script is included when the lab is built.
+              The CVE is added to the machine on your canvas and its provisioner
+              script is included when the lab is built.
             </DialogDescription>
           </DialogHeader>
           {pickable.length === 0 ? (
-            <div className="home-sub">
-              The canvas has no machines yet. <Link href="/build" style={{ color: "var(--d10-accent)" }}>Open the canvas</Link>, add a
-              machine, then come back and pin the CVE.
-            </div>
+            <p className="text-sm text-muted-foreground">
+              The canvas has no machines yet.{" "}
+              <Link href="/build" className="underline">
+                Open the canvas
+              </Link>
+              , add a machine, then come back and pin the CVE.
+            </p>
           ) : (
-            <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+            <div className="flex flex-col gap-2">
               {pickable.map((n) => (
-                <button key={n.id} type="button" className="btn" style={{ justifyContent: "space-between" }} onClick={() => pinTo(n.id)}>
+                <Button
+                  key={n.id}
+                  variant="outline"
+                  className="justify-between"
+                  onClick={() => pinTo(n.id)}
+                >
                   <span>{n.data.topologyNode.config.hostname}</span>
-                  <span className="home-sub">{n.data.topologyNode.config.os.replace(/_/g, " ")}</span>
-                </button>
+                  <span className="text-xs text-muted-foreground">
+                    {n.data.topologyNode.config.os.replace(/_/g, " ")}
+                  </span>
+                </Button>
               ))}
             </div>
           )}

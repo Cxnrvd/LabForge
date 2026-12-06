@@ -1,4 +1,6 @@
 {
+  "category": "DFIR",
+  "difficulty": "beginner",
   "id": "dfir-lab",
   "name": "DFIR Lab",
   "description": "A Windows endpoint instrumented with Sysmon and Winlogbeat shipping logs to a Splunk indexer, plus a Kali attacker for generating realistic artifacts. Practice timeline analysis, EVTX review, and detection engineering.",

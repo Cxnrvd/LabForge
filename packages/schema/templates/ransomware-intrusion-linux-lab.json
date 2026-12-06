@@ -136,5 +136,7 @@
       "port": 9200,
       "label": "esq"
     }
-  ]
+  ],
+  "category": "DFIR",
+  "difficulty": "intermediate"
 }

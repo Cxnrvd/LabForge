@@ -1,21 +1,17 @@
 "use client";
 
 import * as React from "react";
-import { Handle, Position } from "@xyflow/react";
-import { Settings2 } from "lucide-react";
-import { useShallow } from "zustand/react/shallow";
+import { Handle, Position, useConnection } from "@xyflow/react";
 
-import { Badge } from "@/components/ui/badge";
-import { cn } from "@/lib/utils/cn";
-import {
-  type NodeType,
-  OS_LABELS,
-} from "@labforge/schema";
-import { useTopologyStore, type FlowNodeData } from "@/lib/store/topology-store";
-import { VendorBadge } from "@/components/icons/VendorIcon";
-import { lookupVendor } from "@/lib/icons/catalog";
-import { ILLUSTRATIONS } from "@/components/canvas/illustrations";
+import { useAttackHighlight } from "@/components/canvas/AttackPathOverlay";
+import { IsoIcon, OsChipIcon } from "@/components/icons/IsoIcon";
 import { NodeCvePopover } from "@/components/canvas/NodeCvePopover";
+import { lookupVendor } from "@/lib/icons/catalog";
+import { useVendorCatalogVersion } from "@/lib/icons/use-vendor-catalog";
+import { pickIsoSymbol, pickOsChip } from "@/lib/icons/iso";
+import { useTopologyStore, type FlowNodeData } from "@/lib/store/topology-store";
+import { cn } from "@/lib/utils/cn";
+import { OS_LABELS, type NodeType } from "@labforge/schema";
 
 interface BaseNodeProps {
   id: string;
@@ -24,177 +20,116 @@ interface BaseNodeProps {
   type: NodeType;
 }
 
-/**
- * Muted accent per node type. Saturation deliberately dialled down so that
- * severity tints (alert red, warn amber, ok green) dominate the visual
- * hierarchy on the canvas — the eye is drawn to *what is wrong*, not to
- * "router orange". Hue is kept distinct so each node type is still
- * recognisable at a glance.
- */
-const ACCENTS: Record<NodeType, string> = {
-  workstation: "#7BA1C7",
-  server: "#7CB6C2",
-  domain_controller: "#9B86C2",
-  router: "#C9A07A",
-  firewall: "#C28A8A",
-  attacker: "#C28098",
-  target: "#C2A872",
-  database: "#7AB695",
-  ics_plc: "#C2B47A",
-  ics_hmi: "#7AB6AE",
-  camera: "#A096C2",
-  internet: "#7AAFC9",
+type RuntimeStatus = "running" | "starting" | "stopped";
+
+const STATUS_DOT: Record<RuntimeStatus, string> = {
+  running: "bg-[hsl(var(--ok))]",
+  starting: "bg-[hsl(var(--warn))]",
+  stopped: "bg-muted-foreground",
 };
 
-export function BaseNode({ id, data, selected, type }: BaseNodeProps) {
+const HANDLE =
+  "!h-2.5 !w-2.5 !rounded-full !border-2 !border-background !bg-foreground transition-opacity duration-100";
+
+/** Two letters for the chip when there is no logo: from the first vendor role, else the OS name. */
+function chipFallback(roles: readonly string[], osLabel: string): string {
+  for (const role of roles) {
+    const v = lookupVendor(role);
+    if (v) return v.label.replace(/[^A-Za-z]/g, "").slice(0, 2);
+  }
+  return osLabel.replace(/[^A-Za-z]/g, "").slice(0, 2);
+}
+
+/**
+ * One node on the canvas: a 64px isometric tile, a label pill, the IP under it, and small overlays.
+ * Footprint is about 104 x 100 including the label (see NODE_W and NODE_H in the store).
+ */
+export function BaseNode({ id, data, selected }: BaseNodeProps) {
+  useVendorCatalogVersion();
   const setSelectedNode = useTopologyStore((s) => s.setSelectedNode);
-  const issues = useTopologyStore(
-    useShallow((s) =>
-      s.validationIssues.filter(
-        (i) => i.node_id === id && i.severity === "error",
-      ),
-    ),
-  );
+  const hasError = useTopologyStore((s) => s.validationIssues.some((i) => i.node_id === id && i.severity === "error"));
+  const attack = useAttackHighlight();
+  const connecting = useConnection().inProgress;
+
   const node = data.topologyNode;
-  const cveCount = node.config.cves.length;
-  const accent = ACCENTS[type];
-  const Illustration = ILLUSTRATIONS[type];
-
-  const vendorBadges = React.useMemo(() => {
-    const seen = new Set<string>();
-    const matches: { vendorId: string; role: string }[] = [];
-    for (const role of node.config.roles) {
-      const entry = lookupVendor(role);
-      if (entry && !seen.has(entry.id)) {
-        seen.add(entry.id);
-        matches.push({ vendorId: entry.id, role });
-      }
-    }
-    return matches;
-  }, [node.config.roles]);
-
-  const VISIBLE_BADGES = 4;
-  const overflow = Math.max(0, vendorBadges.length - VISIBLE_BADGES);
-  const hasError = issues.length > 0;
+  const cfg = node.config;
+  const symbol = pickIsoSymbol(node.type, cfg.roles, node.label);
+  const chip = pickOsChip(cfg.os, cfg.roles);
+  const osLabel = OS_LABELS[cfg.os];
+  const onAttackPath = attack.active && attack.nodes.has(id);
+  const status = (data as { status?: RuntimeStatus }).status;
+  const vendorRole = cfg.roles.find((r) => lookupVendor(r));
+  const handlesShown = selected || connecting;
 
   return (
     <div
-      className="group relative flex w-[148px] flex-col items-center"
+      className="group relative flex w-[104px] flex-col items-center"
       onClick={() => setSelectedNode(id)}
       role="button"
       tabIndex={0}
+      aria-label={`${cfg.hostname}, ${node.label}`}
       onKeyDown={(e) => {
         if (e.key === "Enter" || e.key === " ") setSelectedNode(id);
       }}
     >
-      {/* Connection handles — anchored at the left / right perimeter of
-          the node's illustration so React Flow's getBezierPath /
-          getStraightPath draws clean edges that meet the chassis instead
-          of overshooting through the icon. Handles are invisible by
-          default; on hover/focus of the parent ``.group`` they fade in
-          as small accent-orange dots so the user has a clear "grab here
-          to draw a connection" affordance. */}
       <Handle
         type="target"
         position={Position.Left}
-        className="!h-3 !w-3 !rounded-full !border-2 !border-transparent !bg-transparent transition-colors duration-150 group-hover:!border-[var(--d10-accent)] group-hover:!bg-[var(--d10-accent)] group-focus-within:!border-[var(--d10-accent)] group-focus-within:!bg-[var(--d10-accent)]"
-        style={{ top: "50%", transform: "translate(-50%, -50%)" }}
+        className={cn(HANDLE, handlesShown ? "opacity-100" : "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100")}
+        style={{ top: 32 }}
       />
       <Handle
         type="source"
         position={Position.Right}
-        className="!h-3 !w-3 !rounded-full !border-2 !border-transparent !bg-transparent transition-colors duration-150 group-hover:!border-[var(--d10-accent)] group-hover:!bg-[var(--d10-accent)] group-focus-within:!border-[var(--d10-accent)] group-focus-within:!bg-[var(--d10-accent)]"
-        style={{ top: "50%", transform: "translate(50%, -50%)" }}
+        className={cn(HANDLE, handlesShown ? "opacity-100" : "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100")}
+        style={{ top: 32 }}
       />
 
-      {/* Illustration with optional selection / error glow */}
       <div
         className={cn(
-          "relative cursor-pointer rounded-full transition-transform duration-150",
-          selected && "scale-[1.04]",
+          "relative h-16 w-16 cursor-pointer rounded-xl border bg-card transition-shadow",
+          selected ? "border-foreground ring-2 ring-foreground/70" : "border-border group-hover:border-foreground/40",
+          onAttackPath && "border-destructive/60 bg-destructive/10",
+          hasError && "border-destructive ring-1 ring-destructive/60",
         )}
-        style={{
-          filter: hasError
-            ? "drop-shadow(0 0 8px rgba(239,68,68,0.7))"
-            : selected
-              ? `drop-shadow(0 0 10px ${accent}80)`
-              : undefined,
-        }}
       >
-        <Illustration
-          accent={accent}
-          os={node.config.os}
-          roles={node.config.roles}
-          className="h-[112px] w-[112px] select-none"
-        />
+        <IsoIcon name={symbol} className="h-full w-full" />
 
-        {/* vendor "sticker" badges, top-right */}
-        {vendorBadges.length > 0 && (
-          <div className="pointer-events-none absolute -right-2 top-0 flex flex-col items-end gap-1">
-            {vendorBadges.slice(0, VISIBLE_BADGES).map(({ vendorId, role }) => (
-              <NodeCvePopover key={vendorId} nodeId={id} role={role}>
-                <VendorBadge id={vendorId} size={18} />
-              </NodeCvePopover>
-            ))}
-            {overflow > 0 && (
-              <span className="inline-flex h-[24px] min-w-[24px] items-center justify-center rounded-full bg-white px-1.5 text-[10px] font-semibold text-slate-700 shadow ring-2 ring-slate-300">
-                +{overflow}
-              </span>
-            )}
-          </div>
+        {cfg.cves.length > 0 && (
+          <NodeCvePopover nodeId={id} role={vendorRole ?? cfg.roles[0] ?? ""}>
+            <span
+              className="absolute -left-1.5 -top-1.5 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-destructive px-1 text-[10px] font-semibold leading-none text-destructive-foreground ring-2 ring-background"
+              title={`${cfg.cves.length} pinned CVE${cfg.cves.length === 1 ? "" : "s"}`}
+            >
+              {cfg.cves.length}
+            </span>
+          </NodeCvePopover>
         )}
 
-        {/* gear pip, top-left, only visible on hover/select */}
-        <button
-          type="button"
-          onClick={(e) => {
-            e.stopPropagation();
-            setSelectedNode(id);
-          }}
-          className={cn(
-            "absolute -left-2 -top-2 inline-flex h-6 w-6 items-center justify-center rounded-full border bg-background text-muted-foreground shadow-sm transition-opacity hover:text-foreground",
-            selected
-              ? "opacity-100"
-              : "opacity-0 group-hover:opacity-100",
-          )}
-          aria-label="Configure node"
+        <span
+          className="absolute -bottom-1.5 -left-1.5 inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full border border-border bg-background px-0.5 text-[8px] font-semibold uppercase text-muted-foreground"
+          title={osLabel}
         >
-          <Settings2 className="h-3 w-3" />
-        </button>
+          {chip ? <OsChipIcon name={chip} size={14} /> : chipFallback(cfg.roles, osLabel)}
+        </span>
 
-        {/* CVE warning pip, bottom-right */}
-        {cveCount > 0 && (
+        {status && (
           <span
-            className="absolute -bottom-1 -right-1 inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-destructive px-1 text-[10px] font-semibold text-destructive-foreground shadow ring-2 ring-background"
-            title={`${cveCount} CVE${cveCount === 1 ? "" : "s"} preinstalled`}
-          >
-            {cveCount}
-          </span>
+            className={cn("absolute -bottom-1 -right-1 h-3 w-3 rounded-full ring-2 ring-background", STATUS_DOT[status])}
+            title={status}
+          />
         )}
       </div>
 
-      {/* hostname + meta line below */}
-      <div className="mt-1 flex max-w-[160px] flex-col items-center text-center">
-        <p className="text-sm font-semibold leading-tight text-foreground">
-          {node.config.hostname}
-        </p>
-        <p className="text-[10px] uppercase tracking-wide text-muted-foreground">
-          {node.label}
-        </p>
-        <div className="mt-1 flex flex-wrap items-center justify-center gap-1">
-          <Badge variant="secondary" className="font-mono text-[10px] leading-tight py-0">
-            {node.config.ip}
-          </Badge>
-          <Badge variant="outline" className="text-[10px] leading-tight py-0">
-            {OS_LABELS[node.config.os]}
-          </Badge>
-        </div>
-        {hasError && (
-          <p className="mt-1 max-w-[160px] text-[10px] font-medium text-destructive">
-            {issues[0]!.message}
-          </p>
+      <div
+        className={cn(
+          "mt-1.5 max-w-[104px] truncate rounded-full border px-2 py-0.5 text-[11px] font-medium leading-tight",
+          selected ? "border-foreground bg-foreground text-background" : "border-border bg-background text-foreground",
         )}
+      >
+        {cfg.hostname}
       </div>
+      {cfg.ip && <div className="mt-0.5 font-mono text-[10px] leading-tight text-muted-foreground">{cfg.ip}</div>}
     </div>
   );
 }

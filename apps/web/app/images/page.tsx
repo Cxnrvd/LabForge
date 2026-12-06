@@ -1,13 +1,25 @@
 "use client";
 
 /**
- * Image library: every Docker image, Windows base image, golden image and
- * Vagrant box the templates need, with status and actions.
+ * /images: every Docker image, Windows base image, golden image and Vagrant box the
+ * templates need, with status and actions.
+ *   GET /api/v1/images, POST pull, DELETE, POST prepare, POST golden
  */
 
 import * as React from "react";
+import { useQuery } from "@tanstack/react-query";
+import { RefreshCw } from "lucide-react";
 import { toast } from "sonner";
 
+import { PageToolbars } from "@/components/dashboard/AppShell";
+import { Button } from "@/components/ui/button";
+import { Callout } from "@/components/ui/callout";
+import { Chip } from "@/components/ui/chip";
+import { Progress } from "@/components/ui/progress";
+import { StatusBadge } from "@/components/ui/status-badge";
+import { DataTable, Td, Th } from "@/components/ui/table";
+import { Tile } from "@/components/ui/tile";
+import { api } from "@/lib/api/client";
 import { useTemplates } from "@/lib/api/hooks";
 import {
   formatSize,
@@ -19,17 +31,26 @@ import {
 } from "@/lib/api/images";
 
 const KIND_LABEL: Record<ImageKind, string> = {
-  docker: "Container",
+  docker: "Docker",
   "windows-base": "Windows base",
   golden: "Golden image",
   "vagrant-box": "Vagrant box",
 };
 
-const STATUS_CHIP: Record<ImageStatus, { cls: string; text: string }> = {
-  ready: { cls: "ok", text: "Ready" },
-  missing: { cls: "warn", text: "Not downloaded" },
-  pulling: { cls: "info", text: "Downloading" },
-  outdated: { cls: "warn", text: "Update available" },
+const STATUS_FILTERS = [
+  { id: "all", label: "All" },
+  { id: "ready", label: "Ready" },
+  { id: "pulling", label: "Downloading" },
+  { id: "missing", label: "Not downloaded" },
+  { id: "outdated", label: "Update available" },
+] as const;
+type StatusFilter = (typeof STATUS_FILTERS)[number]["id"];
+
+const STATUS_TEXT: Record<ImageStatus, { state: string; text: string }> = {
+  ready: { state: "ok", text: "Ready" },
+  missing: { state: "stopped", text: "Not downloaded" },
+  pulling: { state: "building", text: "Downloading" },
+  outdated: { state: "warn", text: "Update available" },
 };
 
 function ago(iso?: string | null): string {
@@ -46,158 +67,280 @@ export default function ImagesPage(): React.ReactElement {
   const imagesQ = useImages();
   const templatesQ = useTemplates();
   const { pull, remove, prepare, golden } = useImageActions();
-  const [kind, setKind] = React.useState<ImageKind | "all">("all");
+  const [status, setStatus] = React.useState<StatusFilter>("all");
   const [tpl, setTpl] = React.useState("");
 
+  const preQ = useQuery({
+    queryKey: ["preflight-windows", 1],
+    queryFn: () => api.preflight({ windowsGuests: 1 }),
+    retry: 0,
+    staleTime: 30_000,
+  });
+  const kvm = preQ.data?.checks.find(
+    (c) => c.id === "kvm" && c.status !== "ok",
+  );
+
   const data = imagesQ.data;
-  const all = data?.images ?? [];
-  const rows = all.filter((i) => kind === "all" || i.kind === kind);
+  const all = React.useMemo(() => data?.images ?? [], [data]);
+  const rows = all.filter((i) => status === "all" || i.status === status);
   const ready = all.filter((i) => i.status === "ready").length;
   const missing = all.filter((i) => i.status === "missing").length;
-  const updates = all.filter((i) => i.status === "outdated").length;
-  const sizeOnDisk = all.filter((i) => i.status !== "missing").reduce((a, i) => a + i.size_mb, 0);
+  const pulling = all.filter((i) => i.status === "pulling").length;
+  const sizeOnDisk = all
+    .filter((i) => i.status !== "missing")
+    .reduce((a, i) => a + i.size_mb, 0);
+  const counts: Record<StatusFilter, number> = {
+    all: all.length,
+    ready,
+    pulling,
+    missing,
+    outdated: all.filter((i) => i.status === "outdated").length,
+  };
 
-  const fail = (e: Error): void => void toast.error("That did not work", { description: e.message });
-  const run = (fn: () => void): void => fn();
-
-  const counts: Record<string, number> = { all: all.length };
-  for (const i of all) counts[i.kind] = (counts[i.kind] ?? 0) + 1;
+  const fail = (e: Error): void =>
+    void toast.error("That did not work", { description: e.message });
 
   return (
-    <div className="home">
-      <div className="home-head">
-        <div style={{ flex: 1 }}>
-          <h1 className="home-title">Images</h1>
-          <div className="home-sub">Download once, launch fast. Labs reuse everything listed here.</div>
+    <>
+      <PageToolbars noTabs noActions />
+      <div className="min-h-0 flex-1 overflow-auto p-6">
+        <div className="mb-5 flex flex-wrap items-center gap-3">
+          <div className="mr-2">
+            <h1 className="text-lg font-semibold">Images</h1>
+            <p className="text-xs text-muted-foreground">
+              Docker images, Windows images and Vagrant boxes the canvas can
+              place. Download only what your labs use.
+            </p>
+          </div>
+          <Button
+            variant="outline"
+            className="ml-auto"
+            onClick={() => void imagesQ.refetch()}
+            disabled={imagesQ.isFetching}
+          >
+            <RefreshCw className="h-4 w-4" aria-hidden="true" /> Rescan
+          </Button>
         </div>
-      </div>
 
-      {data?.unavailable && (
-        <div className="scard" style={{ padding: "12px 18px", flexDirection: "row", gap: 10, alignItems: "center" }}>
-          <span className="chip warn">Not available</span>
-          <span className="home-sub" style={{ margin: 0 }}>
-            Image status cannot be read. Check that the API is running and that Docker is started, then this page fills in with what is really on this computer.
-          </span>
+        {data?.unavailable && (
+          <Callout
+            tone="warn"
+            title="Image status is not available"
+            className="mb-5"
+          >
+            Check that the API is running and that Docker is started. This page
+            then fills in with what is really on this computer.
+          </Callout>
+        )}
+
+        <div className="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
+          <Tile label="Total" value={all.length} hint="in the catalog" />
+          <Tile
+            label="Ready"
+            value={ready}
+            hint="usable now"
+            tone={ready ? "ok" : "default"}
+          />
+          <Tile
+            label="Not downloaded"
+            value={missing}
+            hint={pulling ? `${pulling} downloading` : "nothing downloading"}
+          />
+          <Tile
+            label="On disk"
+            value={formatSize(sizeOnDisk)}
+            hint={
+              data?.disk_free_gb != null
+                ? `${Math.round(data.disk_free_gb)} GB free`
+                : "free space not reported"
+            }
+          />
         </div>
-      )}
 
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: 14 }}>
-        <div className="scard"><div className="eyebrow">Ready</div><div className="big">{ready}</div></div>
-        <div className="scard"><div className="eyebrow">Not downloaded</div><div className="big">{missing}</div></div>
-        <div className="scard"><div className="eyebrow">Updates</div><div className="big">{updates}</div></div>
-        <div className="scard"><div className="eyebrow">On disk</div><div className="big">{formatSize(sizeOnDisk)}</div></div>
-      </div>
+        {kvm && (
+          <Callout
+            tone="warn"
+            title="Windows images need hardware virtualisation"
+            className="mb-5"
+          >
+            {kvm.detail} Windows guests are listed but cannot start until this
+            is fixed.
+          </Callout>
+        )}
 
-      <div className="scard">
-        <div style={{ display: "flex", flexWrap: "wrap", gap: 10, alignItems: "center" }}>
-          <div className="eyebrow" style={{ flex: 1, minWidth: 160 }}>Prepare a template ahead of time</div>
+        <div className="mb-5 flex flex-wrap items-center gap-3 rounded-lg border border-border bg-card p-4">
+          <div className="min-w-48 flex-1">
+            <div className="text-sm font-medium">
+              Prepare a template ahead of time
+            </div>
+            <div className="text-xs text-muted-foreground">
+              Downloads everything the template needs that is not on this
+              computer yet.
+            </div>
+          </div>
           <select
-            className="field"
             value={tpl}
             onChange={(e) => setTpl(e.target.value)}
             aria-label="Template"
-            style={{ minWidth: 240, padding: "8px 10px" }}
+            className="h-9 min-w-60 rounded-md border border-border bg-background px-3 text-sm"
           >
             <option value="">Choose a template</option>
             {(templatesQ.data ?? []).map((t) => (
-              <option key={t.id} value={t.id}>{t.name}</option>
+              <option key={t.id} value={t.id}>
+                {t.name}
+              </option>
             ))}
           </select>
-          <button
-            type="button"
-            className="btn primary"
+          <Button
             disabled={!tpl || prepare.isPending}
             onClick={() =>
               prepare.mutate(tpl, {
-                onSuccess: () => toast.success("Downloading what is missing", { description: "Watch progress below." }),
+                onSuccess: () =>
+                  toast.success("Downloading what is missing", {
+                    description: "Watch progress below.",
+                  }),
                 onError: fail,
               })
             }
           >
             {prepare.isPending ? "Queuing" : "Download missing images"}
-          </button>
+          </Button>
         </div>
-      </div>
 
-      <div className="scard" style={{ padding: 0 }}>
-        <div style={{ display: "flex", flexWrap: "wrap", gap: 8, padding: "18px 22px 10px" }}>
-          {(["all", "docker", "windows-base", "golden", "vagrant-box"] as const).map((k) => (
-            <button
-              key={k}
-              type="button"
-              className={`chip ${kind === k ? "info" : ""}`}
-              onClick={() => setKind(k)}
-              style={{ border: 0, cursor: "pointer" }}
+        <div
+          className="mb-3 flex flex-wrap gap-2"
+          role="group"
+          aria-label="Status"
+        >
+          {STATUS_FILTERS.filter(
+            (f) => f.id === "all" || counts[f.id] > 0 || status === f.id,
+          ).map((f) => (
+            <Chip
+              key={f.id}
+              active={status === f.id}
+              onClick={() => setStatus(f.id)}
             >
-              {k === "all" ? "All" : KIND_LABEL[k]} · {counts[k] ?? 0}
-            </button>
+              {f.label} {counts[f.id]}
+            </Chip>
           ))}
         </div>
-        <div style={{ overflowX: "auto" }}>
-          <table className="mtable">
-            <thead>
-              <tr><th>Image</th><th>Type</th><th>Size</th><th>Status</th><th>Used by</th><th>Updated</th><th /></tr>
-            </thead>
-            <tbody>
-              {rows.length === 0 && (
-                <tr><td colSpan={7} style={{ color: "var(--d10-fg-dim)" }}>Nothing here yet.</td></tr>
-              )}
-              {rows.map((i: ImageEntry) => {
-                const chip = STATUS_CHIP[i.status];
-                return (
-                  <tr key={i.id}>
-                    <td className="nm">
+
+        <DataTable>
+          <thead>
+            <tr>
+              <Th>Image</Th>
+              <Th>Type</Th>
+              <Th>Size</Th>
+              <Th>Status</Th>
+              <Th>Used by</Th>
+              <Th>Updated</Th>
+              <Th />
+            </tr>
+          </thead>
+          <tbody>
+            {rows.length === 0 && (
+              <tr>
+                <Td colSpan={7} className="text-muted-foreground">
+                  {data?.unavailable
+                    ? "No image status to show."
+                    : "Nothing here yet."}
+                </Td>
+              </tr>
+            )}
+            {rows.map((i: ImageEntry) => {
+              const s = STATUS_TEXT[i.status];
+              return (
+                <tr key={i.id}>
+                  <Td>
+                    <div className="font-medium">
                       {i.name}
-                      {i.tag && <span className="mono" style={{ color: "var(--d10-fg-dim)", marginLeft: 6 }}>{i.tag}</span>}
-                      {i.note && <div className="home-sub" style={{ fontWeight: 400, maxWidth: 360 }}>{i.note}</div>}
-                    </td>
-                    <td>{KIND_LABEL[i.kind]}</td>
-                    <td>{formatSize(i.size_mb)}</td>
-                    <td>
-                      <span className={`chip ${chip.cls}`}>{chip.text}{i.status === "pulling" && i.progress != null ? ` ${Math.round(i.progress)}%` : ""}</span>
-                    </td>
-                    <td className="cell-wrap">{i.used_by.join(", ") || "none"}</td>
-                    <td>{ago(i.updated_at)}</td>
-                    <td style={{ whiteSpace: "nowrap", textAlign: "right" }}>
+                      {i.tag && (
+                        <span className="ml-1.5 font-mono text-xs text-muted-foreground">
+                          {i.tag}
+                        </span>
+                      )}
+                    </div>
+                    {i.note && (
+                      <div className="max-w-sm text-xs text-muted-foreground">
+                        {i.note}
+                      </div>
+                    )}
+                  </Td>
+                  <Td>{KIND_LABEL[i.kind]}</Td>
+                  <Td className="tabular-nums">{formatSize(i.size_mb)}</Td>
+                  <Td>
+                    <div className="flex flex-col gap-1">
+                      <StatusBadge state={s.state} label={s.text} size="sm" />
+                      {i.status === "pulling" && i.progress != null && (
+                        <Progress
+                          value={i.progress}
+                          className="w-24"
+                          aria-label={`${i.name} download progress`}
+                        />
+                      )}
+                    </div>
+                  </Td>
+                  <Td className="max-w-56 text-xs text-muted-foreground">
+                    {i.used_by.join(", ") || "none"}
+                  </Td>
+                  <Td className="text-xs text-muted-foreground">
+                    {ago(i.updated_at)}
+                  </Td>
+                  <Td className="whitespace-nowrap text-right">
+                    <div className="flex justify-end gap-2">
                       {(i.status === "missing" || i.status === "outdated") && (
-                        <button type="button" className="btn" onClick={() => run(() => pull.mutate(i.id, { onError: fail }))}>
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => pull.mutate(i.id, { onError: fail })}
+                        >
                           {i.status === "missing" ? "Download" : "Update"}
-                        </button>
-                      )}{" "}
+                        </Button>
+                      )}
                       {i.kind === "windows-base" && i.status === "ready" && (
-                        <button
-                          type="button"
-                          className="btn"
-                          onClick={() => run(() => golden.mutate({ source_id: i.id, name: `${i.name} golden` }, {
-                            onSuccess: () => toast.success("Saving a golden image"),
-                            onError: fail,
-                          }))}
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() =>
+                            golden.mutate(
+                              { source_id: i.id, name: `${i.name} golden` },
+                              {
+                                onSuccess: () =>
+                                  toast.success("Saving a golden image"),
+                                onError: fail,
+                              },
+                            )
+                          }
                         >
                           Save as golden
-                        </button>
-                      )}{" "}
-                      {i.status === "ready" && (
-                        <button type="button" className="btn danger" onClick={() => run(() => remove.mutate(i.id, { onError: fail }))}>
-                          Remove
-                        </button>
+                        </Button>
                       )}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      </div>
+                      {i.status === "ready" && (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          className="text-destructive hover:bg-destructive/10"
+                          onClick={() => remove.mutate(i.id, { onError: fail })}
+                        >
+                          Remove
+                        </Button>
+                      )}
+                    </div>
+                  </Td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </DataTable>
 
-      <div className="scard">
-        <div className="eyebrow">About Windows images</div>
-        <p className="home-sub" style={{ marginTop: 6, maxWidth: 720 }}>
-          A Windows base image is downloaded from Microsoft the first time a Windows machine boots. A golden image is a saved copy of that
-          machine after setup, so later labs start in minutes instead of reinstalling. Windows images stay on this computer and are not
-          meant to be shared or uploaded anywhere.
+        <p className="mt-5 max-w-3xl text-xs text-muted-foreground">
+          A Windows base image is downloaded from Microsoft the first time a
+          Windows machine boots. A golden image is a saved copy of that machine
+          after setup, so later labs start in minutes instead of reinstalling.
+          Windows images stay on this computer and are not meant to be shared or
+          uploaded anywhere.
         </p>
       </div>
-    </div>
+    </>
   );
 }

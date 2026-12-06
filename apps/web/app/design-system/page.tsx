@@ -2,6 +2,8 @@
 
 import * as React from "react";
 
+import { FoundationShowcase } from "@/components/dashboard/FoundationShowcase";
+
 const COLOR_TOKENS: { name: string; varName: string; bordered?: boolean }[] = [
   { name: "--bg", varName: "--bg", bordered: true },
   { name: "--bg-1", varName: "--bg-1", bordered: true },
@@ -454,6 +456,7 @@ export default function DesignSystemPage() {
           </div>
         </div>
       </div>
+      <FoundationShowcase />
     </main>
   );
 }

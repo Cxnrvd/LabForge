@@ -24,6 +24,75 @@ export interface TemplateSummary {
   description: string;
   node_count: number;
   edge_count: number;
+  category?: string | null;
+  difficulty?: "beginner" | "intermediate" | "advanced" | null;
+}
+
+export interface Vendor {
+  id: string;
+  label: string;
+  category: string;
+  description: string;
+  aliases: string[];
+  versions: string[];
+  templates: number;
+  images: number;
+  installers: { linux: boolean; windows: boolean; docker: boolean };
+  /** The user hid it in Settings. Still listed so it can be shown again. */
+  hidden: boolean;
+  /** Container image to use for nodes of this vendor, instead of the one the role picks. */
+  pinned_image: string | null;
+}
+
+export interface Login {
+  username: string;
+  password: string;
+}
+
+export interface NetworkDefaults {
+  provider: "virtualbox" | "vmware" | "libvirt" | "docker";
+  cidr: string;
+  gateway: string;
+  dns: string[];
+  subnet_size: number;
+  first_host: number;
+}
+
+export interface AppSettings {
+  profile_name: string;
+  profile_initials: string | null;
+  workspace_name: string;
+  network_defaults: NetworkDefaults;
+  credential_defaults: {
+    fallback: Login;
+    by_type: Record<string, Login>;
+    /** Give every new node its own random password. */
+    generate_strong: boolean;
+  };
+  builtin_network_defaults: NetworkDefaults;
+  builtin_fallback: Login;
+  builtin_by_type: Record<string, Login>;
+  nvd_key_set: boolean;
+  /** True while nothing was ever saved, which is when "Import from this browser" applies. */
+  untouched: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+/** What PUT /settings accepts. `nvd_api_key`: omit to keep, "" to clear. */
+export type AppSettingsUpdate = Pick<
+  AppSettings,
+  "profile_name" | "profile_initials" | "workspace_name" | "network_defaults" | "credential_defaults"
+> & { nvd_api_key?: string };
+
+export interface Summary {
+  labs_total: number;
+  labs_running: number;
+  labs_failed: number;
+  templates: number;
+  vendors: number;
+  images_total: number;
+  images_ready: number;
 }
 
 export interface ApiError {
@@ -193,6 +262,8 @@ export interface WorkspaceStatus {
   total_gb: number | null;
   existing?: WorkspaceExisting;
   moved?: { from: string; to: string; entries: number; labs: number } | null;
+  /** The SQLite file that holds labs, settings and saved topologies, or null for another database. */
+  database?: string | null;
 }
 
 export interface WorkspaceValidation {
@@ -239,6 +310,13 @@ export const api = {
   hostMetrics: () => request<HostMetrics>("/host/metrics"),
   /** USB devices VirtualBox can pass through on this host (for a device picker). Read-only. */
   hostUsbDevices: () => request<{ devices: HostUsbDevice[] }>("/host/usb-devices"),
+  getSettings: () => request<AppSettings>("/settings"),
+  putSettings: (body: AppSettingsUpdate) =>
+    request<AppSettings>("/settings", { method: "PUT", body: JSON.stringify(body) }),
+  getSummary: () => request<Summary>("/summary"),
+  listVendors: () => request<Vendor[]>("/vendors"),
+  putVendorOverride: (id: string, body: { hidden: boolean; pinned_image: string | null }) =>
+    request<Vendor>(`/vendors/${encodeURIComponent(id)}/override`, { method: "PUT", body: JSON.stringify(body) }),
   listTemplates: () => request<TemplateSummary[]>("/templates"),
   getTemplate: (id: string) => request<LabConfig>(`/templates/${id}`),
   validateTopology: (topology: LabConfig) =>

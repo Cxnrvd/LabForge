@@ -25,11 +25,7 @@ export function ThemeToggle() {
   const [mounted, setMounted] = React.useState(false);
   React.useEffect(() => setMounted(true), []);
 
-  const TriggerIcon = !mounted
-    ? null
-    : resolvedTheme === "dark"
-      ? Moon
-      : Sun;
+  const TriggerIcon = !mounted ? null : resolvedTheme === "dark" ? Moon : Sun;
 
   return (
     <DropdownMenu>
@@ -41,7 +37,11 @@ export function ThemeToggle() {
           aria-label="Change theme"
           suppressHydrationWarning
         >
-          {TriggerIcon ? <TriggerIcon className="h-3.5 w-3.5" /> : <span className="h-3.5 w-3.5" />}
+          {TriggerIcon ? (
+            <TriggerIcon className="h-3.5 w-3.5" />
+          ) : (
+            <span className="h-3.5 w-3.5" />
+          )}
           <span className="hidden text-xs capitalize sm:inline">
             {mounted ? (theme ?? "system") : "theme"}
           </span>

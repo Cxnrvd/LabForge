@@ -1,4 +1,6 @@
 {
+  "category": "DFIR",
+  "difficulty": "intermediate",
   "id": "account-compromise-chain",
   "name": "Account Compromise Chain (Docker, Wazuh SIEM)",
   "description": "Kill Chain / MITRE ATT&CK mapping and incident-response triage lab. An external Kali (not part of this lab) brute-forces SSH into 'victim' (jdoe / password123), logs in, then creates a backdoor account or edits sudoers. victim ships logs to a Wazuh manager + indexer + dashboard so the whole chain (repeated auth failures, the success, the privilege-escalation step) shows up as SIEM alerts to map to the Kill Chain and ATT&CK. See docs/labs/account-compromise-chain.md for the attack command, the dashboard walkthrough and the reset-for-a-re-run steps. Like several other bundled Docker roles, the Wazuh roles are not integration-tested against a live engine.",
@@ -126,12 +128,52 @@
   ],
   "edges": [
     {
+      "id": "e1",
+      "source": "wazuh-certgen",
+      "target": "wazuh-indexer",
+      "protocol": "custom",
+      "port": 9200,
+      "label": "issues TLS certificates"
+    },
+    {
       "id": "e2",
       "source": "victim",
       "target": "wazuh-manager",
       "protocol": "custom",
       "port": 1514,
       "label": "wazuh agent -> manager"
+    },
+    {
+      "id": "e3",
+      "source": "wazuh-manager",
+      "target": "wazuh-indexer",
+      "protocol": "custom",
+      "port": 9200,
+      "label": "alerts indexed"
+    },
+    {
+      "id": "e4",
+      "source": "wazuh-dashboard",
+      "target": "wazuh-indexer",
+      "protocol": "custom",
+      "port": 9200,
+      "label": "dashboard queries"
+    },
+    {
+      "id": "e5",
+      "source": "wazuh-dashboard",
+      "target": "wazuh-manager",
+      "protocol": "custom",
+      "port": 55000,
+      "label": "dashboard -> manager API"
+    },
+    {
+      "id": "e6",
+      "source": "wazuh-secadmin",
+      "target": "wazuh-indexer",
+      "protocol": "custom",
+      "port": 9200,
+      "label": "security init"
     }
   ]
 }

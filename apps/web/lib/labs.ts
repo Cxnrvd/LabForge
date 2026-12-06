@@ -1,0 +1,35 @@
+import type { LabConfig } from "@labforge/schema";
+import { pickIsoSymbol, type IsoSymbol } from "@/lib/icons/iso";
+
+export type LabBucket = "running" | "provisioning" | "halted" | "failed";
+
+/** Group the API's lab status words into the four buckets the UI filters on. */
+export function labBucket(status: string): LabBucket {
+  const s = status.toLowerCase();
+  if (s === "running" || s === "partial") return "running";
+  if (s === "failed" || s === "aborted" || s === "error") return "failed";
+  if (s === "provisioning" || s === "building" || s === "pending" || s === "starting") return "provisioning";
+  return "halted";
+}
+
+/** Up to `max` distinct isometric symbols for the lab's node types, most common first. */
+export function thumbnailSymbols(topology: LabConfig | undefined, max = 4): IsoSymbol[] {
+  if (!topology) return [];
+  const counts = new Map<IsoSymbol, number>();
+  for (const n of topology.nodes) {
+    const sym = pickIsoSymbol(n.type, n.config.roles, n.label ?? n.config.hostname);
+    counts.set(sym, (counts.get(sym) ?? 0) + 1);
+  }
+  return [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, max).map(([s]) => s);
+}
+
+export function timeSince(iso: string): string {
+  const t = Date.parse(iso);
+  if (!Number.isFinite(t)) return "";
+  const m = Math.floor(Math.max(0, Date.now() - t) / 60_000);
+  if (m < 1) return "just now";
+  if (m < 60) return `${m}m`;
+  const h = Math.floor(m / 60);
+  if (h < 24) return `${h}h ${String(m % 60).padStart(2, "0")}m`;
+  return `${Math.floor(h / 24)}d ${String(h % 24).padStart(2, "0")}h`;
+}

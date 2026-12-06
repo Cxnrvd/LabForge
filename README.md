@@ -27,20 +27,20 @@ JSON: version it, share it, fork it.
 
 ## Screenshots
 
-**Dashboard** — active labs, host resource usage, and quick-launch templates
-in one place.
+**Home** — lab, template and image counts, where you left off on the canvas,
+quick-start templates, your labs, and a live system check.
 ![Dashboard](docs/screenshots/dashboard.png)
 
 **Templates** — a growing catalog across AD, CVE labs, DFIR, OT/ICS,
-LLM/AI, and network simulation.
+LLM/AI, and WiFi, each card previewing its devices and the links between them.
 ![Templates](docs/screenshots/templates.png)
 
-**Canvas** — drag nodes from the palette, draw edges, and get an
+**Canvas** — add devices from the palette, draw links, and get an
 attack-path heuristic as you build.
 ![Canvas](docs/screenshots/canvas.png)
 
 **Labs** — every lab you've built, its provider, status, and a one-click
-path into its live monitor.
+path into its live monitor. The collapsible sidebar (`[`) keeps the running lab one click away.
 ![Labs](docs/screenshots/labs.png)
 
 **Monitor** — live build/heartbeat telemetry per lab, including a real-time
@@ -70,7 +70,9 @@ pnpm dev                  # → API on :8010, web on :3000
 
 > No `concurrently`? Run `pnpm dev:api` and `pnpm dev:web` in two terminals.
 >
-> On Windows (VM-based and Docker labs), follow [docs/windows-host.md](docs/windows-host.md).
+> On Windows, Docker Desktop (WSL2) is the main path and `docker compose up --build` is enough for Docker labs.
+> VM labs also need Vagrant plus VirtualBox or VMware Workstation (`winget install Hashicorp.Vagrant Oracle.VirtualBox`).
+> If VirtualBox fails with `VERR_NEM_VM_CREATE_FAILED`, Hyper-V and WSL2 are sharing the CPU: use VMware or turn Hyper-V off for a while.
 
 Open <http://127.0.0.1:3000>, pick a template, hit **Generate Lab**.
 

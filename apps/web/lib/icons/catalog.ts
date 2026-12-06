@@ -122,16 +122,26 @@ export interface VendorEntry {
   aliases?: string[];
   /** Selectable versions for this product, most recent first. */
   versions?: string[];
+  /** Hidden in Settings: left out of pickers and search, but nodes that already use it still resolve. */
+  hidden?: boolean;
+  /** Docker image new nodes of this vendor start with. */
+  pinnedImage?: string | null;
 }
 
 /** Parse a stored role string of form `id@version` into its parts. */
-export function parseRole(role: string): { id: string; version: string | null } {
+export function parseRole(role: string): {
+  id: string;
+  version: string | null;
+} {
   const idx = role.indexOf("@");
   if (idx < 0) return { id: role, version: null };
   return { id: role.slice(0, idx), version: role.slice(idx + 1) };
 }
 
-export function encodeRole(id: string, version: string | null | undefined): string {
+export function encodeRole(
+  id: string,
+  version: string | null | undefined,
+): string {
   return version ? `${id}@${version}` : id;
 }
 
@@ -997,12 +1007,83 @@ export const CATEGORY_ORDER: IconCategory[] = [
   "OS",
 ];
 
+/* ------------------------------------------------------------------ *
+ * Effective catalog.
+ *
+ * The API (GET /api/v1/vendors) owns the metadata: label, category, description, aliases and
+ * versions. This file keeps what only the browser can draw (the icon and its colour) and a
+ * bundled copy of the metadata that is used until the API answers or when it cannot be reached.
+ * `applyVendorMetadata` overlays the API list and bumps a version so components that read the
+ * catalog re-render (see `useVendorCatalogVersion`).
+ * ------------------------------------------------------------------ */
+
+export interface ApiVendorMeta {
+  id: string;
+  label: string;
+  category: string;
+  description: string;
+  aliases: string[];
+  versions: string[];
+  hidden?: boolean;
+  pinned_image?: string | null;
+}
+
+const BUNDLED = VENDOR_CATALOG;
+let effective: VendorEntry[] = BUNDLED;
 const ID_INDEX = new Map<string, VendorEntry>();
-for (const entry of VENDOR_CATALOG) {
-  ID_INDEX.set(entry.id, entry);
-  for (const alias of entry.aliases ?? []) {
-    if (!ID_INDEX.has(alias)) ID_INDEX.set(alias, entry);
+let catalogVersion = 0;
+const listeners = new Set<() => void>();
+
+function rebuildIndex(): void {
+  ID_INDEX.clear();
+  for (const entry of effective) {
+    ID_INDEX.set(entry.id, entry);
+    for (const alias of entry.aliases ?? []) {
+      if (!ID_INDEX.has(alias)) ID_INDEX.set(alias, entry);
+    }
   }
+}
+rebuildIndex();
+
+const FALLBACK_COLOR = "#52525b";
+
+/** Overlay the API list. Vendors the browser has no icon for get a generic one. */
+export function applyVendorMetadata(list: readonly ApiVendorMeta[]): void {
+  if (list.length === 0) return;
+  const icons = new Map(BUNDLED.map((e) => [e.id, e]));
+  effective = list.map((m) => {
+    const base = icons.get(m.id);
+    if (!(CATEGORY_ORDER as string[]).includes(m.category))
+      CATEGORY_ORDER.push(m.category as IconCategory);
+    return {
+      id: m.id,
+      label: m.label,
+      category: m.category as IconCategory,
+      description: m.description,
+      aliases: m.aliases,
+      versions: m.versions,
+      hidden: m.hidden === true,
+      pinnedImage: m.pinned_image ?? null,
+      color: base?.color ?? FALLBACK_COLOR,
+      renderer: base?.renderer ?? lu(Box),
+    };
+  });
+  rebuildIndex();
+  catalogVersion += 1;
+  listeners.forEach((l) => l());
+}
+
+export function subscribeVendorCatalog(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
+
+export function getVendorCatalogVersion(): number {
+  return catalogVersion;
+}
+
+export function getVendorCatalog(): readonly VendorEntry[] {
+  return effective;
 }
 
 export function lookupVendor(id: string): VendorEntry | undefined {
@@ -1017,8 +1098,9 @@ export function lookupVendor(id: string): VendorEntry | undefined {
 
 export function searchVendors(query: string): VendorEntry[] {
   const q = query.trim().toLowerCase();
-  if (!q) return VENDOR_CATALOG;
-  return VENDOR_CATALOG.filter((entry) => {
+  const shown = effective.filter((e) => !e.hidden);
+  if (!q) return shown;
+  return shown.filter((entry) => {
     const haystack = [
       entry.id,
       entry.label,
@@ -1036,8 +1118,9 @@ export function vendorsByCategory(): Record<IconCategory, VendorEntry[]> {
   const grouped = Object.fromEntries(
     CATEGORY_ORDER.map((c) => [c, [] as VendorEntry[]]),
   ) as Record<IconCategory, VendorEntry[]>;
-  for (const entry of VENDOR_CATALOG) {
-    grouped[entry.category].push(entry);
+  for (const entry of effective) {
+    if (entry.hidden) continue;
+    (grouped[entry.category] ??= []).push(entry);
   }
   return grouped;
 }

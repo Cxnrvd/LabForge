@@ -79,7 +79,7 @@ html, body {
 .mono { font-family: 'Geist Mono', 'JetBrains Mono', ui-monospace, monospace; letter-spacing: 0; }
 
 button { font-family: inherit; }
-a { color: inherit; text-decoration: none; }
+@layer base { a { color: inherit; text-decoration: none; } }
 
 /* ---------- App shell — sidebar + main ---------- */
 .app {

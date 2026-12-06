@@ -1,4 +1,6 @@
 {
+  "category": "Active Directory",
+  "difficulty": "advanced",
   "id": "red-team-range",
   "name": "Red Team Range",
   "description": "A multi-zone network with a DMZ web tier, internal LAN with an AD domain and database, and a firewall separating the zones. Exercise full kill-chain scenarios: external recon, web exploitation, pivot, AD compromise, data exfiltration.",

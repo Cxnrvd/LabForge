@@ -4,7 +4,6 @@ import * as React from "react";
 import {
   Background,
   BackgroundVariant,
-  Controls,
   ReactFlow,
   ReactFlowProvider,
   useReactFlow,
@@ -13,15 +12,16 @@ import {
 } from "@xyflow/react";
 
 import { BuildPreflightBanner } from "./BuildPreflightBanner";
-import { Toolbar } from "./Toolbar";
-import { ValidationPanel } from "./ValidationPanel";
+import { FloatingPalette, PALETTE_DROP_KEY, readPaletteDrop } from "./FloatingPalette";
+import { FloatingToolbar } from "./FloatingToolbar";
+import { StatusStrip } from "./StatusStrip";
 import { edgeTypes } from "./edges";
 import { nodeTypes } from "./nodes";
 import { AttackPathOverlay, useAttackHighlight } from "./AttackPathOverlay";
-import { LabBudgetBar } from "./LabBudgetBar";
-import { NodePalette, readPaletteDrop } from "./NodePalette";
 import { OnboardingTour } from "./OnboardingTour";
 import { NodeConfigPanel } from "@/components/panels/NodeConfigPanel";
+import { EdgeEditorPanel } from "@/components/panels/EdgeEditorPanel";
+import { useUiStore } from "@/lib/store/ui-store";
 import {
   type AnyFlowNode,
   type FlowEdge,
@@ -32,14 +32,8 @@ import {
   hasSeenBuild,
   markBuildSeen,
 } from "@/lib/canvas/sample-topology";
-import type { NodeType, Protocol } from "@labforge/schema";
-import { ConnectionPopover } from "@/components/panels/ConnectionPopover";
 
-interface InnerCanvasProps {
-  hideToolbar?: boolean;
-}
-
-function InnerCanvas({ hideToolbar = false }: InnerCanvasProps) {
+function InnerCanvas() {
   const nodes = useTopologyStore((s) => s.nodes);
   const edges = useTopologyStore((s) => s.edges);
   const fitToken = useTopologyStore((s) => s.fitToken);
@@ -49,36 +43,38 @@ function InnerCanvas({ hideToolbar = false }: InnerCanvasProps) {
   const setSelectedNode = useTopologyStore((s) => s.setSelectedNode);
   const loadTopology = useTopologyStore((s) => s.loadTopology);
   const addNode = useTopologyStore((s) => s.addNode);
+  const addZone = useTopologyStore((s) => s.addZone);
+  const setSelectedEdge = useTopologyStore((s) => s.setSelectedEdge);
+  const inspectorOpen = useTopologyStore((s) => (s.selectedEdgeId !== null && s.edges.some((e) => e.id === s.selectedEdgeId)) || (s.selectedNodeId !== null && s.nodes.some((n) => n.id === s.selectedNodeId && n.type !== "zone")));
+  const snapToGrid = useUiStore((s) => s.snapToGrid);
+  const tool = useUiStore((s) => s.tool);
 
-  const { fitView, screenToFlowPosition, zoomTo } = useReactFlow();
+  const { fitView, screenToFlowPosition } = useReactFlow();
   const lastFitToken = React.useRef(0);
   const highlight = useAttackHighlight();
-  // Local toggle for the dotted background grid. Listens for the
-  // tb3 toolbar's "▦ Grid" button via a window event.
-  const [showGrid, setShowGrid] = React.useState(true);
-
-  // tb3 toolbar buttons on /build live OUTSIDE the ReactFlowProvider,
-  // so they communicate with this inner canvas via window events
-  // instead of direct refs.
+  // The inspector docks beside the canvas and changes its width. Refit once the layout has settled.
+  const firstInspector = React.useRef(true);
   React.useEffect(() => {
-    const onFit = (): void => {
-      fitView({ ...FIT_OPTIONS, duration: 450 });
+    if (firstInspector.current) {
+      firstInspector.current = false;
+      return;
+    }
+    const t = window.setTimeout(() => void fitView({ ...FIT_OPTIONS, duration: 250 }), 80);
+    return () => window.clearTimeout(t);
+  }, [inspectorOpen, fitView]);
+
+  // Esc clears the selection. Delete and Backspace are handled by React Flow.
+  React.useEffect(() => {
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.key !== "Escape") return;
+      const t = e.target as HTMLElement | null;
+      if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable)) return;
+      const st = useTopologyStore.getState();
+      if (st.selectedNodeId || st.selectedEdgeId) st.setSelectedNode(null);
     };
-    const onZoom100 = (): void => {
-      zoomTo(1, { duration: 250 });
-    };
-    const onToggleGrid = (): void => {
-      setShowGrid((v) => !v);
-    };
-    window.addEventListener("labforge:fit", onFit);
-    window.addEventListener("labforge:zoom-100", onZoom100);
-    window.addEventListener("labforge:toggle-grid", onToggleGrid);
-    return () => {
-      window.removeEventListener("labforge:fit", onFit);
-      window.removeEventListener("labforge:zoom-100", onZoom100);
-      window.removeEventListener("labforge:toggle-grid", onToggleGrid);
-    };
-  }, [fitView, zoomTo]);
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
 
   // When the attack-path overlay is active, dim every edge that isn't on a
   // ranked path. Computed in a memo so we don't allocate new edge style
@@ -99,20 +95,21 @@ function InnerCanvas({ hideToolbar = false }: InnerCanvasProps) {
   // drag when the incoming dataTransfer carries our private MIME so a
   // user dropping a stray file from their OS isn't accidentally consumed.
   const handleDragOver = React.useCallback((e: React.DragEvent) => {
-    if (e.dataTransfer.types.includes(NodePalette.dataTransferKey)) {
+    if (e.dataTransfer.types.includes(PALETTE_DROP_KEY)) {
       e.preventDefault();
       e.dataTransfer.dropEffect = "copy";
     }
   }, []);
   const handleDrop = React.useCallback(
     (e: React.DragEvent) => {
-      const type = readPaletteDrop(e);
-      if (!type) return;
+      const drop = readPaletteDrop(e);
+      if (!drop) return;
       e.preventDefault();
       const position = screenToFlowPosition({ x: e.clientX, y: e.clientY });
-      addNode(type, position);
+      if (drop.kind === "zone") addZone(drop.shape, position);
+      else addNode(drop.item.type, position, { label: drop.item.nodeLabel, roles: drop.item.roles });
     },
-    [addNode, screenToFlowPosition],
+    [addNode, addZone, screenToFlowPosition],
   );
 
   // First-visit experience: pre-load a small sample so the canvas isn't a
@@ -126,8 +123,6 @@ function InnerCanvas({ hideToolbar = false }: InnerCanvasProps) {
     markBuildSeen();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-
-  const [pendingConnection, setPendingConnection] = React.useState<Connection | null>(null);
 
   // Re-fit the viewport whenever a new topology is loaded into the store.
   // The 80ms+280ms two-pass mirrors what TemplateGallery did, so it works
@@ -151,119 +146,80 @@ function InnerCanvas({ hideToolbar = false }: InnerCanvasProps) {
     };
   }, [fitToken, fitView, nodes.length]);
 
-  const handleConnect: OnConnect = (params) => {
-    setPendingConnection(params);
-  };
-
-  const finalizeConnection = (protocol: Protocol, port: number | null): void => {
-    if (!pendingConnection) return;
-    connect(pendingConnection, protocol, port);
-    setPendingConnection(null);
+  // A drawn connection starts as plain TCP and the edge editor opens on it.
+  const handleConnect: OnConnect = (params: Connection) => {
+    connect(params, "tcp", null);
   };
 
   return (
-    <div
-      className="relative h-full w-full text-foreground/85"
-      onDragOver={handleDragOver}
-      onDrop={handleDrop}
-    >
-      {/* Shared arrow marker referenced by every edge's marker-end.
-          Inherits color from `currentColor` so it matches the edge stroke. */}
-      <svg className="pointer-events-none absolute h-0 w-0" aria-hidden>
-        <defs>
-          <marker
-            id="labforge-arrow"
-            viewBox="0 0 10 10"
-            refX="9"
-            refY="5"
-            markerWidth="6"
-            markerHeight="6"
-            orient="auto-start-reverse"
-          >
-            <path d="M 0 0 L 10 5 L 0 10 z" fill="currentColor" />
-          </marker>
-        </defs>
-      </svg>
-      <ReactFlow<AnyFlowNode, FlowEdge>
-        nodes={nodes}
-        edges={displayedEdges}
-        onNodesChange={applyNodeChanges}
-        onEdgesChange={applyEdgeChanges}
-        onConnect={handleConnect}
-        nodeTypes={nodeTypes}
-        edgeTypes={edgeTypes}
-        nodesDraggable
-        fitView
-        fitViewOptions={{ ...FIT_OPTIONS, duration: 450 }}
-        snapToGrid
-        snapGrid={[16, 16]}
-        onPaneClick={() => setSelectedNode(null)}
-        proOptions={{ hideAttribution: true }}
-        defaultEdgeOptions={{ type: "protocol" }}
+    <div className="flex h-full w-full">
+      <div
+        className="relative h-full min-w-0 flex-1 text-foreground/85"
+        onDragOver={handleDragOver}
+        onDrop={handleDrop}
       >
-        {showGrid && <Background variant={BackgroundVariant.Dots} gap={20} size={1} />}
-        {/* CSS in labforge-d10.css overrides position to right-edge,
-            vertically centred — sits below the Attack Paths panel. */}
-        <Controls position="top-right" />
-      </ReactFlow>
+        {/* Shared arrow marker referenced by every edge's marker-end.
+            Inherits color from `currentColor` so it matches the edge stroke. */}
+        <svg className="pointer-events-none absolute h-0 w-0" aria-hidden>
+          <defs>
+            <marker id="labforge-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <path d="M 0 0 L 10 5 L 0 10 z" fill="currentColor" />
+            </marker>
+          </defs>
+        </svg>
+        <ReactFlow<AnyFlowNode, FlowEdge>
+          nodes={nodes}
+          edges={displayedEdges}
+          onNodesChange={applyNodeChanges}
+          onEdgesChange={applyEdgeChanges}
+          onConnect={handleConnect}
+          nodeTypes={nodeTypes}
+          edgeTypes={edgeTypes}
+          nodesDraggable={tool === "select"}
+          panOnDrag
+          selectionOnDrag={false}
+          fitView
+          fitViewOptions={{ ...FIT_OPTIONS, duration: 450 }}
+          snapToGrid={snapToGrid}
+          snapGrid={[8, 8]}
+          onPaneClick={() => setSelectedNode(null)}
+          onEdgeClick={(_, edge) => setSelectedEdge(edge.id)}
+          proOptions={{ hideAttribution: true }}
+          defaultEdgeOptions={{ type: "protocol" }}
+        >
+          <Background variant={BackgroundVariant.Dots} gap={20} size={1} />
+        </ReactFlow>
 
-      {!hideToolbar && <Toolbar />}
-      <BuildPreflightBanner />
-      <ValidationPanel />
-
-      {/*
-        z-index ladder for floating canvas chrome:
-          z-50  ConnectionPopover modal + OnboardingTour coach-marks
-          z-40  Toolbar + NodeConfigPanel right drawer
-          z-30  BuildPreflightBanner (red/amber blocker, must be visible)
-          z-20  NodePalette (left), AttackPathOverlay (right), LabBudgetBar (bottom)
-          z-10  React Flow Controls + MiniMap (their built-in z)
-        Left-rail palette is collapsible via a chevron on its header so the
-        user can claim back the left edge of the canvas when needed.
-      */}
-      <NodePalette className="absolute left-4 top-4 bottom-16 z-20" />
-
-      {/* Live RAM/CPU/time budget; pinned bottom-left, hides when empty. */}
-      <LabBudgetBar />
-
-      {/* Attack-path heuristic panel; dispatches a highlight event the
-          canvas above listens to via ``useAttackHighlight``. */}
-      <AttackPathOverlay />
-
+        {/*
+          z-index ladder for floating canvas chrome:
+            z-50  OnboardingTour coach-marks
+            z-30  BuildPreflightBanner (red/amber blocker, must be visible)
+            z-20  FloatingPalette, FloatingToolbar, StatusStrip, AttackPathOverlay
+        */}
+        <FloatingToolbar inspectorOpen={inspectorOpen} />
+        <BuildPreflightBanner />
+        <FloatingPalette />
+        <StatusStrip />
+        <AttackPathOverlay />
+        <OnboardingTour />
+      </div>
       <NodeConfigPanel />
-
-      <ConnectionPopover
-        open={!!pendingConnection}
-        onCancel={() => setPendingConnection(null)}
-        onConfirm={finalizeConnection}
-      />
-
-      {/* Coachmark overlay shown only on the first visit. */}
-      <OnboardingTour />
+      <EdgeEditorPanel />
     </div>
   );
 }
 
-export interface LabCanvasProps {
-  /**
-   * When true, the floating in-canvas Toolbar (legacy actions row) is
-   * suppressed. The D10 /build page has all those actions in the page-
-   * level tb3 toolbar, so rendering them twice is redundant.
-   */
-  hideToolbar?: boolean;
-}
-
-// Keep the nodes clear of the floating palette (left), toolbar (top) and zoom controls (right).
+// Keep the nodes clear of the floating palette (left), toolbar (top) and status strip (bottom).
 const FIT_OPTIONS = {
-  padding: { top: "96px", left: "260px", right: "90px", bottom: "70px" },
+  padding: { top: "96px", left: "96px", right: "60px", bottom: "80px" },
   minZoom: 0.2,
   maxZoom: 1.5,
 } as const;
 
-export function LabCanvas({ hideToolbar = false }: LabCanvasProps = {}) {
+export function LabCanvas() {
   return (
     <ReactFlowProvider>
-      <InnerCanvas hideToolbar={hideToolbar} />
+      <InnerCanvas />
     </ReactFlowProvider>
   );
 }

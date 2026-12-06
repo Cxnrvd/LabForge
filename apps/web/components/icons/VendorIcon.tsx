@@ -5,6 +5,7 @@ import { HelpCircle } from "lucide-react";
 
 import { cn } from "@/lib/utils/cn";
 import { lookupVendor, type VendorEntry } from "@/lib/icons/catalog";
+import { useVendorCatalogVersion } from "@/lib/icons/use-vendor-catalog";
 
 interface VendorIconProps {
   id: string;
@@ -15,6 +16,7 @@ interface VendorIconProps {
 }
 
 export function VendorIcon({ id, size = 14, className, color }: VendorIconProps) {
+  useVendorCatalogVersion();
   const entry = lookupVendor(id);
   if (!entry) {
     return (
@@ -74,6 +76,7 @@ interface VendorBadgeProps {
  * logo reads clearly against any node accent color.
  */
 export function VendorBadge({ id, size = 20, className }: VendorBadgeProps) {
+  useVendorCatalogVersion();
   const entry = lookupVendor(id);
   if (!entry) return null;
   const pillSize = size + 10;

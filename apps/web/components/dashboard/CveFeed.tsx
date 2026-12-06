@@ -11,7 +11,10 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { api } from "@/lib/api/client";
 import type { CVEEntry } from "@labforge/schema";
 
-const SEVERITY_VARIANT: Record<string, "critical" | "high" | "medium" | "low" | "outline"> = {
+const SEVERITY_VARIANT: Record<
+  string,
+  "critical" | "high" | "medium" | "low" | "outline"
+> = {
   CRITICAL: "critical",
   HIGH: "high",
   MEDIUM: "medium",

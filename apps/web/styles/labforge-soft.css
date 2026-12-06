@@ -111,112 +111,6 @@
   .lf .frame { border-radius: 0; }
 }
 
-/* ---------- Sidebar ---------- */
-.lf .sidebar {
-  flex: 0 0 224px;
-  width: 224px;
-  height: 100%;
-  background: var(--d10-bg-elev-2);
-  border-right: 1px solid var(--d10-border);
-  padding: 28px 14px 18px;
-  box-sizing: border-box;
-  gap: 2px;
-}
-.lf .sidebar .brand {
-  padding: 0 10px 24px;
-  border-bottom: 0;
-  gap: 10px;
-}
-.lf .sidebar .brand .logo {
-  width: 22px;
-  height: 22px;
-  border-radius: 6px;
-  background: var(--d10-btn);
-  color: var(--d10-btn-ink);
-  font-size: 0;
-}
-.lf .sidebar .brand .ws {
-  font-size: 15px;
-  font-weight: 700;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-  color: var(--d10-fg-strong);
-}
-.lf .sidebar .brand .ws small { display: none; }
-.lf .sidebar .section-label {
-  font-size: 10.5px;
-  letter-spacing: 0.08em;
-  padding: 18px 12px 6px;
-  color: var(--d10-fg-faint);
-}
-.lf .sidebar a.nav {
-  gap: 12px;
-  padding: 10px 12px;
-  border-left: 0;
-  border-radius: 10px;
-  font-size: 14px;
-  color: var(--d10-fg-dim);
-}
-.lf .sidebar a.nav:hover {
-  background: var(--d10-bg-elev-3);
-  color: var(--d10-fg-strong);
-}
-.lf .sidebar a.nav.active {
-  background: var(--d10-pill);
-  color: var(--d10-pill-ink);
-  font-weight: 500;
-}
-.lf .sidebar a.nav .icn {
-  width: 18px;
-  height: 18px;
-  color: inherit;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-}
-.lf .sidebar a.nav.active .icn { color: inherit; }
-.lf .sidebar a.nav .badge {
-  background: var(--d10-bg-elev-3);
-  color: var(--d10-fg-dim);
-  border-radius: 999px;
-  padding: 1px 8px;
-}
-.lf .sidebar a.nav.active .badge { background: rgba(255, 255, 255, 0.5); color: inherit; }
-.lf[data-theme="dark"] .sidebar a.nav.active .badge { background: rgba(255, 255, 255, 0.12); }
-.lf .sidebar a.nav .badge.hot {
-  background: rgba(var(--d10-accent-rgb), 0.16);
-  color: var(--d10-accent);
-}
-.lf .sidebar .footer {
-  border-top: 1px solid var(--d10-border);
-  padding: 14px 6px 0;
-  margin-top: auto;
-  gap: 10px;
-  align-items: center;
-}
-.lf .sidebar .footer .who {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
-}
-.lf .sidebar .footer .who .av {
-  width: 34px;
-  height: 34px;
-  border-radius: 8px;
-  background: var(--d10-bg-elev-3);
-  color: var(--d10-fg-strong);
-  font-size: 12px;
-  font-weight: 600;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex: none;
-}
-.lf .sidebar .footer .who .nm { font-size: 13px; font-weight: 500; color: var(--d10-fg-strong); }
-.lf .sidebar .footer .who .sb { font-size: 10.5px; color: var(--d10-fg-dim); display: flex; align-items: center; gap: 6px; }
-.lf .sidebar .footer .dot { box-shadow: none; width: 6px; height: 6px; }
-
 /* ---------- Top bar ---------- */
 .lf .tb1 {
   background: transparent;
@@ -484,7 +378,6 @@
 }
 @media (max-width: 760px) {
   .lf .home-grid { grid-template-columns: minmax(0, 1fr); }
-  .lf .sidebar { display: none; }
 }
 
 /* Event log rows: long log lines wrap and clamp instead of running off the card. */

@@ -9,7 +9,7 @@ from __future__ import annotations
 import re
 import uuid
 from enum import Enum
-from typing import Optional
+from typing import Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -85,6 +85,9 @@ class Protocol(str, Enum):
     OPCUA = "opcua"
     RTSP = "rtsp"
     MQTT = "mqtt"
+    MYSQL = "mysql"
+    SYSLOG = "syslog"
+    DNS = "dns"
     CUSTOM = "custom"
 
 
@@ -126,6 +129,13 @@ class Severity(str, Enum):
     MEDIUM = "MEDIUM"
     LOW = "LOW"
     NONE = "NONE"
+
+
+class ZoneKind(str, Enum):
+    EXTERNAL = "external"
+    CORPORATE = "corporate"
+    SECURITY = "security"
+    SUBNET = "subnet"
 
 
 class ZoneShape(str, Enum):
@@ -307,6 +317,11 @@ class TopologyEdge(BaseModel):
     port: Optional[int] = Field(default=None, ge=1, le=65535)
     label: Optional[str] = Field(default=None, max_length=64)
     attack_tags: list[AttackTag] = Field(default_factory=list)
+    # Canvas annotations, optional so older files load unchanged. ``rule`` documents intent only.
+    source_port: Optional[int] = Field(default=None, ge=1, le=65535)
+    rule: Optional[Literal["allow", "deny"]] = None
+    bidirectional: bool = False
+    dashed: bool = False
 
 
 class Zone(BaseModel):
@@ -318,6 +333,9 @@ class Zone(BaseModel):
     size: Size
     color: str = Field(default="#fbbf24", min_length=1)
     opacity: float = Field(default=0.15, ge=0.0, le=1.0)
+    # Optional. ``kind`` picks the tint, ``cidr`` is the subnet this zone owns.
+    kind: Optional[ZoneKind] = None
+    cidr: Optional[str] = Field(default=None, pattern=r"^(?:(?:25[0-5]|2[0-4]\d|[01]?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|[01]?\d?\d)\/(3[0-2]|[12]?\d)$")
 
 
 class LabConfig(BaseModel):
@@ -333,6 +351,10 @@ class LabConfig(BaseModel):
     edges: list[TopologyEdge] = Field(default_factory=list)
     zones: list[Zone] = Field(default_factory=list)
     version: str = "1.0"
+    # Optional catalog metadata used by the Templates gallery. Old files without
+    # these fields still load unchanged.
+    category: Optional[str] = Field(default=None, max_length=64)
+    difficulty: Optional[Literal["beginner", "intermediate", "advanced"]] = None
 
     @field_validator("network_cidr")
     @classmethod

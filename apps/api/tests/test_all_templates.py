@@ -246,3 +246,11 @@ def test_pfsense_and_frr_roles_carry_net_admin_and_ip_forward():
         assert "NET_ADMIN" in role.cap_add, role_id
         assert any("ip_forward" in s for s in role.sysctls), role_id
         assert role.verified is False, f"{role_id}: not integration-tested, must not claim verified"
+
+
+def test_every_template_has_catalog_metadata():
+    """The Templates gallery filters on category and shows difficulty, so no bundled
+    template may ship without them."""
+    for t in TEMPLATES:
+        assert t.category, f"{t.id} has no category"
+        assert t.difficulty in {"beginner", "intermediate", "advanced"}, f"{t.id} has no difficulty"

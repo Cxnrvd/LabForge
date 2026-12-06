@@ -1,511 +1,620 @@
 "use client";
 
-// NOTE: This page is currently rendered INSIDE the global AppShell defined in
-// apps/web/app/layout.tsx, so the sidebar and topbar will still appear around
-// the centred welcome layout. The reference design (designs/01-welcome.html)
-// is a true full-screen, no-shell view. To match the design pixel-for-pixel we
-// would need to move this route into a `(no-shell)` route group with its own
-// minimal layout. Deferred to keep this PR scoped — see TODO above.
+/**
+ * /onboard (Setup guide): five steps from nothing to a running lab. A step marks itself done from
+ * real state, never from clicks alone:
+ *   1 prerequisites   the Docker and Compose rows of the system check
+ *   2 start LabForge  the API answering (this page is only reachable once the web app is up)
+ *   3 images          every image the chosen template needs is ready
+ *   4 defaults        settings were saved once, or the user confirmed the built-in ones
+ *   5 first lab       a lab exists on the server
+ */
 
 import * as React from "react";
 import Link from "next/link";
+import { useQuery } from "@tanstack/react-query";
+import { Check, Copy } from "lucide-react";
+import { toast } from "sonner";
 
-import { api, getStoredToken, type PreflightReport } from "@/lib/api/client";
+import { PageToolbars } from "@/components/dashboard/AppShell";
+import { IsoIcon } from "@/components/icons/IsoIcon";
+import { Button } from "@/components/ui/button";
+import { Callout } from "@/components/ui/callout";
+import { Progress } from "@/components/ui/progress";
+import { Segmented } from "@/components/ui/segmented";
+import { StatusBadge } from "@/components/ui/status-badge";
+import { DataTable, Td } from "@/components/ui/table";
+import { useSettings, useSummary, useTemplates } from "@/lib/api/hooks";
+import {
+  formatSize,
+  useImageActions,
+  useImages,
+  type ImageEntry,
+} from "@/lib/api/images";
+import { BUILTIN_FALLBACK } from "@/lib/settings/defaults";
+import { buildRows, runChecks, type Row } from "@/lib/system-check";
+import { cn } from "@/lib/utils/cn";
 
-type CheckStatus = "ok" | "warn" | "err" | "info";
+type Os = "macos" | "linux" | "windows";
 
-interface PreflightPayload {
-  vagrant_available: boolean;
-  vagrant_version?: string | null;
-  default_provider?: string | null;
+interface CommandSpec {
+  cmd: string;
+  note?: string;
 }
 
-interface CheckRow {
-  key: string;
-  name: string;
-  status: CheckStatus;
-  result: React.ReactNode;
-  detail: React.ReactNode;
+const OS_COMMANDS: Record<Os, CommandSpec[]> = {
+  macos: [
+    { cmd: "brew install --cask docker" },
+    { cmd: "brew install node pnpm uv python@3.12" },
+    { cmd: "brew install --cask vagrant", note: "optional, for VM labs only" },
+  ],
+  linux: [
+    { cmd: "curl -fsSL https://get.docker.com | sh" },
+    { cmd: "sudo usermod -aG docker $USER", note: "log out and in afterwards" },
+    { cmd: "curl -LsSf https://astral.sh/uv/install.sh | sh" },
+    { cmd: "npm install -g pnpm", note: "needs Node 20 or newer" },
+  ],
+  windows: [
+    { cmd: "winget install Docker.DockerDesktop" },
+    {
+      cmd: "winget install OpenJS.NodeJS.LTS pnpm.pnpm astral-sh.uv",
+    },
+    {
+      cmd: "winget install Hashicorp.Vagrant",
+      note: "optional, for VM labs only",
+    },
+  ],
+};
+
+const START_COMMANDS: CommandSpec[] = [
+  { cmd: "pnpm install" },
+  { cmd: "pnpm run setup", note: "installs the API dependencies with uv" },
+  { cmd: "pnpm dev", note: "web app on port 3000" },
+];
+
+/** The first lab the guide suggests, and the template whose images step 3 downloads. */
+const STARTER_TEMPLATE = "cve-lab-log4shell";
+
+const DEFAULTS_ACK = "labforge.guide.defaults-ok";
+
+function detectOs(): Os {
+  if (typeof navigator === "undefined") return "macos";
+  const p = `${navigator.userAgent} ${navigator.platform}`.toLowerCase();
+  if (p.includes("win")) return "windows";
+  if (p.includes("linux") || p.includes("x11")) return "linux";
+  return "macos";
 }
 
-const CheckIcon = ({ status }: { status: CheckStatus }) => {
-  if (status === "ok") {
-    return (
-      <svg className="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.5}>
-        <path d="M22 11.08V12a10 10 0 11-5.93-9.14" />
-        <path d="M22 4L12 14.01l-3-3" />
-      </svg>
-    );
-  }
-  if (status === "warn") {
-    return (
-      <svg className="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.5}>
-        <path d="M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z" />
-        <path d="M12 9v4M12 17h.01" />
-      </svg>
-    );
-  }
-  if (status === "err") {
-    return (
-      <svg className="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.5}>
-        <circle cx="12" cy="12" r="10" />
-        <path d="M15 9l-6 6M9 9l6 6" />
-      </svg>
-    );
-  }
-  return (
-    <svg className="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.5}>
-      <circle cx="12" cy="12" r="10" />
-      <path d="M12 16v-4M12 8h.01" />
-    </svg>
-  );
-};
-
-const bannerClass = (status: CheckStatus) => {
-  switch (status) {
-    case "ok":
-      return "banner success";
-    case "warn":
-      return "banner warn";
-    case "err":
-      return "banner err";
-    default:
-      return "banner info";
-  }
-};
-
-const ReadyBadge = () => (
-  <span className="badge live">
-    <span className="d" />
-    ready
-  </span>
-);
-
-const StatusBadge = ({ status }: { status: CheckStatus }) => {
-  if (status === "ok") return <ReadyBadge />;
-  if (status === "warn")
-    return (
-      <span className="badge warn">
-        <span className="d" />
-        check
-      </span>
-    );
-  if (status === "err")
-    return (
-      <span className="badge err">
-        <span className="d" />
-        missing
-      </span>
-    );
-  return (
-    <span className="badge info">
-      <span className="d" />
-      optional
-    </span>
-  );
-};
-
-export default function OnboardPage() {
-  const [preflight, setPreflight] = React.useState<PreflightPayload | null>(null);
-  const [loading, setLoading] = React.useState<boolean>(true);
-  const [error, setError] = React.useState<string | null>(null);
-  const [tokenPresent, setTokenPresent] = React.useState<boolean>(false);
-  const [report, setReport] = React.useState<PreflightReport | null>(null);
-
-  const runChecks = React.useCallback(async () => {
-    setLoading(true);
-    setError(null);
+function CommandLine({ spec }: { spec: CommandSpec }): React.ReactElement {
+  const copy = async (): Promise<void> => {
     try {
-      const [data, docker] = await Promise.all([
-        api.buildPreflight(),
-        api.preflight({ windowsGuests: 1, memoryMb: 4096, recheck: true }).catch(() => null),
-      ]);
-      setPreflight(data);
-      setReport(docker);
-    } catch (err) {
-      const detail =
-        err && typeof err === "object" && "detail" in err
-          ? String((err as { detail?: string }).detail)
-          : "Failed to query preflight";
-      setError(detail);
-      setPreflight(null);
-    } finally {
-      setLoading(false);
+      await navigator.clipboard.writeText(spec.cmd);
+      toast.success("Copied");
+    } catch {
+      toast.error("Copy failed");
     }
-    setTokenPresent(Boolean(getStoredToken()));
-  }, []);
+  };
+  return (
+    <div className="flex items-center gap-2 rounded-md border border-border bg-muted/50 py-1 pl-3 pr-1">
+      <code className="min-w-0 flex-1 overflow-x-auto whitespace-nowrap py-1 font-mono text-xs">
+        {spec.cmd}
+        {spec.note && (
+          <span className="ml-2 text-muted-foreground"># {spec.note}</span>
+        )}
+      </code>
+      <Button
+        variant="ghost"
+        size="icon"
+        aria-label={`Copy ${spec.cmd}`}
+        onClick={() => void copy()}
+      >
+        <Copy className="h-4 w-4" aria-hidden="true" />
+      </Button>
+    </div>
+  );
+}
+
+interface StepInfo {
+  id: string;
+  title: string;
+  hint: string;
+  done: boolean;
+}
+
+export default function SetupGuidePage(): React.JSX.Element {
+  const checkQ = useQuery({
+    queryKey: ["system-check"],
+    queryFn: () => runChecks(false),
+    retry: 0,
+    staleTime: 15_000,
+  });
+  const imagesQ = useImages();
+  const { pull, prepare } = useImageActions();
+  const templatesQ = useTemplates();
+  const settingsQ = useSettings();
+  const summaryQ = useSummary();
+
+  const [os, setOs] = React.useState<Os>("macos");
+  const [step, setStep] = React.useState(0);
+  const [picked, setPicked] = React.useState(false);
+  const [acked, setAcked] = React.useState(false);
 
   React.useEffect(() => {
-    void runChecks();
-  }, [runChecks]);
+    setOs(detectOs());
+    setAcked(window.localStorage.getItem(DEFAULTS_ACK) === "1");
+  }, []);
 
-  const checks: CheckRow[] = React.useMemo(() => {
-    const vagrantOk = Boolean(preflight?.vagrant_available);
-    const provider = preflight?.default_provider ?? null;
-    const vboxOk = vagrantOk && provider === "virtualbox";
+  const rows: Row[] = React.useMemo(
+    () => (checkQ.data ? buildRows(checkQ.data) : []),
+    [checkQ.data],
+  );
+  const row = (id: string): Row | undefined => rows.find((r) => r.id === id);
+  const docker = row("docker");
+  const compose = row("compose");
+  const api = row("api");
 
-    // Docker is the main path. Every problem comes with the exact fix from the preflight API.
-    const dockerRows: CheckRow[] = (report?.checks ?? [])
-      .filter((c) => c.id !== "ports")
-      .map((c) => ({
-        key: `docker-${c.id}`,
-        name: c.title,
-        status: c.status === "ok" ? "ok" : c.status === "warn" ? "warn" : "err",
-        result: (
-          <span>
-            <b>{c.title}</b>
-          </span>
-        ),
-        detail: c.status === "ok" ? c.detail : `${c.detail} Fix: ${c.fix ?? "see docs/windows-host.md"}`,
-      }));
+  const templates = templatesQ.data ?? [];
+  const starter =
+    templates.find((t) => t.id === STARTER_TEMPLATE) ?? templates[0] ?? null;
 
-    const vagrantRow: CheckRow = {
-      key: "vagrant",
-      name: "Vagrant (optional)",
-      status: loading ? "info" : vagrantOk ? "ok" : "info",
-      result: loading ? (
-        <span>Checking Vagrant…</span>
-      ) : vagrantOk ? (
-        <span>
-          <b>Vagrant {preflight?.vagrant_version ?? ""}</b> detected
-        </span>
-      ) : (
-        <span>
-          <b>Vagrant</b> not installed (only needed for VM labs)
-        </span>
-      ),
-      detail: loading
-        ? "GET /api/v1/labs/build/preflight"
-        : vagrantOk
-        ? `default provider: ${provider ?? "unknown"}`
-        : error
-          ? "The API did not answer, so this could not be checked. Start it with pnpm dev."
-          : "optional: install Vagrant and VirtualBox to run VM based labs",
-    };
+  const images: ImageEntry[] = React.useMemo(
+    () =>
+      starter
+        ? (imagesQ.data?.images ?? []).filter((i) =>
+            i.used_by.includes(starter.id),
+          )
+        : [],
+    [imagesQ.data, starter],
+  );
+  const imagesReady =
+    images.length > 0 && images.every((i) => i.status === "ready");
+  const readyCount = images.filter((i) => i.status === "ready").length;
+  const engineDown = imagesQ.data?.unavailable === true;
 
-    const vboxRow: CheckRow = {
-      key: "virtualbox",
-      name: "VirtualBox (optional)",
-      status: loading ? "info" : vboxOk ? "ok" : "info",
-      result: loading ? (
-        <span>Inferring provider…</span>
-      ) : vboxOk ? (
-        <span>
-          <b>VirtualBox</b> provider available
-        </span>
-      ) : (
-        <span>
-          <b>VirtualBox</b> not the default provider
-        </span>
-      ),
-      detail: loading
-        ? "derived from Vagrant default_provider"
-        : vboxOk
-        ? "vagrant default_provider == virtualbox"
-        : `current default_provider: ${provider ?? "none"}`,
-    };
+  const settings = settingsQ.data;
+  const defaultsDone = Boolean(settings && (!settings.untouched || acked));
+  const labsTotal = summaryQ.data?.labs_total ?? 0;
 
-    const tokenRow: CheckRow = {
-      key: "token",
-      name: "API token",
-      status: tokenPresent ? "ok" : "info",
-      result: tokenPresent ? (
-        <span>
-          <b>API agent token</b> configured
-        </span>
-      ) : (
-        <span>
-          <b>API agent token</b> — recommended for production
-        </span>
-      ),
-      detail: tokenPresent
-        ? "labforge.token present in browser storage"
-        : "leave empty to run open on loopback for local dev",
-    };
+  const steps: StepInfo[] = [
+    {
+      id: "prereq",
+      title: "Install prerequisites",
+      hint: "Docker and Compose",
+      done: docker?.state === "ok" && compose?.state === "ok",
+    },
+    {
+      id: "start",
+      title: "Start LabForge",
+      hint: "Three commands",
+      done: api?.state === "ok",
+    },
+    {
+      id: "images",
+      title: "Download images",
+      hint: images.length
+        ? `${readyCount} of ${images.length} ready`
+        : "For your first lab",
+      done: imagesReady,
+    },
+    {
+      id: "defaults",
+      title: "Set your defaults",
+      hint: "Network and passwords",
+      done: defaultsDone,
+    },
+    {
+      id: "lab",
+      title: "Build your first lab",
+      hint: "Template or blank",
+      done: labsTotal > 0,
+    },
+  ];
+  const doneCount = steps.filter((s) => s.done).length;
 
-    return [...dockerRows, vagrantRow, vboxRow, tokenRow];
-  }, [preflight, report, loading, error, tokenPresent]);
+  // Open on the first step that still needs work, until the user picks one themselves.
+  const loaded =
+    !checkQ.isLoading && !imagesQ.isLoading && !settingsQ.isLoading;
+  React.useEffect(() => {
+    if (!loaded || picked) return;
+    const first = steps.findIndex((s) => !s.done);
+    setStep(first === -1 ? steps.length - 1 : first);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loaded, picked, doneCount]);
+
+  const go = (i: number): void => {
+    setPicked(true);
+    setStep(Math.max(0, Math.min(steps.length - 1, i)));
+  };
+
+  const fail = (e: Error): void => {
+    toast.error("Could not start the download", { description: e.message });
+  };
+
+  const keepDefaults = (): void => {
+    window.localStorage.setItem(DEFAULTS_ACK, "1");
+    setAcked(true);
+    toast.success("Keeping the built-in defaults");
+  };
+
+  const net = settings?.network_defaults;
+  const fallback = settings?.credential_defaults.fallback ?? BUILTIN_FALLBACK;
 
   return (
-    <div
-      style={{
-        minHeight: "100vh",
-        display: "grid",
-        placeItems: "center",
-        padding: "40px 24px",
-        position: "relative",
-      }}
-    >
-      {/* Background grid */}
-      <div
-        style={{
-          position: "fixed",
-          inset: 0,
-          pointerEvents: "none",
-          backgroundImage:
-            "radial-gradient(circle, var(--grid-dot) 1px, transparent 1px)",
-          backgroundSize: "24px 24px",
-          opacity: 0.8,
-        }}
-      />
-
-      <div style={{ width: "100%", maxWidth: 720, position: "relative", zIndex: 1 }}>
-        {/* Logo */}
-        <div
-          style={{
-            display: "flex",
-            alignItems: "center",
-            gap: 12,
-            justifyContent: "center",
-            marginBottom: 28,
-          }}
-        >
-          <div
-            style={{
-              width: 36,
-              height: 36,
-              background: "var(--d10-btn, var(--ink))",
-              borderRadius: 10,
-            }}
-          />
-          <div style={{ fontSize: 22, fontWeight: 600, letterSpacing: "-.02em" }}>
-            LabForge
-          </div>
-          <span
-            className="mono"
-            style={{ color: "var(--ink-mute)", fontSize: 12, paddingTop: 4 }}
-          >
-            v0.1.0
-          </span>
-        </div>
-
-        {/* Headline */}
-        <h1
-          className="h1"
-          style={{
-            textAlign: "center",
-            fontSize: 40,
-            fontWeight: 600,
-            letterSpacing: "-.04em",
-            margin: "0 0 14px",
-            lineHeight: 1.1,
-          }}
-        >
-          From canvas to{" "}
-          <span
-            style={{
-              background: "var(--d10-accent)",
-              WebkitBackgroundClip: "text",
-              backgroundClip: "text",
-              color: "transparent",
-            }}
-          >
-            running lab
-          </span>
-          <br />
-          in under five clicks.
-        </h1>
-        <p
-          className="meta"
-          style={{
-            textAlign: "center",
-            color: "var(--ink-mute)",
-            fontSize: 16,
-            maxWidth: 540,
-            margin: "0 auto 40px",
-            lineHeight: 1.6,
-          }}
-        >
-          Diagram-driven virtual lab builder for cybersecurity professionals. Drag
-          nodes, pin CVEs, click build, run in Docker.
-        </p>
-
-        {/* Setup card */}
-        <div className="card" style={{ padding: "28px 32px" }}>
-          <div
-            style={{
-              display: "flex",
-              alignItems: "center",
-              gap: 8,
-              marginBottom: 18,
-            }}
-          >
-            <span
-              className="mono"
-              style={{
-                color: "var(--ink-mute)",
-                fontSize: 11,
-                letterSpacing: ".1em",
-              }}
-            >
-              STEP 1 OF 3
-            </span>
-            <div
-              style={{
-                flex: 1,
-                height: 2,
-                background: "var(--bg-2)",
-                borderRadius: 2,
-                overflow: "hidden",
-              }}
-            >
-              <div style={{ width: "33%", height: "100%", background: "var(--ink)" }} />
-            </div>
-            <span className="mono" style={{ color: "var(--ink-mute)", fontSize: 11 }}>
-              workspace setup
-            </span>
+    <>
+      <PageToolbars noTabs noActions />
+      <div className="min-h-0 flex-1 overflow-auto p-6">
+        <div className="mx-auto max-w-5xl">
+          <div className="mb-5">
+            <h1 className="text-lg font-semibold">Setup guide</h1>
+            <p className="text-xs text-muted-foreground">
+              Five steps from nothing to a running lab. Each step marks itself
+              done when the system check agrees.
+            </p>
           </div>
 
-          <h2
-            style={{
-              margin: "0 0 6px",
-              fontSize: 22,
-              fontWeight: 600,
-              letterSpacing: "-.02em",
-            }}
-          >
-            Welcome to LabForge.
-          </h2>
-          <p
-            style={{
-              margin: "0 0 24px",
-              color: "var(--ink-mute)",
-              fontSize: 14,
-            }}
-          >
-            A few quick checks before we get you to the canvas.
-          </p>
+          <div className="grid gap-4 lg:grid-cols-[260px_minmax(0,1fr)]">
+            <nav
+              aria-label="Setup steps"
+              className="self-start rounded-xl border border-border bg-card p-2"
+            >
+              <div className="flex items-center justify-between px-3 pb-2 pt-1.5 text-sm">
+                <b>Setup</b>
+                <span className="font-mono text-xs text-muted-foreground">
+                  {doneCount} of {steps.length}
+                </span>
+              </div>
+              <Progress
+                aria-label="Setup progress"
+                value={(doneCount / steps.length) * 100}
+                tone="ok"
+                className="mx-3 mb-2 w-auto"
+              />
+              <ol className="flex flex-col">
+                {steps.map((s, i) => (
+                  <li key={s.id}>
+                    <button
+                      type="button"
+                      onClick={() => go(i)}
+                      aria-current={i === step ? "step" : undefined}
+                      className={cn(
+                        "flex w-full items-start gap-3 rounded-lg p-3 text-left hover:bg-accent",
+                        i === step && "bg-foreground/[0.08]",
+                      )}
+                    >
+                      <span
+                        className={cn(
+                          "grid h-6 w-6 flex-none place-items-center rounded-full border font-mono text-[11px] font-semibold",
+                          s.done
+                            ? "border-[hsl(var(--ok))] bg-[hsl(var(--ok))] text-white"
+                            : i === step
+                              ? "border-foreground"
+                              : "border-border",
+                        )}
+                      >
+                        {s.done ? (
+                          <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                        ) : (
+                          i + 1
+                        )}
+                      </span>
+                      <span className="min-w-0">
+                        <span className="block text-sm font-medium">
+                          {s.title}
+                          {s.done && <span className="sr-only"> (done)</span>}
+                        </span>
+                        <span className="block text-xs text-muted-foreground">
+                          {s.hint}
+                        </span>
+                      </span>
+                    </button>
+                  </li>
+                ))}
+              </ol>
+            </nav>
 
-          {/* Doctor checks */}
-          <div
-            style={{
-              display: "flex",
-              flexDirection: "column",
-              gap: 10,
-              marginBottom: 24,
-            }}
-          >
-            {checks.map((row) => (
-              <div key={row.key} className={bannerClass(row.status)}>
-                <CheckIcon status={row.status} />
-                <div className="grow">
-                  <div>{row.result}</div>
-                  <div className="meta-line" style={{ marginTop: 2 }}>
-                    {row.detail}
+            <section
+              aria-label={steps[step]?.title}
+              className="rounded-xl border border-border bg-card p-5"
+            >
+              {step === 0 && (
+                <div className="space-y-3">
+                  <div>
+                    <h2 className="text-base font-semibold">
+                      Install prerequisites
+                    </h2>
+                    <p className="text-sm text-muted-foreground">
+                      LabForge needs Docker with Compose, plus Node, pnpm and uv
+                      to run from source. Vagrant is optional and only used for
+                      VM based labs.
+                    </p>
+                  </div>
+                  <Segmented<Os>
+                    aria-label="Operating system"
+                    value={os}
+                    onChange={setOs}
+                    options={[
+                      { value: "macos", label: "macOS" },
+                      { value: "linux", label: "Linux" },
+                      { value: "windows", label: "Windows" },
+                    ]}
+                  />
+                  <div className="space-y-2">
+                    {OS_COMMANDS[os].map((c) => (
+                      <CommandLine key={c.cmd} spec={c} />
+                    ))}
+                  </div>
+                  {os === "windows" && (
+                    <p className="text-xs text-muted-foreground">
+                      Docker Desktop (WSL2) is the main path. VM labs also need Vagrant plus
+                      VirtualBox or VMware Workstation; if VirtualBox fails with
+                      VERR_NEM_VM_CREATE_FAILED, Hyper-V is sharing the CPU.
+                    </p>
+                  )}
+                  {checkQ.isLoading ? (
+                    <Callout>Checking this machine...</Callout>
+                  ) : docker?.state === "ok" && compose?.state === "ok" ? (
+                    <Callout tone="ok">
+                      Detected: {docker.detail}. {compose.detail}.{" "}
+                      <Link href="/doctor" className="underline">
+                        Open system check
+                      </Link>
+                    </Callout>
+                  ) : (
+                    <Callout
+                      tone="warn"
+                      title={docker?.title ?? "Docker was not detected"}
+                    >
+                      {docker?.state !== "ok"
+                        ? docker?.detail
+                        : compose?.detail}{" "}
+                      <Link href="/doctor" className="underline">
+                        Open system check
+                      </Link>
+                    </Callout>
+                  )}
+                </div>
+              )}
+
+              {step === 1 && (
+                <div className="space-y-3">
+                  <div>
+                    <h2 className="text-base font-semibold">Start LabForge</h2>
+                    <p className="text-sm text-muted-foreground">
+                      From the repository folder. The web app opens on port 3000
+                      and talks to the API on its own.
+                    </p>
+                  </div>
+                  <div className="space-y-2">
+                    {START_COMMANDS.map((c) => (
+                      <CommandLine key={c.cmd} spec={c} />
+                    ))}
+                  </div>
+                  {api?.state === "ok" ? (
+                    <Callout tone="ok">
+                      The API is running. {api.detail}.
+                    </Callout>
+                  ) : (
+                    <Callout tone="warn" title="The API did not answer">
+                      Run the last command and keep that terminal open.
+                    </Callout>
+                  )}
+                </div>
+              )}
+
+              {step === 2 && (
+                <div className="space-y-3">
+                  <div>
+                    <h2 className="text-base font-semibold">Download images</h2>
+                    <p className="text-sm text-muted-foreground">
+                      Only fetch what your first lab needs
+                      {starter ? ` (${starter.name})` : ""}. Large Windows
+                      images can wait.
+                    </p>
+                  </div>
+                  {engineDown ? (
+                    <Callout tone="warn" title="Docker is not answering">
+                      Start Docker, then come back. Image status is unknown
+                      until it runs.
+                    </Callout>
+                  ) : images.length === 0 ? (
+                    <p className="text-sm text-muted-foreground">
+                      {imagesQ.isLoading
+                        ? "Loading images..."
+                        : "This template needs no downloads."}
+                    </p>
+                  ) : (
+                    <div className="overflow-x-auto rounded-lg border border-border">
+                      <DataTable>
+                        <tbody>
+                          {images.map((i) => (
+                            <tr key={i.id}>
+                              <Td className="font-medium">{i.name}</Td>
+                              <Td className="tabular-nums text-muted-foreground">
+                                {formatSize(i.size_mb)}
+                              </Td>
+                              <Td className="text-right">
+                                {i.status === "ready" ? (
+                                  <StatusBadge
+                                    state="ok"
+                                    label="Ready"
+                                    size="sm"
+                                  />
+                                ) : i.status === "pulling" ? (
+                                  <StatusBadge
+                                    state="building"
+                                    label={
+                                      i.progress != null
+                                        ? `${Math.round(i.progress)}%`
+                                        : "Downloading"
+                                    }
+                                    size="sm"
+                                  />
+                                ) : (
+                                  <Button
+                                    size="sm"
+                                    variant="outline"
+                                    onClick={() =>
+                                      pull.mutate(i.id, { onError: fail })
+                                    }
+                                  >
+                                    Download
+                                  </Button>
+                                )}
+                              </Td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </DataTable>
+                    </div>
+                  )}
+                  <div className="flex flex-wrap gap-2">
+                    {starter && !imagesReady && !engineDown && (
+                      <Button
+                        onClick={() =>
+                          prepare.mutate(starter.id, {
+                            onSuccess: () => toast.success("Downloads queued"),
+                            onError: fail,
+                          })
+                        }
+                        disabled={prepare.isPending}
+                      >
+                        Download all for this lab
+                      </Button>
+                    )}
+                    <Button asChild variant="outline">
+                      <Link href="/images">All images</Link>
+                    </Button>
                   </div>
                 </div>
-                <StatusBadge status={row.status} />
-              </div>
-            ))}
-          </div>
+              )}
 
-          <div
-            style={{
-              display: "flex",
-              gap: 10,
-              paddingTop: 20,
-              borderTop: "1px solid var(--line)",
-              alignItems: "center",
-            }}
-          >
-            <button
-              type="button"
-              className="btn"
-              onClick={() => void runChecks()}
-              disabled={loading}
-            >
-              {loading ? "Checking…" : "Re-run checks"}
-            </button>
-            <Link href="/" className="btn ghost">
-              Skip setup
-            </Link>
-            <Link
-              href="/build"
-              className="btn primary"
-              style={{ marginLeft: "auto" }}
-            >
-              Continue · Open Build <span className="k">⏎</span>
-            </Link>
-          </div>
-        </div>
+              {step === 3 && (
+                <div className="space-y-3">
+                  <div>
+                    <h2 className="text-base font-semibold">
+                      Set your defaults
+                    </h2>
+                    <p className="text-sm text-muted-foreground">
+                      Pick a network range and the passwords new nodes should
+                      get. Leave them alone to keep the built-in ones.
+                    </p>
+                  </div>
+                  <dl className="grid gap-3 sm:grid-cols-2">
+                    <div>
+                      <dt className="text-xs font-medium text-muted-foreground">
+                        Base CIDR
+                      </dt>
+                      <dd className="mt-1 rounded-md border border-border bg-muted/50 px-3 py-2 font-mono text-sm">
+                        {net?.cidr ?? "..."}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="text-xs font-medium text-muted-foreground">
+                        Fallback login
+                      </dt>
+                      <dd className="mt-1 rounded-md border border-border bg-muted/50 px-3 py-2 font-mono text-sm">
+                        {fallback.username} / {fallback.password}
+                      </dd>
+                    </div>
+                  </dl>
+                  {defaultsDone && (
+                    <Callout tone="ok">
+                      {settings && !settings.untouched
+                        ? "Your defaults are saved on the server."
+                        : "You are keeping the built-in defaults."}
+                    </Callout>
+                  )}
+                  <div className="flex flex-wrap gap-2">
+                    <Button asChild>
+                      <Link href="/settings#network">Open settings</Link>
+                    </Button>
+                    {!defaultsDone && (
+                      <Button variant="outline" onClick={keepDefaults}>
+                        Keep the built-in defaults
+                      </Button>
+                    )}
+                  </div>
+                </div>
+              )}
 
-        {/* Quick start hints */}
-        <div
-          style={{
-            display: "grid",
-            gridTemplateColumns: "repeat(3, 1fr)",
-            gap: 14,
-            marginTop: 22,
-          }}
-        >
-          <Link href="/templates" style={{ textDecoration: "none" }}>
-            <div className="card" style={{ padding: 18, cursor: "pointer" }}>
-              <svg
-                width="22"
-                height="22"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth={2}
-                style={{ color: "var(--blue)", marginBottom: 10 }}
-              >
-                <path d="M4 7h16v13H4z" />
-                <path d="M4 7l8-4 8 4" />
-              </svg>
-              <div style={{ fontWeight: 600, fontSize: 14, marginBottom: 4 }}>
-                Start from a template
+              {step === 4 && (
+                <div className="space-y-3">
+                  <div>
+                    <h2 className="text-base font-semibold">
+                      Build your first lab
+                    </h2>
+                    <p className="text-sm text-muted-foreground">
+                      Start from a template that matches what you want to
+                      practise.
+                    </p>
+                  </div>
+                  {labsTotal > 0 && (
+                    <Callout tone="ok">
+                      You have {labsTotal} {labsTotal === 1 ? "lab" : "labs"} on
+                      the server.{" "}
+                      <Link href="/labs" className="underline">
+                        Open Labs
+                      </Link>
+                    </Callout>
+                  )}
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    {starter && (
+                      <Link
+                        href={`/build?template=${starter.id}`}
+                        className="rounded-xl border border-border p-4 hover:bg-accent"
+                      >
+                        <div className="flex gap-1">
+                          <IsoIcon name="attacker" size={44} />
+                          <IsoIcon name="target" size={44} />
+                        </div>
+                        <h3 className="mt-3 text-sm font-semibold">
+                          {starter.name}
+                        </h3>
+                        <p className="text-xs text-muted-foreground">
+                          {starter.node_count} nodes.
+                        </p>
+                      </Link>
+                    )}
+                    <Link
+                      href="/build"
+                      className="rounded-xl border border-border p-4 hover:bg-accent"
+                    >
+                      <div className="flex gap-1">
+                        <IsoIcon name="server" size={44} />
+                        <IsoIcon name="firewall" size={44} />
+                        <IsoIcon name="workstation" size={44} />
+                      </div>
+                      <h3 className="mt-3 text-sm font-semibold">
+                        Blank canvas
+                      </h3>
+                      <p className="text-xs text-muted-foreground">
+                        Draw your own network.
+                      </p>
+                    </Link>
+                  </div>
+                </div>
+              )}
+
+              <div className="mt-6 flex items-center justify-between">
+                <Button
+                  variant="ghost"
+                  onClick={() => go(step - 1)}
+                  disabled={step === 0}
+                >
+                  Back
+                </Button>
+                {step < steps.length - 1 ? (
+                  <Button onClick={() => go(step + 1)}>Next</Button>
+                ) : (
+                  <Button asChild>
+                    <Link href="/">Finish</Link>
+                  </Button>
+                )}
               </div>
-              <div style={{ color: "var(--ink-mute)", fontSize: 12.5 }}>
-                Preset topologies — AD, OT/SCADA, Red Team, DFIR, Log4Shell…
-              </div>
-            </div>
-          </Link>
-          <Link href="/build" style={{ textDecoration: "none" }}>
-            <div className="card" style={{ padding: 18, cursor: "pointer" }}>
-              <svg
-                width="22"
-                height="22"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth={2}
-                style={{ color: "var(--purple)", marginBottom: 10 }}
-              >
-                <rect x="3" y="3" width="18" height="18" rx="2" />
-                <path d="M9 3v18M3 9h18" />
-              </svg>
-              <div style={{ fontWeight: 600, fontSize: 14, marginBottom: 4 }}>
-                Build from blank
-              </div>
-              <div style={{ color: "var(--ink-mute)", fontSize: 12.5 }}>
-                Drag node types onto a fresh canvas and connect them up.
-              </div>
-            </div>
-          </Link>
-          <Link href="/learn" style={{ textDecoration: "none" }}>
-            <div className="card" style={{ padding: 18, cursor: "pointer" }}>
-              <svg
-                width="22"
-                height="22"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth={2}
-                style={{ color: "var(--green)", marginBottom: 10 }}
-              >
-                <path d="M22 10l-10 5L2 10l10-5 10 5z" />
-                <path d="M6 12v5c0 1 4 3 6 3s6-2 6-3v-5" />
-              </svg>
-              <div style={{ fontWeight: 600, fontSize: 14, marginBottom: 4 }}>
-                Learn by doing
-              </div>
-              <div style={{ color: "var(--ink-mute)", fontSize: 12.5 }}>
-                Blue Team, Offensive Operator, OT/ICS — curated learning paths.
-              </div>
-            </div>
-          </Link>
+            </section>
+          </div>
         </div>
       </div>
-    </div>
+    </>
   );
 }

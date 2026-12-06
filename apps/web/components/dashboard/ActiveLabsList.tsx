@@ -3,7 +3,13 @@
 import * as React from "react";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
-import { ChevronRight, Cpu, PlayCircle, Square, StopCircle } from "lucide-react";
+import {
+  ChevronRight,
+  Cpu,
+  PlayCircle,
+  Square,
+  StopCircle,
+} from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -66,11 +72,15 @@ export function ActiveLabsList() {
         {(!labs || labs.length === 0) && (
           <p className="rounded-md border border-dashed p-4 text-center text-xs text-muted-foreground">
             No labs registered yet. Run{" "}
-            <code className="rounded bg-muted px-1 py-0.5">labforge run &lt;topology.json&gt;</code>{" "}
+            <code className="rounded bg-muted px-1 py-0.5">
+              labforge run &lt;topology.json&gt;
+            </code>{" "}
             to provision one.
           </p>
         )}
-        {labs?.map((lab) => <LabRow key={lab.id} lab={lab} />)}
+        {labs?.map((lab) => (
+          <LabRow key={lab.id} lab={lab} />
+        ))}
       </CardContent>
     </Card>
   );
@@ -93,7 +103,9 @@ function LabRow({ lab }: { lab: Lab }) {
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-2">
           <p className="truncate text-sm font-semibold">{lab.name}</p>
-          <Badge variant="outline" className="text-[10px]">{lab.provider}</Badge>
+          <Badge variant="outline" className="text-[10px]">
+            {lab.provider}
+          </Badge>
           <StatusBadge state={status} size="sm" />
         </div>
         <p className="mt-0.5 truncate text-xs text-muted-foreground">

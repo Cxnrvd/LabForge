@@ -1,52 +1,47 @@
 "use client";
 
 /**
- * Templates gallery — LabForge Dashboard 10 / mockup `#p4`.
- *
- * Renders the bundled topology catalog as a `.tpl-grid` of `.tpl` cards.
- * Each preview is a SCALED-DOWN topology composed of the REAL node
- * illustration SVGs from `apps/web/components/canvas/illustrations.tsx`
- * — emoji placeholders from the mockup are intentionally NOT used
- * (§3 constraint in design.md).
- *
- * Backend is read-only here: the page calls
- *   • `GET  /api/v1/templates`            (list)
- *   • `GET  /api/v1/templates/{id}`       (per-card detail, on demand)
- *   • `POST /api/v1/topologies/validate`  (Import JSON)
- *   • `POST /api/v1/topologies`           (Import JSON)
- * No new endpoints, no schema changes.
+ * /templates: gallery of the bundled labs. Category and difficulty come from the
+ * template files through GET /api/v1/templates, so filters and counts are real.
+ *   GET  /api/v1/templates, GET /api/v1/templates/{id}
+ *   POST /api/v1/topologies/validate, POST /api/v1/topologies (Import JSON)
  */
 
 import * as React from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
+import { FileUp, Plus, Search } from "lucide-react";
 import { toast } from "sonner";
 
-import { PageToolbars, type TabSpec } from "@/components/dashboard/AppShell";
-import { useTemplates } from "@/lib/api/hooks";
+import { PageToolbars } from "@/components/dashboard/AppShell";
+import { ILLUSTRATIONS } from "@/components/icons/iso-illustrations";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Chip } from "@/components/ui/chip";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { EmptyState } from "@/components/ui/empty-state";
+import { Input } from "@/components/ui/input";
 import { api, type TemplateSummary } from "@/lib/api/client";
-import { ILLUSTRATIONS } from "@/components/canvas/illustrations";
+import { useTemplates } from "@/lib/api/hooks";
 import type { LabConfig, NodeType } from "@labforge/schema";
 
-/* ============================================================
-   Filter buckets
-   ============================================================ */
-
-type FilterId = "all" | "identity" | "cve" | "redteam" | "ot" | "llm" | "network";
-
-/** Match a template ID to the filter buckets shown in tb2. Mirrors the
- *  category breakdown in the mockup; the API does not yet expose tags. */
-function templateBuckets(id: string): FilterId[] {
-  const out: FilterId[] = [];
-  if (id === "basic-ad" || id === "telecom-ad-rts") out.push("identity");
-  if (id === "cve-lab-log4shell") out.push("cve");
-  if (id === "red-team-range" || id === "llm-red-team-range") out.push("redteam");
-  if (id === "smart-factory") out.push("ot");
-  if (id === "llm-red-team-range") out.push("llm");
-  if (id === "wan-sim") out.push("network");
-  return out;
-}
+const DIFFICULTY_LABEL = {
+  beginner: "Beginner",
+  intermediate: "Intermediate",
+  advanced: "Advanced",
+} as const;
+const DIFFICULTY_VARIANT = {
+  beginner: "ok",
+  intermediate: "warn",
+  advanced: "bad",
+} as const;
 
 /* ============================================================
    RAM + OS-mix helpers
@@ -56,7 +51,10 @@ function templateBuckets(id: string): FilterId[] {
  *  while the template is still loading. */
 function computeRamGb(full: LabConfig | undefined): number | null {
   if (!full?.nodes?.length) return null;
-  const totalMb = full.nodes.reduce((acc, n) => acc + (n.config?.memory_mb ?? 2048), 0);
+  const totalMb = full.nodes.reduce(
+    (acc, n) => acc + (n.config?.memory_mb ?? 2048),
+    0,
+  );
   return Math.max(1, Math.round(totalMb / 1024));
 }
 
@@ -69,9 +67,21 @@ function osMixLabel(full: LabConfig | undefined): string | null {
     const os = n.config?.os ?? "";
     if (os.startsWith("windows")) families.add("windows");
     else if (os.startsWith("kali")) families.add("kali");
-    else if (os.startsWith("ubuntu") || os.startsWith("debian") || os.startsWith("fedora") || os.startsWith("centos")) families.add("linux");
-    else if (os.startsWith("pfsense") || os.startsWith("opnsense")) families.add("pfsense");
-    else if (os.startsWith("openwrt") || os.startsWith("vyos") || os.startsWith("frr")) families.add("linux");
+    else if (
+      os.startsWith("ubuntu") ||
+      os.startsWith("debian") ||
+      os.startsWith("fedora") ||
+      os.startsWith("centos")
+    )
+      families.add("linux");
+    else if (os.startsWith("pfsense") || os.startsWith("opnsense"))
+      families.add("pfsense");
+    else if (
+      os.startsWith("openwrt") ||
+      os.startsWith("vyos") ||
+      os.startsWith("frr")
+    )
+      families.add("linux");
     else if (os) families.add("linux");
   }
   return Array.from(families).slice(0, 3).join(" + ") || "linux";
@@ -88,7 +98,11 @@ const NODE_SIZE = 42; // illustration box after the scale transform
 /** Renders the full template's topology, scaled to fit the 120-px preview.
  *  Falls back to a 6-dot skeleton while `getTemplate` is loading or if it
  *  errors out (the list-level card stays usable either way). */
-function TemplateMiniDiagram({ templateId }: { templateId: string }): React.ReactElement {
+function TemplateMiniDiagram({
+  templateId,
+}: {
+  templateId: string;
+}): React.ReactElement {
   const { data, isLoading, isError } = useQuery({
     queryKey: ["template", templateId],
     queryFn: () => api.getTemplate(templateId),
@@ -99,9 +113,11 @@ function TemplateMiniDiagram({ templateId }: { templateId: string }): React.Reac
     return <MiniSkeleton />;
   }
 
-  // Compute node positions normalised into the preview box. We pad the
-  // viewport by NODE_SIZE/2 so illustrations don't clip on the edges.
-  const visibleNodes = data.nodes.filter((n) => n.type !== "internet" || true); // keep all
+  // Zones are drawn as frames on the canvas, not as devices, so they take no
+  // part in the layout or the links.
+  const visibleNodes = data.nodes.filter(
+    (n) => ILLUSTRATIONS[n.type as NodeType] !== undefined,
+  );
   if (!visibleNodes.length) return <MiniSkeleton />;
 
   const xs = visibleNodes.map((n) => n.position.x);
@@ -110,27 +126,37 @@ function TemplateMiniDiagram({ templateId }: { templateId: string }): React.Reac
   const maxX = Math.max(...xs);
   const minY = Math.min(...ys);
   const maxY = Math.max(...ys);
-  const spanX = Math.max(1, maxX - minX);
-  const spanY = Math.max(1, maxY - minY);
+  const spanX = maxX - minX;
+  const spanY = maxY - minY;
 
-  const pad = NODE_SIZE / 2 + 4;
-  const innerW = PREVIEW_W - pad * 2;
-  const innerH = PREVIEW_H - pad * 2;
+  // Everything is placed in percentages of the same box, so the links and the
+  // devices stay lined up at any card width. A flat row or column is centred.
+  const padX = ((NODE_SIZE / 2 + 4) / PREVIEW_W) * 100;
+  const padY = ((NODE_SIZE / 2 + 4) / PREVIEW_H) * 100;
+  const place = (v: number, min: number, span: number, pad: number): number =>
+    span < 1 ? 50 : pad + ((v - min) / span) * (100 - pad * 2);
 
   const placed = visibleNodes.map((n) => ({
     node: n,
-    cx: pad + ((n.position.x - minX) / spanX) * innerW,
-    cy: pad + ((n.position.y - minY) / spanY) * innerH,
+    cx: place(n.position.x, minX, spanX, padX),
+    cy: place(n.position.y, minY, spanY, padY),
   }));
   const lookup = new Map(placed.map((p) => [p.node.id, p]));
 
   return (
     <div style={{ position: "absolute", inset: 0 }}>
-      {/* Edges first so they sit behind nodes */}
+      {/* Links first so they sit behind the devices */}
       <svg
-        viewBox={`0 0 ${PREVIEW_W} ${PREVIEW_H}`}
-        preserveAspectRatio="xMidYMid slice"
-        style={{ position: "absolute", inset: 0, width: "100%", height: "100%", pointerEvents: "none" }}
+        viewBox="0 0 100 100"
+        preserveAspectRatio="none"
+        style={{
+          position: "absolute",
+          inset: 0,
+          width: "100%",
+          height: "100%",
+          pointerEvents: "none",
+        }}
+        aria-hidden
       >
         {data.edges.map((e) => {
           const a = lookup.get(e.source);
@@ -143,22 +169,23 @@ function TemplateMiniDiagram({ templateId }: { templateId: string }): React.Reac
               y1={a.cy}
               x2={b.cx}
               y2={b.cy}
-              stroke="rgba(150,155,165,0.45)"
-              strokeWidth={1}
+              stroke="rgba(150,155,165,0.7)"
+              strokeWidth={1.4}
+              strokeLinecap="round"
+              vectorEffect="non-scaling-stroke"
             />
           );
         })}
       </svg>
       {placed.map(({ node, cx, cy }) => {
         const Illustration = ILLUSTRATIONS[node.type as NodeType];
-        if (!Illustration) return null;
         return (
           <div
             key={node.id}
             style={{
               position: "absolute",
-              left: `${(cx / PREVIEW_W) * 100}%`,
-              top: `${(cy / PREVIEW_H) * 100}%`,
+              left: `${cx}%`,
+              top: `${cy}%`,
               width: NODE_SIZE,
               height: NODE_SIZE,
               transform: "translate(-50%, -50%)",
@@ -194,7 +221,13 @@ function MiniSkeleton(): React.ReactElement {
       aria-hidden
     >
       {dots.map((d, i) => (
-        <circle key={i} cx={d.cx} cy={d.cy} r={4} fill="rgba(150,155,165,0.25)" />
+        <circle
+          key={i}
+          cx={d.cx}
+          cy={d.cy}
+          r={4}
+          fill="rgba(150,155,165,0.25)"
+        />
       ))}
     </svg>
   );
@@ -204,63 +237,150 @@ function MiniSkeleton(): React.ReactElement {
    Page
    ============================================================ */
 
+function DifficultyBadge({
+  value,
+}: {
+  value: TemplateSummary["difficulty"];
+}): React.ReactElement | null {
+  if (!value) return null;
+  return (
+    <Badge variant={DIFFICULTY_VARIANT[value]}>{DIFFICULTY_LABEL[value]}</Badge>
+  );
+}
+
+function useFullTemplate(id: string): LabConfig | undefined {
+  return useQuery({
+    queryKey: ["template", id],
+    queryFn: () => api.getTemplate(id),
+    staleTime: Infinity,
+  }).data;
+}
+
+function TemplateCard({
+  t,
+  onPreview,
+}: {
+  t: TemplateSummary;
+  onPreview: () => void;
+}): React.ReactElement {
+  const full = useFullTemplate(t.id);
+  const ram = computeRamGb(full);
+  return (
+    <li className="flex flex-col rounded-xl border border-border bg-card text-card-foreground">
+      <div className="relative h-[120px] overflow-hidden rounded-t-xl bg-muted/40">
+        <TemplateMiniDiagram templateId={t.id} />
+      </div>
+      <div className="flex flex-1 flex-col gap-3 p-4">
+        <div>
+          <h2 className="text-sm font-semibold">{t.name}</h2>
+          <p className="mt-1 line-clamp-3 text-xs text-muted-foreground">
+            {t.description}
+          </p>
+        </div>
+        <div className="mt-auto flex flex-wrap items-center gap-1.5">
+          <DifficultyBadge value={t.difficulty} />
+          <Chip>
+            {t.node_count} {t.node_count === 1 ? "node" : "nodes"}
+          </Chip>
+          {ram !== null && <Chip>{ram} GB RAM</Chip>}
+          {t.category && <Chip>{t.category}</Chip>}
+        </div>
+        <div className="flex gap-2">
+          <Button asChild size="sm">
+            <Link href={`/build?template=${encodeURIComponent(t.id)}`}>
+              Use template
+            </Link>
+          </Button>
+          <Button variant="outline" size="sm" onClick={onPreview}>
+            Preview
+          </Button>
+        </div>
+      </div>
+    </li>
+  );
+}
+
+function PreviewDialog({
+  t,
+  onClose,
+}: {
+  t: TemplateSummary | null;
+  onClose: () => void;
+}): React.ReactElement {
+  const full = useFullTemplate(t?.id ?? "");
+  const ram = computeRamGb(full);
+  const os = osMixLabel(full);
+  return (
+    <Dialog open={t !== null} onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="max-w-2xl">
+        {t && (
+          <>
+            <DialogHeader>
+              <DialogTitle>{t.name}</DialogTitle>
+              <DialogDescription>{t.description}</DialogDescription>
+            </DialogHeader>
+            <div className="relative h-56 overflow-hidden rounded-lg bg-muted/40">
+              <TemplateMiniDiagram templateId={t.id} />
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <DifficultyBadge value={t.difficulty} />
+              {t.category && <Chip>{t.category}</Chip>}
+              <Chip>{t.node_count} nodes</Chip>
+              <Chip>
+                {t.edge_count} {t.edge_count === 1 ? "link" : "links"}
+              </Chip>
+              {ram !== null && <Chip>{ram} GB RAM</Chip>}
+              {os && <Chip>{os}</Chip>}
+              {full?.provider && <Chip>default provider {full.provider}</Chip>}
+            </div>
+            <div className="flex justify-end gap-2">
+              <Button variant="outline" onClick={onClose}>
+                Close
+              </Button>
+              <Button asChild>
+                <Link href={`/build?template=${encodeURIComponent(t.id)}`}>
+                  Use template
+                </Link>
+              </Button>
+            </div>
+          </>
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 export default function TemplatesPage(): React.ReactElement {
-  const { data: templates } = useTemplates();
+  const { data: templates, isLoading } = useTemplates();
   const router = useRouter();
-  const [filter, setFilter] = React.useState<FilterId>("all");
+  const [category, setCategory] = React.useState<string>("all");
   const [query, setQuery] = React.useState<string>("");
+  const [preview, setPreview] = React.useState<TemplateSummary | null>(null);
 
-  const all: TemplateSummary[] = React.useMemo(() => templates ?? [], [templates]);
+  const all: TemplateSummary[] = React.useMemo(
+    () => templates ?? [],
+    [templates],
+  );
 
-  /** Counts that drive the tb2 tab pills. Computed up-front so they match
-   *  the filter buckets exactly. */
-  const counts = React.useMemo(() => {
-    const c: Record<FilterId, number> = {
-      all: all.length,
-      identity: 0,
-      cve: 0,
-      redteam: 0,
-      ot: 0,
-      llm: 0,
-      network: 0,
-    };
-    for (const t of all) {
-      for (const b of templateBuckets(t.id)) c[b] += 1;
-    }
-    return c;
+  const categories = React.useMemo(() => {
+    const m = new Map<string, number>();
+    for (const t of all)
+      if (t.category) m.set(t.category, (m.get(t.category) ?? 0) + 1);
+    return Array.from(m.entries()).sort((a, b) => a[0].localeCompare(b[0]));
   }, [all]);
 
-  const visible: TemplateSummary[] = React.useMemo(() => {
+  const visible = React.useMemo(() => {
     const q = query.trim().toLowerCase();
     return all.filter((t) => {
-      if (filter !== "all" && !templateBuckets(t.id).includes(filter)) return false;
+      if (category !== "all" && t.category !== category) return false;
       if (!q) return true;
-      return (
-        t.name.toLowerCase().includes(q) ||
-        t.description.toLowerCase().includes(q) ||
-        t.id.toLowerCase().includes(q)
-      );
+      return `${t.name} ${t.description} ${t.id} ${t.category ?? ""}`
+        .toLowerCase()
+        .includes(q);
     });
-  }, [all, filter, query]);
+  }, [all, category, query]);
 
-  /* ---------- Tabs ---------- */
-
-  const tabs: TabSpec[] = [
-    { id: "all", label: "All templates", count: counts.all || 7, active: filter === "all", onSelect: () => setFilter("all") },
-    { id: "identity", label: "Identity & AD", count: counts.identity || 1, active: filter === "identity", onSelect: () => setFilter("identity") },
-    { id: "cve", label: "CVE labs", count: counts.cve || 1, active: filter === "cve", onSelect: () => setFilter("cve") },
-    { id: "redteam", label: "Red team", count: counts.redteam || 2, active: filter === "redteam", onSelect: () => setFilter("redteam") },
-    { id: "ot", label: "OT / ICS", count: counts.ot || 1, active: filter === "ot", onSelect: () => setFilter("ot") },
-    { id: "llm", label: "LLM / AI", count: counts.llm || 1, active: filter === "llm", onSelect: () => setFilter("llm") },
-    { id: "network", label: "Network", count: counts.network || 1, active: filter === "network", onSelect: () => setFilter("network") },
-  ];
-
-  /* ---------- Import JSON ---------- */
-
-  /** Read user-selected JSON file → /topologies/validate → /topologies →
-   *  /build?topology=<slug>. One round-trip into the schema means a
-   *  malformed file fails fast with a useful toast instead of crashing the
-   *  canvas. Behaviour ported verbatim from the previous templates page. */
+  /** Read a JSON file, validate it on the server, save it, open it on the canvas. */
   const handleImport = React.useCallback(
     async (file: File): Promise<void> => {
       try {
@@ -285,100 +405,103 @@ export default function TemplatesPage(): React.ReactElement {
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
         toast.error("Could not import topology", {
-          description: msg.length < 200 ? msg : msg.slice(0, 200) + "…",
+          description: msg.length < 200 ? msg : msg.slice(0, 200) + "...",
         });
       }
     },
     [router],
   );
 
-  /* ---------- Actions row (tb3) ---------- */
-
-  // TODO: Sort dropdown is a no-op for now — wire to a sort key once the
-  //       backend reports any sort-worthy field (popularity, updated_at…).
-  const actions = (
+  return (
     <>
-      <input
-        className="search"
-        placeholder="Search templates…"
-        value={query}
-        onChange={(e) => setQuery(e.target.value)}
-      />
-      <button type="button" className="btn">⛛ Filter</button>
-      <button type="button" className="btn">↕ Sort: Recommended</button>
-      <button type="button" className="btn">⊞ Grid</button>
-      <button type="button" className="btn">≣ List</button>
-      <div className="right">
-        <label className="btn" tabIndex={0}>
-          ⤓ Import JSON
-          <input
-            type="file"
-            accept="application/json,.json"
-            hidden
-            onChange={(e) => {
-              const f = e.target.files?.[0];
-              if (f) void handleImport(f);
-              e.target.value = "";
+      <PageToolbars noTabs noActions />
+      <div className="min-h-0 flex-1 overflow-auto p-6">
+        <div className="mb-5 flex flex-wrap items-center gap-3">
+          <div className="mr-2">
+            <h1 className="text-lg font-semibold">Templates</h1>
+            <p className="text-xs text-muted-foreground">
+              Start from a working range and change what you need. Every
+              template opens on the canvas as a copy.
+            </p>
+          </div>
+          <div className="relative ml-auto w-64">
+            <Search
+              className="pointer-events-none absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground"
+              aria-hidden="true"
+            />
+            <Input
+              className="pl-8"
+              placeholder={`Search ${all.length || ""} templates`.replace(
+                "  ",
+                " ",
+              )}
+              aria-label="Search templates"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+            />
+          </div>
+          <Button variant="outline" asChild>
+            <label className="cursor-pointer">
+              <FileUp className="h-4 w-4" aria-hidden="true" /> Import
+              <input
+                type="file"
+                accept="application/json,.json"
+                hidden
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  if (f) void handleImport(f);
+                  e.target.value = "";
+                }}
+              />
+            </label>
+          </Button>
+          <Button asChild>
+            <Link href="/build">
+              <Plus className="h-4 w-4" aria-hidden="true" /> New lab
+            </Link>
+          </Button>
+        </div>
+
+        <div
+          className="mb-5 flex flex-wrap gap-2"
+          role="group"
+          aria-label="Category"
+        >
+          <Chip active={category === "all"} onClick={() => setCategory("all")}>
+            All {all.length}
+          </Chip>
+          {categories.map(([c, n]) => (
+            <Chip
+              key={c}
+              active={category === c}
+              onClick={() => setCategory(c)}
+            >
+              {c} {n}
+            </Chip>
+          ))}
+        </div>
+
+        {!isLoading && visible.length === 0 ? (
+          <EmptyState
+            title="No templates match"
+            description="Try another word or clear the category."
+            action={{
+              label: "Clear filters",
+              onClick: () => {
+                setQuery("");
+                setCategory("all");
+              },
             }}
           />
-        </label>
-        <Link className="btn primary" href="/build">+ New template</Link>
+        ) : (
+          <ul className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
+            {visible.map((t) => (
+              <TemplateCard key={t.id} t={t} onPreview={() => setPreview(t)} />
+            ))}
+          </ul>
+        )}
       </div>
+      <PreviewDialog t={preview} onClose={() => setPreview(null)} />
     </>
-  );
-
-  /* ---------- Render ---------- */
-
-  return (
-    <>
-      <PageToolbars tabs={tabs} actions={actions} />
-      <div style={{ padding: 16 }}>
-        <div className="tpl-grid">
-          {visible.map((t) => (
-            <Link key={t.id} href={`/build?template=${encodeURIComponent(t.id)}`} className="tpl">
-              <div className="preview">
-                <TemplateMiniDiagram templateId={t.id} />
-              </div>
-              <div className="info">
-                <div className="nm">
-                  <span>{t.name}</span>
-                  <code>{t.id}</code>
-                </div>
-                <div className="desc">{t.description}</div>
-                <TemplateStats t={t} />
-              </div>
-            </Link>
-          ))}
-          <Link className="tpl custom" href="/build">
-            <div className="plus">+</div>
-            <div>Create custom template</div>
-          </Link>
-        </div>
-      </div>
-    </>
-  );
-}
-
-/* ============================================================
-   Stats — reads the full template (already cached by the mini
-   diagram) so RAM + OS are accurate when available.
-   ============================================================ */
-
-function TemplateStats({ t }: { t: TemplateSummary }): React.ReactElement {
-  const { data } = useQuery({
-    queryKey: ["template", t.id],
-    queryFn: () => api.getTemplate(t.id),
-    staleTime: Infinity,
-  });
-  const ram = computeRamGb(data);
-  const osMix = osMixLabel(data);
-  return (
-    <div className="tpl-stats">
-      <span className="ps ram">
-        <strong>{ram !== null ? `${ram} GB` : "—"}</strong> RAM
-      </span>
-      <span className="ps">{t.node_count} nodes</span>
-      <span className="ps">{osMix ?? "—"}</span>
-    </div>
   );
 }

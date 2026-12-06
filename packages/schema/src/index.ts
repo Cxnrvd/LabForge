@@ -83,6 +83,9 @@ export const Protocol = z.enum([
   "opcua",
   "rtsp",
   "mqtt",
+  "mysql",
+  "syslog",
+  "dns",
   "custom",
 ]);
 export type Protocol = z.infer<typeof Protocol>;
@@ -257,11 +260,20 @@ export const TopologyEdge = z.object({
   port: z.number().int().min(1).max(65535).nullable().default(null),
   label: z.string().max(64).nullable().default(null),
   attack_tags: z.array(AttackTag).default([]),
+  // Canvas annotations. Optional so older files load unchanged. They are not enforced by the
+  // generators: `rule` documents intent, it does not configure a firewall.
+  source_port: z.number().int().min(1).max(65535).nullable().optional(),
+  rule: z.enum(["allow", "deny"]).nullable().optional(),
+  bidirectional: z.boolean().default(false),
+  dashed: z.boolean().default(false),
 });
 export type TopologyEdge = z.infer<typeof TopologyEdge>;
 
 export const ZoneShape = z.enum(["rectangle", "ellipse", "triangle", "cloud"]);
 export type ZoneShape = z.infer<typeof ZoneShape>;
+
+export const ZoneKind = z.enum(["external", "corporate", "security", "subnet"]);
+export type ZoneKind = z.infer<typeof ZoneKind>;
 
 export const Zone = z.object({
   id: z.string().min(1),
@@ -274,6 +286,9 @@ export const Zone = z.object({
   }),
   color: z.string().min(1).default("#fbbf24"),
   opacity: z.number().min(0).max(1).default(0.15),
+  // Optional. `kind` picks the tint, `cidr` is the subnet this zone owns.
+  kind: ZoneKind.nullable().optional(),
+  cidr: z.string().regex(cidrRegex, "Invalid CIDR notation").nullable().optional(),
 });
 export type Zone = z.infer<typeof Zone>;
 
@@ -296,6 +311,9 @@ export const LabConfig = z.object({
   edges: z.array(TopologyEdge).default([]),
   zones: z.array(Zone).default([]),
   version: z.literal("1.0").default("1.0"),
+  // Optional catalog metadata for the Templates gallery.
+  category: z.string().max(64).nullable().optional(),
+  difficulty: z.enum(["beginner", "intermediate", "advanced"]).nullable().optional(),
 });
 export type LabConfig = z.infer<typeof LabConfig>;
 

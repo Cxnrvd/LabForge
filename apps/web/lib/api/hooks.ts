@@ -1,13 +1,21 @@
 "use client";
 
-import { useMutation, useQuery } from "@tanstack/react-query";
-import { api, type ApiError } from "@/lib/api/client";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { api, type ApiError, type AppSettings, type AppSettingsUpdate } from "@/lib/api/client";
 import type { LabConfig } from "@labforge/schema";
 
 export function useTemplates() {
   return useQuery({
     queryKey: ["templates"],
     queryFn: () => api.listTemplates(),
+  });
+}
+
+export function useVendors() {
+  return useQuery({
+    queryKey: ["vendors"],
+    queryFn: () => api.listVendors(),
+    staleTime: 60_000,
   });
 }
 
@@ -73,5 +81,41 @@ export function useValidateTopology() {
 export function useGenerateZip() {
   return useMutation<Blob, ApiError, LabConfig>({
     mutationFn: (topology) => api.generateZip(topology),
+  });
+}
+
+/** Server side profile and defaults. Long stale time, the save below updates the cache directly. */
+export function useSettings() {
+  return useQuery({
+    queryKey: ["app-settings"],
+    queryFn: () => api.getSettings(),
+    staleTime: 5 * 60_000,
+  });
+}
+
+export function useSaveSettings() {
+  const qc = useQueryClient();
+  return useMutation<AppSettings, ApiError, AppSettingsUpdate, { previous?: AppSettings }>({
+    mutationFn: (body) => api.putSettings(body),
+    onMutate: async (body) => {
+      await qc.cancelQueries({ queryKey: ["app-settings"] });
+      const previous = qc.getQueryData<AppSettings>(["app-settings"]);
+      if (previous) qc.setQueryData<AppSettings>(["app-settings"], { ...previous, ...body, nvd_key_set: previous.nvd_key_set });
+      return { previous };
+    },
+    onError: (_err, _body, ctx) => {
+      if (ctx?.previous) qc.setQueryData(["app-settings"], ctx.previous);
+    },
+    onSuccess: (saved) => qc.setQueryData(["app-settings"], saved),
+  });
+}
+
+/** Counts for the sidebar badges and Home tiles. */
+export function useSummary() {
+  return useQuery({
+    queryKey: ["summary"],
+    queryFn: () => api.getSummary(),
+    staleTime: 10_000,
+    refetchInterval: 15_000,
   });
 }

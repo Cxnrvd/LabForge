@@ -7,7 +7,7 @@ from collections.abc import Iterator
 from datetime import UTC, datetime
 from functools import lru_cache
 
-from sqlalchemy import Column, Text
+from sqlalchemy import JSON, Column, Text
 from sqlmodel import Field, Session, SQLModel, create_engine
 
 from labforge_core.settings import get_settings
@@ -59,6 +59,40 @@ class LabHeartbeat(SQLModel, table=True):
 
     def payload(self) -> dict:
         return json.loads(self.payload_json)
+
+
+class AppSettings(SQLModel, table=True):
+    """Single-row workspace settings: profile, network and password defaults, NVD key.
+
+    Always row id 1. ``network_defaults`` and ``credential_defaults`` hold only what the user
+    changed; ``services.app_settings`` merges the built-in values on top when reading.
+    """
+
+    __tablename__ = "app_settings"
+
+    id: int = Field(default=1, primary_key=True)
+    profile_name: str = ""
+    profile_initials: str | None = None
+    workspace_name: str = "My workspace"
+    network_defaults: dict = Field(default_factory=dict, sa_column=Column(JSON, nullable=False))
+    credential_defaults: dict = Field(default_factory=dict, sa_column=Column(JSON, nullable=False))
+    nvd_api_key: str | None = None
+    created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+    updated_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+
+
+class CatalogOverride(SQLModel, table=True):
+    """A per vendor change to the catalog: hide it, and or pin the container image its nodes use.
+
+    One row per vendor the user changed. No row means the vendor is shown and uses its own image.
+    """
+
+    __tablename__ = "catalog_overrides"
+
+    vendor_id: str = Field(primary_key=True, max_length=64)
+    hidden: bool = False
+    pinned_image: str | None = Field(default=None, max_length=256)
+    updated_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
 
 
 @lru_cache(maxsize=1)

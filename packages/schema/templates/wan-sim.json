@@ -1,4 +1,6 @@
 {
+  "category": "Network defence",
+  "difficulty": "beginner",
   "id": "wan-sim",
   "name": "WAN Simulation",
   "description": "A multi-subnet WAN simulation with three branch routers and an inter-branch backbone. Useful for practicing routing-table inspection, traceroute analysis, and pivot mapping across realistic enterprise topologies.",

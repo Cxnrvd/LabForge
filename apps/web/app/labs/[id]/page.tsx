@@ -1,47 +1,51 @@
 "use client";
 
 /**
- * /labs/[id] — Per-lab page (Nodes tab) per labforge-designs.html #p5.
- *
- * Visual contract:
- *   - tb2 tabs: Overview / Topology / Nodes (active) / Activity / Settings.
- *   - tb3: status pill + refresh + open-in-canvas link.
- *   - 3-column body:
- *       left rail  (240px) — node list with .sd status dots, click to select
- *       center            — selected node card (illustration + meta + roles)
- *       right rail (320px) — vendor catalog grid filtered by category tabs
- *
- * Selection is URL-driven via ?panel=node&nodeId=<id>. If no nodeId is
- * supplied we fall back to the first node in the topology. The vendor
- * grid is click-to-add — mutations are local to this page (UI-only per
- * the brief; we don't PATCH the topology here).
+ * /labs/[id]: lab detail with Overview, Nodes, Topology, Activity and Settings tabs.
+ *   GET /labs/{id}, /labs/{id}/topology, /labs/{id}/heartbeat, /labs/{id}/endpoints, /labs/{id}/log
+ *   POST /labs/{id}/halt, POST /labs/build, DELETE /labs/{id}
  */
 
 import * as React from "react";
 import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
-import { useQuery } from "@tanstack/react-query";
-
-import { PageToolbars, type TabSpec } from "@/components/dashboard/AppShell";
-import { StatusBadge } from "@/components/ui/status-badge";
-import { api } from "@/lib/api/client";
-import { ILLUSTRATIONS } from "@/components/canvas/illustrations";
-import { VendorIconInner } from "@/components/icons/VendorIcon";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { ReactFlowProvider } from "@xyflow/react";
 import {
-  CATEGORY_ORDER,
-  encodeRole,
-  type IconCategory,
-  lookupVendor,
-  parseRole,
-  type VendorEntry,
-  vendorsByCategory,
-} from "@/lib/icons/catalog";
-import { cn } from "@/lib/utils/cn";
-import type { LabConfig, NodeType, TopologyNode } from "@labforge/schema";
+  Activity,
+  ArrowLeft,
+  Check,
+  Copy,
+  Eye,
+  EyeOff,
+  Trash2,
+} from "lucide-react";
+import { toast } from "sonner";
 
-/* ============================================================
-   Types — local mirrors of the labs API payload
-   ============================================================ */
+import { PageToolbars } from "@/components/dashboard/AppShell";
+import { IsoIcon } from "@/components/icons/IsoIcon";
+import { LiveCanvas } from "@/components/monitor/LiveCanvas";
+import { Button } from "@/components/ui/button";
+import { Callout } from "@/components/ui/callout";
+import { Chip } from "@/components/ui/chip";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { EmptyState } from "@/components/ui/empty-state";
+import { StatusBadge } from "@/components/ui/status-badge";
+import { DataTable, Td, Th } from "@/components/ui/table";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Tile } from "@/components/ui/tile";
+import { api, type ApiError, type LabEndpoint } from "@/lib/api/client";
+import { pickIsoSymbol } from "@/lib/icons/iso";
+import { useLabActions } from "@/lib/lab-actions";
+import { labBucket, timeSince } from "@/lib/labs";
+import { OS_LABELS, type LabConfig, type TopologyNode } from "@labforge/schema";
 
 interface Lab {
   id: number;
@@ -53,74 +57,84 @@ interface Lab {
   updated_at: string;
 }
 
-/* ============================================================
-   Helpers
-   ============================================================ */
+const TABS = ["overview", "nodes", "topology", "activity", "settings"] as const;
+type TabId = (typeof TABS)[number];
 
-type StatusBucket = "running" | "provisioning" | "halted" | "failed";
-
-function bucketFor(status: string): StatusBucket {
-  const s = (status ?? "").toLowerCase();
-  if (s === "running" || s === "partial") return "running";
-  if (s === "failed" || s === "aborted" || s === "error") return "failed";
-  if (
-    s === "provisioning" ||
-    s === "building" ||
-    s === "pending" ||
-    s === "starting"
-  ) {
-    return "provisioning";
-  }
-  return "halted";
+function CopyButton({
+  text,
+  label,
+}: {
+  text: string;
+  label: string;
+}): React.ReactElement {
+  const [done, setDone] = React.useState(false);
+  return (
+    <Button
+      variant="ghost"
+      size="icon"
+      className="h-7 w-7"
+      aria-label={label}
+      onClick={() => {
+        void navigator.clipboard.writeText(text).then(() => {
+          setDone(true);
+          window.setTimeout(() => setDone(false), 1500);
+        });
+      }}
+    >
+      {done ? (
+        <Check className="h-3.5 w-3.5" />
+      ) : (
+        <Copy className="h-3.5 w-3.5" />
+      )}
+    </Button>
+  );
 }
 
-function statusDotClass(b: StatusBucket): "run" | "prov" | "stop" | "err" {
-  if (b === "running") return "run";
-  if (b === "provisioning") return "prov";
-  if (b === "failed") return "err";
-  return "stop";
+function Password({ value }: { value: string }): React.ReactElement {
+  const [show, setShow] = React.useState(false);
+  return (
+    <span className="inline-flex items-center gap-1 font-mono text-xs">
+      {show ? value : "•".repeat(Math.min(10, Math.max(4, value.length)))}
+      <Button
+        variant="ghost"
+        size="icon"
+        className="h-6 w-6"
+        aria-label={show ? "Hide password" : "Show password"}
+        onClick={() => setShow((v) => !v)}
+      >
+        {show ? (
+          <EyeOff className="h-3.5 w-3.5" />
+        ) : (
+          <Eye className="h-3.5 w-3.5" />
+        )}
+      </Button>
+    </span>
+  );
 }
 
-function osLabel(os: string): string {
-  // Lightweight OS pretty-printer — avoids pulling in the OS_LABELS map from
-  // the schema package (it's a const enum-style record and the names are
-  // already human-readable once snake_case is unwound).
-  return os.replace(/_/g, " ");
-}
-
-function nodeTypeLabel(t: NodeType): string {
-  return t.replace(/_/g, " ");
-}
-
-/* ============================================================
-   Page
-   ============================================================ */
-
-/**
- * Default export is a thin Suspense wrapper. ``useSearchParams`` in Next 15
- * must live under a ``<Suspense>`` boundary or the framework throws during
- * client hydration (same root cause as /build).
- */
 export default function LabDetailPage(): React.ReactElement {
   return (
     <React.Suspense
       fallback={
-        <div style={{ padding: 24, color: "var(--d10-fg-faint)" }}>
-          Loading lab…
-        </div>
+        <div className="p-6 text-sm text-muted-foreground">Loading lab</div>
       }
     >
-      <LabDetailPageInner />
+      <Inner />
     </React.Suspense>
   );
 }
 
-function LabDetailPageInner(): React.ReactElement {
+function Inner(): React.ReactElement {
   const params = useParams<{ id: string }>();
-  const searchParams = useSearchParams();
+  const search = useSearchParams();
   const router = useRouter();
+  const qc = useQueryClient();
   const id = Number(params?.id);
   const enabled = Number.isFinite(id);
+  const tabParam = search?.get("tab");
+  const tab: TabId = (TABS as readonly string[]).includes(tabParam ?? "")
+    ? (tabParam as TabId)
+    : "overview";
 
   const labQ = useQuery<Lab>({
     queryKey: ["lab", id],
@@ -128,757 +142,481 @@ function LabDetailPageInner(): React.ReactElement {
     enabled,
     refetchInterval: 8000,
   });
-  const lab = labQ.data;
-
-  const topologyQ = useQuery<LabConfig>({
+  const topoQ = useQuery<LabConfig>({
     queryKey: ["lab-topology", id],
     queryFn: () => api.getLabTopology(id),
     enabled,
+    retry: 0,
   });
-  const topology = topologyQ.data;
+  const hbQ = useQuery({
+    queryKey: ["lab-heartbeat", id],
+    queryFn: () => api.getLabHeartbeat(id),
+    enabled,
+    refetchInterval: 6000,
+    retry: 0,
+  });
+  const epQ = useQuery<LabEndpoint[]>({
+    queryKey: ["lab-endpoints", id],
+    queryFn: () => api.labEndpoints(id),
+    enabled,
+    retry: 0,
+  });
+  const logQ = useQuery({
+    queryKey: ["lab-log", id],
+    queryFn: () => api.getLabLog(id, 120),
+    enabled: enabled && tab === "activity",
+    refetchInterval: 5000,
+    retry: 0,
+  });
 
-  /* ---------- selection from ?nodeId= ---------- */
-
-  const nodeIdParam = searchParams?.get("nodeId") ?? null;
-  const nodes: TopologyNode[] = React.useMemo(
-    () => topology?.nodes ?? [],
-    [topology],
+  const lab = labQ.data;
+  const topo = topoQ.data;
+  const nodes: TopologyNode[] = React.useMemo(() => topo?.nodes ?? [], [topo]);
+  const vms = React.useMemo(() => hbQ.data?.vms ?? [], [hbQ.data]);
+  const stateOf = (hostname: string): string =>
+    vms.find((v) => v.hostname === hostname)?.state ?? "unknown";
+  const endpoints = React.useMemo(
+    () => (Array.isArray(epQ.data) ? epQ.data : []),
+    [epQ.data],
   );
-  const selectedNode: TopologyNode | null = React.useMemo(() => {
-    if (!nodes.length) return null;
-    if (nodeIdParam) {
-      const match = nodes.find((n) => n.id === nodeIdParam);
-      if (match) return match;
-    }
-    return nodes[0] ?? null;
-  }, [nodes, nodeIdParam]);
+  const bucket = labBucket(lab?.status ?? "");
 
-  const selectNode = (nodeId: string): void => {
-    const usp = new URLSearchParams(searchParams?.toString() ?? "");
-    usp.set("panel", "node");
-    usp.set("nodeId", nodeId);
-    router.replace(`/labs/${id}?${usp.toString()}`);
-  };
+  const setTab = (t: string): void => router.replace(`/labs/${id}?tab=${t}`);
 
-  /* ---------- local catalog-add overlay ---------- */
-  // The brief says UI-only — we keep an in-page Set of role strings added
-  // via the right-rail catalog and merge them into the selected node's
-  // applied-roles list. This never round-trips to the API.
-
-  const [addedRolesByNode, setAddedRolesByNode] = React.useState<
-    Record<string, string[]>
-  >({});
-
-  const appliedRoles: string[] = React.useMemo(() => {
-    if (!selectedNode) return [];
-    const fromTopology = selectedNode.config.roles ?? [];
-    const fromOverlay = addedRolesByNode[selectedNode.id] ?? [];
-    const merged: string[] = [];
-    for (const r of [...fromTopology, ...fromOverlay]) {
-      if (!merged.includes(r)) merged.push(r);
-    }
-    return merged;
-  }, [selectedNode, addedRolesByNode]);
-
-  const addVendor = (entry: VendorEntry): void => {
-    if (!selectedNode) return;
-    const role = encodeRole(entry.id, entry.versions?.[0] ?? null);
-    setAddedRolesByNode((prev) => {
-      const existing = prev[selectedNode.id] ?? [];
-      // Don't double-add and don't shadow an existing topology role.
-      if (existing.includes(role)) return prev;
-      if ((selectedNode.config.roles ?? []).some((r) => parseRole(r).id === entry.id)) {
-        return prev;
-      }
-      return { ...prev, [selectedNode.id]: [...existing, role] };
-    });
-  };
-
-  /* ---------- catalog category tabs (right rail) ---------- */
-
-  const [catCategory, setCatCategory] = React.useState<IconCategory | "All">(
-    "All",
-  );
-  const grouped = React.useMemo(() => vendorsByCategory(), []);
-  const visibleVendors: VendorEntry[] = React.useMemo(() => {
-    if (catCategory === "All") {
-      return CATEGORY_ORDER.flatMap((c) => grouped[c]);
-    }
-    return grouped[catCategory] ?? [];
-  }, [catCategory, grouped]);
-
-  /* ---------- tabs spec (tb2) ---------- */
-
-  const tabs: TabSpec[] = [
-    { id: "overview", label: "Overview", href: `/labs/${id}?tab=overview` },
-    { id: "topology", label: "Topology", href: `/labs/${id}?tab=topology` },
-    {
-      id: "nodes",
-      label: "Nodes",
-      count: nodes.length || undefined,
-      active: true,
+  const { stop, start, pause } = useLabActions();
+  const [confirmDelete, setConfirmDelete] = React.useState(false);
+  const destroy = useMutation<unknown, ApiError>({
+    mutationFn: () => api.destroyLab(id),
+    onSuccess: () => {
+      toast.success("Lab deleted");
+      void qc.invalidateQueries({ queryKey: ["labs"] });
+      router.push("/labs");
     },
-    { id: "activity", label: "Activity", href: `/labs/${id}?tab=activity` },
-    { id: "settings", label: "Settings", href: `/labs/${id}?tab=settings` },
-  ];
-
-  /* ---------- tb3 actions ---------- */
-
-  const bucket = bucketFor(lab?.status ?? "");
-
-  const actions = (
-    <>
-      <StatusBadge state={lab?.status ?? "unknown"} />
-      <button
-        type="button"
-        className="btn"
-        onClick={() => {
-          labQ.refetch();
-          topologyQ.refetch();
-        }}
-        disabled={labQ.isFetching || topologyQ.isFetching}
-      >
-        ↻ Refresh
-      </button>
-      <div className="right">
-        <Link className="btn" href={`/monitor/${id}`}>
-          ◆ Open in canvas
-        </Link>
-      </div>
-    </>
-  );
-
-  /* ---------- loading / invalid id ---------- */
+    onError: (e) =>
+      toast.error("Could not delete the lab", { description: e.detail }),
+  });
 
   if (!enabled) {
     return (
       <>
-        <PageToolbars tabs={tabs} actions={actions} />
-        <div style={{ padding: 24, color: "var(--d10-err)" }}>Invalid lab id.</div>
+        <PageToolbars noTabs noActions />
+        <div className="p-6 text-sm text-destructive">Invalid lab id.</div>
       </>
     );
   }
-
-  if (labQ.isLoading || topologyQ.isLoading) {
+  if (labQ.isLoading) {
     return (
       <>
-        <PageToolbars tabs={tabs} actions={actions} />
-        <div style={{ padding: 24, color: "var(--d10-fg-faint)" }}>
-          Loading lab…
+        <PageToolbars noTabs noActions />
+        <div className="p-6 text-sm text-muted-foreground">Loading lab</div>
+      </>
+    );
+  }
+  if (!lab || (lab as { detail?: unknown }).detail) {
+    return (
+      <>
+        <PageToolbars noTabs noActions />
+        <div className="p-6">
+          <EmptyState
+            title="Lab not found"
+            description="It may have been deleted."
+            action={{ label: "Back to labs", href: "/labs" }}
+          />
         </div>
       </>
     );
   }
 
-  /* ============================================================
-     Render
-     ============================================================ */
+  const ramMb = nodes.reduce((a, n) => a + n.config.memory_mb, 0);
+  const pinnedCves = nodes.reduce((a, n) => a + n.config.cves.length, 0);
+  const running = vms.filter((v) => v.state === "running").length;
+  const loginFor = (n: TopologyNode): string =>
+    `${n.config.credentials.username}`;
 
   return (
     <>
-      <PageToolbars tabs={tabs} actions={actions} />
-
-      <div
-        style={{
-          display: "grid",
-          gridTemplateColumns: "240px 1fr 320px",
-          minHeight: 0,
-          flex: 1,
-          overflow: "hidden",
-        }}
-      >
-        {/* =================== LEFT RAIL — node list =================== */}
-        <aside
-          className="filt"
-          style={{ borderRight: "1px solid var(--d10-border)", minHeight: 0 }}
+      <PageToolbars noTabs noActions />
+      <div className="min-h-0 flex-1 overflow-auto p-6">
+        <Link
+          href="/labs"
+          className="mb-3 inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
         >
-          <div className="group">
-            <div className="lh">
-              Nodes <span>{nodes.length}</span>
-            </div>
-            {nodes.length === 0 && (
-              <div
-                style={{
-                  padding: 12,
-                  fontSize: 11,
-                  color: "var(--d10-fg-faint)",
-                }}
+          <ArrowLeft className="h-3.5 w-3.5" /> Labs
+        </Link>
+        <div className="mb-5 flex flex-wrap items-center gap-3">
+          <h1 className="text-lg font-semibold">{lab.name}</h1>
+          <StatusBadge state={lab.status} />
+          <Chip>{lab.provider}</Chip>
+          {topo && <Chip mono>{topo.network_cidr}</Chip>}
+          <p className="basis-full text-sm text-muted-foreground">
+            {`${lab.provider}, ${nodes.length} ${nodes.length === 1 ? "node" : "nodes"}${topo ? `, ${topo.network_cidr}` : ""}. Last change ${timeSince(lab.updated_at) || "unknown"}${timeSince(lab.updated_at) ? " ago" : ""}.`}
+          </p>
+          <div className="ml-auto flex flex-wrap gap-2">
+            {bucket === "running" && (
+              <Button
+                variant="outline"
+                disabled={stop.isPending}
+                onClick={() => stop.mutate(lab)}
               >
-                This lab has no nodes yet.
-              </div>
+                Stop
+              </Button>
             )}
-            {nodes.map((n) => {
-              const isSel = selectedNode?.id === n.id;
-              // Per-node status — without per-VM health on this page we
-              // mirror the lab-level bucket; running labs paint nodes "run",
-              // failed labs paint them "err", etc.
-              const dot = statusDotClass(bucket);
-              return (
-                <button
-                  key={n.id}
-                  type="button"
-                  onClick={() => selectNode(n.id)}
-                  className={cn("nav", isSel && "active")}
-                  style={{
-                    width: "100%",
-                    textAlign: "left",
-                    background: isSel ? "var(--d10-bg-elev-1)" : "transparent",
-                    border: 0,
-                    cursor: "pointer",
-                    padding: "8px 10px",
-                    display: "flex",
-                    alignItems: "center",
-                    gap: 8,
-                  }}
-                >
-                  <span className={cn("sd", dot)} />
-                  <span
-                    style={{
-                      flex: 1,
-                      minWidth: 0,
-                      overflow: "hidden",
-                      textOverflow: "ellipsis",
-                      whiteSpace: "nowrap",
-                      fontSize: 12,
-                      color: isSel ? "var(--d10-fg-strong)" : "var(--d10-fg)",
-                    }}
-                  >
-                    {n.config.hostname}
-                  </span>
-                  <span
-                    style={{
-                      fontSize: 10,
-                      color: "var(--d10-fg-faint)",
-                      textTransform: "uppercase",
-                      letterSpacing: "0.06em",
-                    }}
-                  >
-                    {n.type}
-                  </span>
-                </button>
-              );
-            })}
+            {bucket === "running" && lab.provider !== "docker" && (
+              <Button
+                variant="outline"
+                disabled={pause.isPending}
+                onClick={() => pause.mutate(lab)}
+              >
+                Pause
+              </Button>
+            )}
+            {bucket === "failed" && (
+              <Button
+                disabled={start.isPending}
+                onClick={() => start.mutate(lab)}
+              >
+                Retry start
+              </Button>
+            )}
+            {bucket === "halted" && (
+              <Button
+                disabled={start.isPending}
+                onClick={() => start.mutate(lab)}
+              >
+                Launch
+              </Button>
+            )}
+            <Button asChild variant="outline">
+              <Link href={`/monitor/${id}`}>
+                <Activity className="mr-1.5 h-4 w-4" />
+                Monitor
+              </Link>
+            </Button>
+            <Button asChild variant="outline">
+              <Link
+                href={`/build?topology=${encodeURIComponent(lab.topology_slug)}`}
+              >
+                Open in canvas
+              </Link>
+            </Button>
           </div>
-        </aside>
+        </div>
 
-        {/* =================== CENTER — node card =================== */}
-        <section
-          style={{
-            minWidth: 0,
-            padding: 18,
-            overflowY: "auto",
-            background: "var(--d10-bg)",
-          }}
-        >
-          {!selectedNode ? (
-            <EmptyNodeState labName={lab?.name ?? ""} />
-          ) : (
-            <NodeCard
-              node={selectedNode}
-              roles={appliedRoles}
-              labName={lab?.name ?? ""}
-            />
-          )}
-        </section>
+        <Tabs value={tab} onValueChange={setTab}>
+          <TabsList className="mb-5">
+            <TabsTrigger value="overview">Overview</TabsTrigger>
+            <TabsTrigger value="nodes">
+              Nodes{nodes.length > 0 ? ` (${nodes.length})` : ""}
+            </TabsTrigger>
+            <TabsTrigger value="topology">Topology</TabsTrigger>
+            <TabsTrigger value="activity">Activity</TabsTrigger>
+            <TabsTrigger value="settings">Settings</TabsTrigger>
+          </TabsList>
 
-        {/* =================== RIGHT RAIL — vendor catalog =================== */}
-        <aside
-          className="inspector"
-          style={{ borderLeft: "1px solid var(--d10-border)", minHeight: 0 }}
-        >
-          <div className="ih">
-            <div className="ic">⚙</div>
-            <div>
-              <div className="nm">Vendor catalog</div>
-              <div className="ty">click to attach to {selectedNode?.config.hostname ?? "—"}</div>
-            </div>
-          </div>
-
-          {/* Category tabs */}
-          <div
-            style={{
-              display: "flex",
-              flexWrap: "wrap",
-              gap: 4,
-              padding: "10px 12px",
-              borderBottom: "1px solid var(--d10-border)",
-            }}
-          >
-            <CategoryChip
-              label="All"
-              active={catCategory === "All"}
-              onClick={() => setCatCategory("All")}
-            />
-            {CATEGORY_ORDER.map((c) => (
-              <CategoryChip
-                key={c}
-                label={c}
-                count={grouped[c].length}
-                active={catCategory === c}
-                onClick={() => setCatCategory(c)}
+          <TabsContent value="overview" className="space-y-5">
+            <div className="grid gap-3 [grid-template-columns:repeat(auto-fill,minmax(180px,1fr))]">
+              <Tile
+                label="Status"
+                value={<StatusBadge state={lab.status} />}
+                hint={`last change ${timeSince(lab.updated_at) || "unknown"}${timeSince(lab.updated_at) ? " ago" : ""}`}
               />
-            ))}
-          </div>
+              <Tile
+                label="Nodes"
+                value={
+                  vms.length > 0 ? `${running} / ${nodes.length}` : nodes.length
+                }
+                hint={
+                  vms.length > 0 && running < nodes.length
+                    ? `${nodes.length - running} not running`
+                    : undefined
+                }
+              />
+              <Tile
+                label="Memory"
+                value={`${(ramMb / 1024).toFixed(1)} GB`}
+                hint="allocated to nodes"
+              />
+              <Tile
+                label="Pinned CVEs"
+                value={pinnedCves}
+                hint="across all nodes"
+              />
+            </div>
 
-          {/* Vendor grid */}
-          <div style={{ overflowY: "auto", padding: 10 }}>
-            <div className="vendor-grid">
-              {visibleVendors.map((entry) => {
-                const attached =
-                  selectedNode != null &&
-                  appliedRoles.some((r) => parseRole(r).id === entry.id);
-                return (
-                  <button
-                    key={entry.id}
-                    type="button"
-                    onClick={() => addVendor(entry)}
-                    disabled={!selectedNode || attached}
-                    className={cn("v-card", attached && "selected")}
-                    style={{
-                      cursor: !selectedNode || attached ? "default" : "pointer",
-                      opacity: !selectedNode ? 0.5 : 1,
-                      textAlign: "left",
-                    }}
-                  >
-                    <div className="top">
-                      <div
-                        className="logo"
-                        style={{
-                          background: entry.color,
-                          color: "#fff",
-                          display: "flex",
-                          alignItems: "center",
-                          justifyContent: "center",
-                        }}
-                      >
-                        <VendorIconInner entry={entry} size={18} color="#fff" />
-                      </div>
-                      <div style={{ minWidth: 0 }}>
-                        <div className="nm">{entry.label}</div>
-                        <div className="cat">{entry.category}</div>
-                      </div>
-                    </div>
-                    {entry.versions && entry.versions.length > 0 && (
-                      <div className="v-row">
-                        {entry.versions.slice(0, 3).map((v) => (
-                          <span key={v} className="v-chip">
-                            {v}
-                          </span>
-                        ))}
-                      </div>
-                    )}
-                  </button>
-                );
-              })}
-              {visibleVendors.length === 0 && (
-                <div
-                  style={{
-                    color: "var(--d10-fg-faint)",
-                    fontSize: 11,
-                    padding: 12,
-                  }}
+            <section className="rounded-xl border border-border bg-card p-4">
+              <div className="mb-3 flex items-center justify-between">
+                <h2 className="text-sm font-semibold">Nodes</h2>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => setTab("nodes")}
                 >
-                  No vendors in this category.
-                </div>
+                  View all
+                </Button>
+              </div>
+              {nodes.length === 0 ? (
+                <p className="text-sm text-muted-foreground">
+                  This lab has no nodes.
+                </p>
+              ) : (
+                <ul className="flex flex-wrap gap-4">
+                  {nodes.map((n) => (
+                    <li
+                      key={n.id}
+                      className="flex w-24 flex-col items-center text-center"
+                    >
+                      <IsoIcon
+                        name={pickIsoSymbol(
+                          n.type,
+                          n.config.roles,
+                          n.label ?? n.config.hostname,
+                        )}
+                        size={56}
+                      />
+                      <span className="mt-1 w-full truncate text-xs font-medium">
+                        {n.config.hostname}
+                      </span>
+                      <span className="font-mono text-[10px] text-muted-foreground">
+                        {n.config.ip}
+                      </span>
+                      {vms.length > 0 && (
+                        <StatusBadge
+                          state={stateOf(n.config.hostname)}
+                          size="sm"
+                        />
+                      )}
+                    </li>
+                  ))}
+                </ul>
               )}
-            </div>
-          </div>
-        </aside>
+            </section>
+
+            <section className="rounded-xl border border-border bg-card p-4">
+              <h2 className="mb-1 text-sm font-semibold">Reach this lab</h2>
+              <p className="mb-3 text-xs text-muted-foreground">
+                Addresses on this computer, and the login each node uses.
+              </p>
+              {endpoints.length === 0 ? (
+                <p className="text-sm text-muted-foreground">
+                  {bucket === "running"
+                    ? "No published ports for this lab."
+                    : "Start the lab to get addresses."}
+                </p>
+              ) : (
+                <ul className="divide-y divide-border">
+                  {endpoints.map((e) => {
+                    const node = nodes.find(
+                      (n) => n.config.hostname === e.host,
+                    );
+                    const target = e.url ?? e.address;
+                    return (
+                      <li
+                        key={`${e.host}-${e.host_port}`}
+                        className="flex flex-wrap items-center gap-3 py-2 text-sm"
+                      >
+                        <span className="w-32 truncate font-medium">
+                          {e.host}
+                        </span>
+                        <Chip>{e.label}</Chip>
+                        <code className="font-mono text-xs">{target}</code>
+                        <CopyButton
+                          text={target}
+                          label={`Copy address for ${e.host}`}
+                        />
+                        {node && (
+                          <span className="ml-auto flex items-center gap-2 text-xs text-muted-foreground">
+                            login{" "}
+                            <span className="font-mono text-foreground">
+                              {loginFor(node)}
+                            </span>
+                            <Password
+                              value={node.config.credentials.password}
+                            />
+                          </span>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </section>
+          </TabsContent>
+
+          <TabsContent value="nodes">
+            {nodes.length === 0 ? (
+              <EmptyState
+                title="No nodes"
+                description="This lab has no nodes yet."
+              />
+            ) : (
+              <DataTable>
+                <thead>
+                  <tr>
+                    <Th>Node</Th>
+                    <Th>Image</Th>
+                    <Th>IP</Th>
+                    <Th>Login</Th>
+                    <Th>Ports</Th>
+                    <Th>Status</Th>
+                    <Th />
+                  </tr>
+                </thead>
+                <tbody>
+                  {nodes.map((n) => {
+                    const ports = endpoints
+                      .filter((e) => e.host === n.config.hostname)
+                      .map((e) => e.host_port);
+                    return (
+                      <tr key={n.id}>
+                        <Td>
+                          <div className="flex items-center gap-2">
+                            <IsoIcon
+                              name={pickIsoSymbol(
+                                n.type,
+                                n.config.roles,
+                                n.label ?? n.config.hostname,
+                              )}
+                              size={28}
+                            />
+                            <div>
+                              <div className="font-medium">
+                                {n.config.hostname}
+                              </div>
+                              <div className="text-xs text-muted-foreground">
+                                {n.type.replace(/_/g, " ")}
+                              </div>
+                            </div>
+                          </div>
+                        </Td>
+                        <Td className="text-xs">
+                          {n.config.compose_image ?? OS_LABELS[n.config.os]}
+                        </Td>
+                        <Td className="font-mono text-xs">{n.config.ip}</Td>
+                        <Td className="font-mono text-xs">{loginFor(n)}</Td>
+                        <Td className="font-mono text-xs">
+                          {ports.length ? ports.join(", ") : "none"}
+                        </Td>
+                        <Td>
+                          <StatusBadge
+                            state={stateOf(n.config.hostname)}
+                            size="sm"
+                          />
+                        </Td>
+                        <Td>
+                          <Button asChild variant="ghost" size="sm">
+                            <Link href={`/monitor/${id}`}>Monitor</Link>
+                          </Button>
+                        </Td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </DataTable>
+            )}
+          </TabsContent>
+
+          <TabsContent value="topology">
+            {topo ? (
+              <div className="h-[520px] overflow-hidden rounded-xl border border-border">
+                <ReactFlowProvider>
+                  <LiveCanvas
+                    topology={topo}
+                    vms={vms}
+                    flows={hbQ.data?.flows ?? []}
+                  />
+                </ReactFlowProvider>
+              </div>
+            ) : (
+              <EmptyState
+                title="No topology"
+                description="The topology for this lab could not be loaded."
+              />
+            )}
+          </TabsContent>
+
+          <TabsContent value="activity">
+            {logQ.isLoading ? (
+              <p className="text-sm text-muted-foreground">Loading activity</p>
+            ) : !logQ.data || logQ.data.length === 0 ? (
+              <EmptyState
+                title="No activity yet"
+                description="Provisioning and runtime output appears here."
+              />
+            ) : (
+              <ol className="space-y-1 rounded-xl border border-border bg-card p-4 font-mono text-xs">
+                {logQ.data.map((line, i) => (
+                  <li
+                    key={i}
+                    className="whitespace-pre-wrap break-words text-muted-foreground"
+                  >
+                    {line}
+                  </li>
+                ))}
+              </ol>
+            )}
+          </TabsContent>
+
+          <TabsContent value="settings" className="max-w-xl space-y-5">
+            <section className="rounded-xl border border-border bg-card p-4">
+              <h2 className="mb-3 text-sm font-semibold">Details</h2>
+              <dl className="grid grid-cols-[120px_1fr] gap-y-2 text-sm">
+                <dt className="text-muted-foreground">Name</dt>
+                <dd>{lab.name}</dd>
+                <dt className="text-muted-foreground">Provider</dt>
+                <dd>{lab.provider}</dd>
+                <dt className="text-muted-foreground">Topology</dt>
+                <dd className="font-mono text-xs">{lab.topology_slug}</dd>
+                <dt className="text-muted-foreground">Folder</dt>
+                <dd className="break-all font-mono text-xs">
+                  {lab.workspace_path ?? "not set"}
+                </dd>
+              </dl>
+              <p className="mt-3 text-xs text-muted-foreground">
+                To rename a lab or change its provider, edit the topology on the
+                canvas and build it again.
+              </p>
+            </section>
+            <Callout tone="bad" title="Delete this lab">
+              <p>
+                Stops the lab, removes its containers or VMs and deletes its
+                data. This cannot be undone.
+              </p>
+              <Button
+                variant="outline"
+                className="mt-3 text-destructive hover:bg-destructive/10"
+                onClick={() => setConfirmDelete(true)}
+              >
+                <Trash2 className="mr-2 h-4 w-4" />
+                Delete lab
+              </Button>
+            </Callout>
+          </TabsContent>
+        </Tabs>
       </div>
-    </>
-  );
-}
 
-/* ============================================================
-   Center card subcomponents
-   ============================================================ */
-
-function NodeCard({
-  node,
-  roles,
-  labName,
-}: {
-  node: TopologyNode;
-  roles: string[];
-  labName: string;
-}): React.ReactElement {
-  const Illustration = ILLUSTRATIONS[node.type];
-
-  // Partition roles → vendor vs custom — mirrors NodeConfigPanel.tsx.
-  const vendorRoles: {
-    role: string;
-    entry: VendorEntry;
-    version: string | null;
-  }[] = [];
-  const customRoles: string[] = [];
-  for (const role of roles) {
-    const entry = lookupVendor(role);
-    if (entry) {
-      vendorRoles.push({ role, entry, version: parseRole(role).version });
-    } else {
-      customRoles.push(role);
-    }
-  }
-
-  return (
-    <div
-      style={{
-        display: "flex",
-        flexDirection: "column",
-        gap: 16,
-        maxWidth: 880,
-      }}
-    >
-      {/* Header card */}
-      <div
-        style={{
-          display: "grid",
-          gridTemplateColumns: "180px 1fr",
-          gap: 18,
-          background: "var(--d10-bg-elev-2)",
-          border: "1px solid var(--d10-border)",
-          borderRadius: 8,
-          padding: 18,
-        }}
-      >
-        <div
-          style={{
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            background: "var(--d10-bg-elev-1)",
-            border: "1px solid var(--d10-border-soft)",
-            borderRadius: 6,
-            minHeight: 160,
-          }}
-        >
-          {Illustration && (
-            <Illustration
-              os={node.config.os}
-              roles={roles}
-              size={140}
-              accent="var(--d10-accent)"
-            />
-          )}
-        </div>
-
-        <div
-          style={{ display: "flex", flexDirection: "column", gap: 6, minWidth: 0 }}
-        >
-          <div
-            style={{
-              fontSize: 10,
-              textTransform: "uppercase",
-              letterSpacing: "0.08em",
-              color: "var(--d10-fg-faint)",
-            }}
-          >
-            {labName} · node
-          </div>
-          <div
-            style={{
-              fontSize: 22,
-              fontWeight: 600,
-              color: "var(--d10-fg-strong)",
-            }}
-          >
-            {node.config.hostname}
-          </div>
-          <div style={{ fontSize: 12, color: "var(--d10-fg-mute)" }}>
-            {nodeTypeLabel(node.type)} · {osLabel(node.config.os)}
-          </div>
-
-          {/* Stat row */}
-          <div
-            style={{
-              display: "grid",
-              gridTemplateColumns: "repeat(4, 1fr)",
-              gap: 10,
-              marginTop: 12,
-            }}
-          >
-            <Stat
-              label="CPU"
-              value={`${node.config.cpus} vCPU`}
-            />
-            <Stat
-              label="RAM"
-              value={`${(node.config.memory_mb / 1024).toFixed(1)} GB`}
-            />
-            <Stat
-              label="IP"
-              value={node.config.ip || "—"}
-              mono
-            />
-            <Stat label="VLAN" value={node.config.vlan?.toString() ?? "—"} mono />
-          </div>
-
-          {/* Attack tag chips */}
-          {(node.attack_tags?.length ?? 0) > 0 && (
-            <div
-              style={{
-                display: "flex",
-                flexWrap: "wrap",
-                gap: 6,
-                marginTop: 12,
-              }}
+      <Dialog open={confirmDelete} onOpenChange={setConfirmDelete}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Delete {lab.name}?</DialogTitle>
+            <DialogDescription>
+              The lab, its containers or VMs and its data will be destroyed.
+              This cannot be undone.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setConfirmDelete(false)}>
+              Cancel
+            </Button>
+            <Button
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              disabled={destroy.isPending}
+              onClick={() => destroy.mutate()}
             >
-              {node.attack_tags!.map((tag, i) => (
-                <span
-                  key={`${tag.tactic}-${tag.technique ?? i}`}
-                  className="pill warn"
-                  style={{ textTransform: "lowercase" }}
-                >
-                  {tag.tactic}{tag.technique ? ` · ${tag.technique}` : ""}
-                </span>
-              ))}
-            </div>
-          )}
-        </div>
-      </div>
-
-      {/* Applied roles */}
-      <div
-        style={{
-          background: "var(--d10-bg-elev-2)",
-          border: "1px solid var(--d10-border)",
-          borderRadius: 8,
-          padding: 14,
-        }}
-      >
-        <div
-          style={{
-            display: "flex",
-            justifyContent: "space-between",
-            alignItems: "center",
-            marginBottom: 10,
-          }}
-        >
-          <div
-            style={{
-              fontSize: 10,
-              textTransform: "uppercase",
-              letterSpacing: "0.08em",
-              color: "var(--d10-fg-faint)",
-            }}
-          >
-            Applied roles · {roles.length}
-          </div>
-          <div style={{ fontSize: 10, color: "var(--d10-fg-faint)" }}>
-            attach from the catalog on the right
-          </div>
-        </div>
-
-        {roles.length === 0 ? (
-          <div
-            style={{
-              border: "1px dashed var(--d10-border-strong)",
-              borderRadius: 6,
-              padding: 18,
-              textAlign: "center",
-              color: "var(--d10-fg-faint)",
-              fontSize: 12,
-            }}
-          >
-            No roles attached.
-          </div>
-        ) : (
-          <div style={{ display: "grid", gap: 6 }}>
-            {vendorRoles.map(({ role, entry, version }) => (
-              <div
-                key={role}
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  gap: 10,
-                  background: "var(--d10-bg-elev-1)",
-                  border: "1px solid var(--d10-border)",
-                  borderRadius: 6,
-                  padding: "8px 10px",
-                }}
-              >
-                <span
-                  style={{
-                    width: 22,
-                    height: 22,
-                    borderRadius: 4,
-                    background: entry.color,
-                    display: "inline-flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    flexShrink: 0,
-                  }}
-                >
-                  <VendorIconInner entry={entry} size={14} color="#fff" />
-                </span>
-                <div style={{ flex: 1, minWidth: 0 }}>
-                  <div
-                    style={{
-                      fontSize: 12,
-                      color: "var(--d10-fg-strong)",
-                      fontWeight: 500,
-                    }}
-                  >
-                    {entry.label}
-                  </div>
-                  <div
-                    style={{ fontSize: 10, color: "var(--d10-fg-faint)" }}
-                  >
-                    {entry.description}
-                  </div>
-                </div>
-                <span className="pill mute mono" style={{ fontSize: 10 }}>
-                  {version ? `@${version}` : "—"}
-                </span>
-              </div>
-            ))}
-            {customRoles.map((role) => (
-              <div
-                key={role}
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  gap: 10,
-                  background: "var(--d10-bg-elev-1)",
-                  border: "1px solid var(--d10-border)",
-                  borderRadius: 6,
-                  padding: "8px 10px",
-                }}
-              >
-                <span
-                  style={{
-                    width: 22,
-                    height: 22,
-                    borderRadius: 4,
-                    background: "var(--d10-bg-elev-3)",
-                    flexShrink: 0,
-                  }}
-                />
-                <code
-                  style={{
-                    flex: 1,
-                    minWidth: 0,
-                    fontSize: 12,
-                    color: "var(--d10-fg)",
-                  }}
-                >
-                  {role}
-                </code>
-                <span className="pill mute" style={{ fontSize: 10 }}>
-                  custom
-                </span>
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
-    </div>
-  );
-}
-
-function Stat({
-  label,
-  value,
-  mono,
-}: {
-  label: string;
-  value: string;
-  mono?: boolean;
-}): React.ReactElement {
-  return (
-    <div
-      style={{
-        background: "var(--d10-bg-elev-1)",
-        border: "1px solid var(--d10-border-soft)",
-        borderRadius: 6,
-        padding: "8px 10px",
-      }}
-    >
-      <div
-        style={{
-          fontSize: 9,
-          textTransform: "uppercase",
-          letterSpacing: "0.08em",
-          color: "var(--d10-fg-faint)",
-        }}
-      >
-        {label}
-      </div>
-      <div
-        className={mono ? "mono" : undefined}
-        style={{
-          fontSize: 13,
-          color: "var(--d10-fg-strong)",
-          fontWeight: 500,
-        }}
-      >
-        {value}
-      </div>
-    </div>
-  );
-}
-
-function EmptyNodeState({ labName }: { labName: string }): React.ReactElement {
-  return (
-    <div
-      style={{
-        background: "var(--d10-bg-elev-2)",
-        border: "1px dashed var(--d10-border-strong)",
-        borderRadius: 8,
-        padding: 48,
-        textAlign: "center",
-      }}
-    >
-      <div
-        style={{
-          fontSize: 18,
-          color: "var(--d10-fg-strong)",
-          marginBottom: 6,
-        }}
-      >
-        {labName || "This lab"} has no nodes
-      </div>
-      <div style={{ fontSize: 12, color: "var(--d10-fg-faint)" }}>
-        Open it in the canvas to add hosts, routers, or attackers.
-      </div>
-    </div>
-  );
-}
-
-function CategoryChip({
-  label,
-  count,
-  active,
-  onClick,
-}: {
-  label: string;
-  count?: number;
-  active?: boolean;
-  onClick: () => void;
-}): React.ReactElement {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className={cn("chip", active && "act")}
-      style={{
-        background: active ? "var(--d10-bg-elev-3)" : "var(--d10-bg-elev-1)",
-        border: "1px solid var(--d10-border)",
-        color: active ? "var(--d10-fg-strong)" : "var(--d10-fg-mute)",
-        padding: "3px 8px",
-        borderRadius: 4,
-        fontSize: 10,
-        textTransform: "uppercase",
-        letterSpacing: "0.05em",
-        cursor: "pointer",
-      }}
-    >
-      {label}
-      {count !== undefined && (
-        <span style={{ color: "var(--d10-fg-faint)", marginLeft: 4 }}>
-          {count}
-        </span>
-      )}
-    </button>
+              Delete lab
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </>
   );
 }

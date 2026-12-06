@@ -1,16 +1,15 @@
 "use client";
 
 import * as React from "react";
-import { Eye, EyeOff, Plus, Trash2, X } from "lucide-react";
+import { Copy, Eye, EyeOff, Plus, Trash2, X } from "lucide-react";
 import { useShallow } from "zustand/react/shallow";
 
-import {
-  Sheet,
-  SheetContent,
-  SheetDescription,
-  SheetHeader,
-  SheetTitle,
-} from "@/components/ui/sheet";
+import { InspectorShell } from "./InspectorShell";
+import { Callout } from "@/components/ui/callout";
+import { Chip } from "@/components/ui/chip";
+import { IsoIcon } from "@/components/icons/IsoIcon";
+import { pickIsoSymbol } from "@/lib/icons/iso";
+import { BUILTIN_NETWORK, getWorkspaceDefaults, resolveDefaultCreds } from "@/lib/settings/defaults";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -23,7 +22,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { ScrollArea } from "@/components/ui/scroll-area";
 import { Separator } from "@/components/ui/separator";
 import { CVESearchPanel } from "./CVESearchPanel";
 import { IconPicker } from "./IconPicker";
@@ -35,6 +33,7 @@ import {
   parseRole,
   type VendorEntry,
 } from "@/lib/icons/catalog";
+import { useVendorCatalogVersion } from "@/lib/icons/use-vendor-catalog";
 import {
   type NodeType,
   type OsType,
@@ -153,6 +152,7 @@ const OS_BY_TYPE: Record<NodeType, OsType[]> = {
 };
 
 export function NodeConfigPanel() {
+  useVendorCatalogVersion();
   const selectedId = useTopologyStore((s) => s.selectedNodeId);
   const node = useTopologyStore((s) => {
     const n = s.nodes.find((x) => x.id === s.selectedNodeId);
@@ -161,6 +161,12 @@ export function NodeConfigPanel() {
   });
   const updateNodeConfig = useTopologyStore((s) => s.updateNodeConfig);
   const removeNode = useTopologyStore((s) => s.removeNode);
+  const duplicateNode = useTopologyStore((s) => s.duplicateNode);
+  const fromDefault = useTopologyStore((s) => {
+    const n = s.nodes.find((x) => x.id === s.selectedNodeId);
+    return !!n && n.type !== "zone" && (n as FlowNode).data.credsFromDefault === true;
+  });
+  const netMeta = useTopologyStore((s) => s.meta.network_cidr);
   const setSelectedNode = useTopologyStore((s) => s.setSelectedNode);
   const issues = useTopologyStore(
     useShallow((s) =>
@@ -174,11 +180,7 @@ export function NodeConfigPanel() {
   const open = !!selectedId && !!node;
 
   if (!node || !selectedId) {
-    return (
-      <Sheet open={false} onOpenChange={() => setSelectedNode(null)}>
-        <SheetContent />
-      </Sheet>
-    );
+    return null;
   }
 
   type NodeConfig = NonNullable<typeof node>["config"];
@@ -205,6 +207,14 @@ export function NodeConfigPanel() {
     }
   }
 
+  const resetCreds = (): void => {
+    const d = resolveDefaultCreds(node.type, getWorkspaceDefaults());
+    update((c) => ({ ...c, credentials: { username: d.username, password: d.password } }));
+    useTopologyStore.setState((st) => ({
+      nodes: st.nodes.map((n) => (n.id === selectedId && n.type !== "zone" ? { ...n, data: { ...(n.data as FlowNode["data"]), credsFromDefault: true } } : n)),
+    }));
+  };
+
   /**
    * Toggle a vendor by its catalog id. Removes any existing role pointing at
    * the vendor regardless of version; otherwise adds the role with the
@@ -218,41 +228,48 @@ export function NodeConfigPanel() {
       }
       const entry = lookupVendor(vendorId);
       const defaultVersion = entry?.versions?.[0] ?? null;
-      return { ...c, roles: [...c.roles, encodeRole(vendorId, defaultVersion)] };
+      // A pinned image from Settings is only a starting point: one the user already chose stays.
+      const pinned = entry?.pinnedImage;
+      return {
+        ...c,
+        roles: [...c.roles, encodeRole(vendorId, defaultVersion)],
+        ...(pinned && !c.compose_image ? { compose_image: pinned } : {}),
+      };
     });
   };
 
   return (
-    <Sheet open={open} onOpenChange={(o) => !o && setSelectedNode(null)}>
-      <SheetContent side="right" className="w-full sm:max-w-md">
-        <SheetHeader>
-          <SheetTitle className="flex items-center justify-between gap-2">
-            <span>{node.config.hostname}</span>
-            <Button
-              variant="ghost"
-              size="icon"
-              className="h-7 w-7 text-destructive hover:bg-destructive/10"
-              onClick={() => removeNode(selectedId)}
-              aria-label="Delete node"
-            >
-              <Trash2 className="h-4 w-4" />
+    <>
+      <InspectorShell
+        label="Node inspector"
+        icon={<IsoIcon name={pickIsoSymbol(node.type, node.config.roles, node.label ?? node.config.hostname)} size={32} />}
+        title={node.config.hostname}
+        subtitle={`${node.type.replace(/_/g, " ")} · ${OS_LABELS[node.config.os]}`}
+        badge={issues.length > 0 ? <Chip className="h-5 border-destructive/40 text-destructive">{issues.length} {issues.length === 1 ? "issue" : "issues"}</Chip> : undefined}
+        onClose={() => setSelectedNode(null)}
+        footer={
+          <>
+            <Button variant="outline" className="text-destructive hover:bg-destructive/10" onClick={() => removeNode(selectedId)}>
+              <Trash2 className="mr-2 h-4 w-4" />
+              Delete
             </Button>
-          </SheetTitle>
-          <SheetDescription>
-            {node.type.replace("_", " ")} · {OS_LABELS[node.config.os]}
-          </SheetDescription>
-        </SheetHeader>
-
+            <Button variant="outline" className="ml-auto" onClick={() => duplicateNode(selectedId)}>
+              <Copy className="mr-2 h-4 w-4" />
+              Duplicate
+            </Button>
+          </>
+        }
+      >
         {issues.length > 0 && (
-          <div className="mt-2 rounded-md border border-destructive/40 bg-destructive/10 p-2 text-xs text-destructive">
+          <div className="mb-3 rounded-md border border-destructive/40 bg-destructive/10 p-2 text-xs text-destructive">
             {issues.map((i, idx) => (
               <div key={idx}>{i.message}</div>
             ))}
           </div>
         )}
 
-        <Tabs defaultValue="general" className="mt-4 flex-1 overflow-hidden">
-          <TabsList className="grid w-full grid-cols-7">
+        <Tabs defaultValue="general">
+          <TabsList className="mb-3 grid w-full grid-cols-7 [&>button]:px-1 [&>button]:text-xs">
             <TabsTrigger value="general">General</TabsTrigger>
             <TabsTrigger value="network">Net</TabsTrigger>
             <TabsTrigger value="cves">CVEs</TabsTrigger>
@@ -262,8 +279,8 @@ export function NodeConfigPanel() {
             <TabsTrigger value="creds">Creds</TabsTrigger>
           </TabsList>
 
-          <ScrollArea className="mt-3 h-[calc(100vh-220px)]">
-            <div className="pr-3">
+          <div>
+            <div>
               <TabsContent value="general" className="space-y-4">
                 <div className="grid gap-2">
                   <Label htmlFor="label">Display label</Label>
@@ -335,16 +352,25 @@ export function NodeConfigPanel() {
               <TabsContent value="network" className="space-y-4">
                 <div className="grid gap-2">
                   <Label htmlFor="ip">IP address</Label>
+                  <p className="-mt-1 flex items-center gap-2 text-[11px] text-muted-foreground">
+                    <span>
+                      Network <span className="font-mono">{netMeta}</span>
+                    </span>
+                    {netMeta === (getWorkspaceDefaults()?.network_defaults ?? BUILTIN_NETWORK).cidr && <Chip className="h-5 px-2 text-[10px]">default</Chip>}
+                  </p>
                   <Input
                     id="ip"
                     value={node.config.ip}
                     onChange={(e) => update((c) => ({ ...c, ip: e.target.value }))}
-                    placeholder="192.168.56.10"
+                    placeholder={`e.g. ${netMeta.split("/")[0]!.replace(/\.0$/, ".10")}`}
                     className="font-mono"
                   />
                 </div>
                 <div className="grid gap-2">
-                  <Label htmlFor="gateway">Gateway</Label>
+                  <Label htmlFor="gateway" className="flex items-center gap-2">
+                    Gateway
+                    {!node.config.gateway && netMeta === (getWorkspaceDefaults()?.network_defaults ?? BUILTIN_NETWORK).cidr && <Chip className="h-5 px-2 text-[10px]">default</Chip>}
+                  </Label>
                   <Input
                     id="gateway"
                     value={node.config.gateway ?? ""}
@@ -354,7 +380,7 @@ export function NodeConfigPanel() {
                         gateway: e.target.value || null,
                       }))
                     }
-                    placeholder="192.168.56.1"
+                    placeholder={netMeta === (getWorkspaceDefaults()?.network_defaults ?? BUILTIN_NETWORK).cidr ? (getWorkspaceDefaults()?.network_defaults ?? BUILTIN_NETWORK).gateway : netMeta.split("/")[0]!.replace(/\.\d+$/, ".1")}
                     className="font-mono"
                   />
                 </div>
@@ -377,7 +403,7 @@ export function NodeConfigPanel() {
                 </div>
               </TabsContent>
 
-              <TabsContent value="cves" className="h-[calc(100vh-280px)]">
+              <TabsContent value="cves" className="h-[60vh]">
                 <CVESearchPanel
                   attached={node.config.cves}
                   onAdd={(cve) =>
@@ -576,6 +602,22 @@ export function NodeConfigPanel() {
               </TabsContent>
 
               <TabsContent value="creds" className="space-y-4">
+                {fromDefault ? (
+                  <Callout tone="info">
+                    Using the workspace default for {String(node.config.os).startsWith("windows") ? "Windows hosts" : `${node.type.replace(/_/g, " ")} hosts`}.
+                  </Callout>
+                ) : (
+                  <Callout
+                    tone="info"
+                    action={
+                      <Button variant="outline" size="sm" onClick={resetCreds}>
+                        Reset to default
+                      </Button>
+                    }
+                  >
+                    This host has its own login.
+                  </Callout>
+                )}
                 <div className="grid gap-2">
                   <Label htmlFor="username">Username</Label>
                   <Input
@@ -622,15 +664,15 @@ export function NodeConfigPanel() {
                 </p>
               </TabsContent>
             </div>
-          </ScrollArea>
+          </div>
         </Tabs>
-      </SheetContent>
+      </InspectorShell>
       <IconPicker
         open={pickerOpen}
         onOpenChange={setPickerOpen}
         selected={node.config.roles.map((r: string) => parseRole(r).id)}
         onToggle={togglePicker}
       />
-    </Sheet>
+    </>
   );
 }

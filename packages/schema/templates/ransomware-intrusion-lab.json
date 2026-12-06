@@ -232,5 +232,7 @@
       "port": 3389,
       "label": "rdp"
     }
-  ]
+  ],
+  "category": "DFIR",
+  "difficulty": "intermediate"
 }

@@ -21,6 +21,7 @@ import { Separator } from "@/components/ui/separator";
 import { cn } from "@/lib/utils/cn";
 import { OS_LABELS, type LabConfig } from "@labforge/schema";
 import { lookupVendor, parseRole } from "@/lib/icons/catalog";
+import { useVendorCatalogVersion } from "@/lib/icons/use-vendor-catalog";
 import { VendorIconInner } from "@/components/icons/VendorIcon";
 import type { MonitorEvent } from "@/lib/monitor/events";
 
@@ -50,6 +51,7 @@ const STATE_COLOR: Record<string, string> = {
 };
 
 export function LiveStats(props: LiveStatsProps) {
+  useVendorCatalogVersion();
   return (
     <div className="flex h-full flex-col overflow-hidden rounded-lg border bg-card/85 shadow-sm">
       <div className="flex items-center justify-between border-b px-3 py-2">
