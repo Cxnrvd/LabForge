@@ -70,16 +70,6 @@ export default function ImagesPage(): React.ReactElement {
   const [status, setStatus] = React.useState<StatusFilter>("all");
   const [tpl, setTpl] = React.useState("");
 
-  const preQ = useQuery({
-    queryKey: ["preflight-windows", 1],
-    queryFn: () => api.preflight({ windowsGuests: 1 }),
-    retry: 0,
-    staleTime: 30_000,
-  });
-  const kvm = preQ.data?.checks.find(
-    (c) => c.id === "kvm" && c.status !== "ok",
-  );
-
   const data = imagesQ.data;
   const all = React.useMemo(() => data?.images ?? [], [data]);
   const rows = all.filter((i) => status === "all" || i.status === status);
@@ -156,17 +146,6 @@ export default function ImagesPage(): React.ReactElement {
             }
           />
         </div>
-
-        {kvm && (
-          <Callout
-            tone="warn"
-            title="Windows images need hardware virtualisation"
-            className="mb-5"
-          >
-            {kvm.detail} Windows guests are listed but cannot start until this
-            is fixed.
-          </Callout>
-        )}
 
         <div className="mb-5 flex flex-wrap items-center gap-3 rounded-lg border border-border bg-card p-4">
           <div className="min-w-48 flex-1">
