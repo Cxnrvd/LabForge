@@ -6,6 +6,7 @@
  * default. SVG round-trips cleanly through any vector tool the user
  * needs (Figma, Illustrator, Inkscape).
  */
+import { edgeProtocols } from "@/lib/canvas/edge-protocols";
 import type { LabConfig } from "@labforge/schema";
 
 /**
@@ -103,7 +104,7 @@ export function buildLabReport(topology: LabConfig): string {
       const src = nodeById.get(e.source) ?? e.source;
       const dst = nodeById.get(e.target) ?? e.target;
       const port = e.port ? `:${e.port}` : "";
-      lines.push(`- \`${src}\` → \`${dst}\` (${e.protocol}${port})`);
+      lines.push(`- \`${src}\` → \`${dst}\` (${edgeProtocols(e).join(", ")}${port})`);
     }
     lines.push("");
   }

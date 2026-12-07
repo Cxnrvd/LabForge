@@ -16,6 +16,7 @@
  * the proper thing post-deployment; this just helps the user spot the
  * "oh I forgot to put the DB behind the firewall" mistake at design.
  */
+import { edgeProtocols } from "@/lib/canvas/edge-protocols";
 import type { LabConfig, NodeType, TopologyEdge, TopologyNode } from "@labforge/schema";
 
 export interface AttackPath {
@@ -85,7 +86,7 @@ function edgeWeight(
   target: TopologyNode | undefined,
 ): number {
   let w = 4;
-  if (PRIVILEGED_PROTOCOLS.has(edge.protocol)) w += 6;
+  if (edgeProtocols(edge).some((p) => PRIVILEGED_PROTOCOLS.has(p))) w += 6;
   if (nodeIsBlocker(source) || nodeIsBlocker(target)) w -= 5;
   return w;
 }

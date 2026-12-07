@@ -1,5 +1,6 @@
 "use client";
 
+import { protocolsLabel } from "@/lib/canvas/edge-protocols";
 import { generateStrongPassword } from "@/lib/settings/strong-password";
 import { create } from "zustand";
 import { persist, createJSONStorage } from "zustand/middleware";
@@ -274,7 +275,7 @@ function toFlowEdge(edge: TopologyEdge): FlowEdge {
     source: edge.source,
     target: edge.target,
     type: "protocol",
-    label: edge.label ?? edge.protocol.toUpperCase(),
+    label: edge.label ?? protocolsLabel(edge),
     data: { topologyEdge: edge },
   };
 }
@@ -666,6 +667,7 @@ export const useTopologyStore = create<TopologyState>()(
           source: params.source,
           target: params.target,
           protocol,
+          extra_protocols: [],
           port,
           label: protocol.toUpperCase(),
           attack_tags: [],
@@ -688,7 +690,7 @@ export const useTopologyStore = create<TopologyState>()(
             const next = updater(e.data.topologyEdge);
             return {
               ...e,
-              label: next.label ?? next.protocol.toUpperCase(),
+              label: next.label ?? protocolsLabel(next),
               data: { ...e.data, topologyEdge: next },
             };
           }),

@@ -257,3 +257,11 @@ def test_workspace_path_warning_on_windows(monkeypatch):
     monkeypatch.setattr(hostenv, "is_windows", lambda: True)
     long_root = Path("C:/" + "x" * 130)
     assert any("workspace path is long" in w for w in hostenv.resource_warnings(get_template("dfir-lab"), long_root))
+
+
+def test_extension_pack_advice_is_skipped_on_a_mac(monkeypatch):
+    status = {**BASE, "virtualbox_extpack": False}
+    monkeypatch.setattr(hostenv, "is_macos", lambda: False)
+    assert any("Extension Pack" in w for w in hostenv.provider_warnings(Provider.VIRTUALBOX, status))
+    monkeypatch.setattr(hostenv, "is_macos", lambda: True)
+    assert not any("Extension Pack" in w for w in hostenv.provider_warnings(Provider.VIRTUALBOX, status))

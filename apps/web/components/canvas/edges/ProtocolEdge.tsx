@@ -1,5 +1,6 @@
 "use client";
 
+import { protocolsLabel } from "@/lib/canvas/edge-protocols";
 import * as React from "react";
 import { BaseEdge, EdgeLabelRenderer, Position, getSmoothStepPath, type EdgeProps } from "@xyflow/react";
 import { X } from "lucide-react";
@@ -56,7 +57,7 @@ export function ProtocolEdge({
 
   const deny = edge?.rule === "deny";
   const onAttack = attack.active && attack.edges.has(id);
-  const protocol = (edge?.protocol ?? "tcp").toUpperCase();
+  const protocol = edge ? protocolsLabel(edge) : "TCP";
   const defaultLabel = protocol;
   const customLabel = edge?.label && edge.label !== defaultLabel ? edge.label : null;
 

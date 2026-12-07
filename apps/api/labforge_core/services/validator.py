@@ -130,7 +130,8 @@ def _check_ics_protocol_endpoints(topology: LabConfig) -> list[ValidationIssue]:
     nodes_by_id = {n.id: n for n in topology.nodes}
     ics_protocols = {Protocol.MODBUS, Protocol.DNP3, Protocol.OPCUA}
     for edge in topology.edges:
-        if edge.protocol not in ics_protocols:
+        used = [p for p in (edge.protocol, *edge.extra_protocols) if p in ics_protocols]
+        if not used:
             continue
         src = nodes_by_id.get(edge.source)
         dst = nodes_by_id.get(edge.target)
@@ -145,7 +146,7 @@ def _check_ics_protocol_endpoints(topology: LabConfig) -> list[ValidationIssue]:
             ValidationIssue(
                 edge_id=edge.id,
                 message=(
-                    f"Edge '{edge.id}' uses {edge.protocol.value} but neither "
+                    f"Edge '{edge.id}' uses {used[0].value} but neither "
                     "endpoint is a PLC/HMI — protocol probably mislabelled"
                 ),
                 severity="warning",

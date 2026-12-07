@@ -26,7 +26,7 @@ const HINT: Record<Exclude<SaveState, "empty">, string> = {
 };
 
 /** Saves the current canvas to the API and records the revision that was saved. */
-export function useSaveToServer() {
+export function useSaveToServer(silent = false) {
   const qc = useQueryClient();
   const m = useMutation<unknown, ApiError, void>({
     mutationFn: async () => {
@@ -44,9 +44,12 @@ export function useSaveToServer() {
     },
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ["stored-topologies"] });
-      toast.success("Saved to server");
+      if (!silent) toast.success("Saved to server");
     },
-    onError: (err) => toast.error("Save failed", { description: err.detail }),
+    // Autosave stays quiet: the chip simply stays on "Saved in browser" and a click shows why.
+    onError: (err) => {
+      if (!silent) toast.error("Save failed", { description: err.detail });
+    },
   });
   return m;
 }
@@ -56,12 +59,26 @@ export function SaveStateChip(): React.ReactElement | null {
   const state = useTopologyStore((s) => selectSaveState(s));
   const savedAt = useTopologyStore((s) => s.serverSavedAt);
   const save = useSaveToServer();
+  const revision = useTopologyStore((s) => s.revision);
+  const auto = useSaveToServer(true);
+  const autoRef = React.useRef(auto);
+  autoRef.current = auto;
   const [, tick] = React.useReducer((n: number) => n + 1, 0);
 
   React.useEffect(() => {
     const id = window.setInterval(tick, 30_000);
     return () => window.clearInterval(id);
   }, []);
+
+  // Autosave: a couple of seconds after the last edit, send it to the server. One attempt per
+  // edit, so a topology the server rejects (validation errors) does not retry in a loop.
+  React.useEffect(() => {
+    if (state !== "browser") return;
+    const id = window.setTimeout(() => {
+      if (!autoRef.current.isPending) autoRef.current.mutate();
+    }, 2500);
+    return () => window.clearTimeout(id);
+  }, [state, revision]);
 
   // Only an edit that localStorage has not accepted yet is at risk when the tab closes.
   React.useEffect(() => {
@@ -87,7 +104,7 @@ export function SaveStateChip(): React.ReactElement | null {
       title={
         state === "server"
           ? "The server copy is up to date"
-          : "Click to save to the server"
+          : "Saves to the server automatically after a moment. Click to save now."
       }
       aria-live="polite"
     >
