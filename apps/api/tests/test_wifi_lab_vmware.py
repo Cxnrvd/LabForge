@@ -55,10 +55,11 @@ def test_ap_target_provisioner_builds_the_realtek_driver():
     assert "kelebek333" in script
 
 
-def test_vmware_boxes_pin_amd64_so_current_kali_is_chosen():
-    # 5 nodes now (ap-second added), all pinned to the amd64 box architecture.
+def test_portable_vmware_boxes_choose_current_native_architecture():
     vf = _artifacts().vagrantfile
-    assert vf.count('m.vm.box_architecture = "amd64"') == 5
+    assert vf.count("m.vm.box_architecture = box_architecture") == 5
+    assert 'when "x86_64", "amd64", "x64"\n    "amd64"' in vf
+    assert 'when "arm64", "aarch64"\n    "arm64"' in vf
 
 
 def test_kali_wifi_gets_the_attack_tooling_topup():

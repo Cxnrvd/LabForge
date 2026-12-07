@@ -57,7 +57,7 @@ class Settings(BaseSettings):
 
     # Vagrant box handling. ``box_overrides`` maps an OS id to a box name, e.g.
     # LABFORGE_BOX_OVERRIDES='{"windows_10": "myorg/win10-lab"}'. With
-    # ``verify_boxes`` on, a build checks the box exists for the provider
+    # ``verify_boxes`` on, a build checks the box exists for the provider and native host architecture
     # (already downloaded, or listed on Vagrant Cloud) before it starts.
     box_overrides: dict[str, str] = {}
     verify_boxes: bool = True

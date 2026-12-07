@@ -115,8 +115,8 @@ def is_emulated_os(os: OsType) -> bool:
 
 
 # Vagrant provider names differ from our LabConfig enum: the official
-# Vagrant VMware plugin registers itself as ``vmware_desktop`` on
-# Windows/Linux (and ``vmware_fusion`` on macOS, which we don't target),
+# Vagrant VMware plugin registers itself as ``vmware_desktop`` for
+# Workstation and Fusion (including the Apple Silicon host),
 # not ``vmware``. The Vagrantfile and the ``--provider`` CLI flag must
 # both use the registered plugin name or Vagrant errors with "Provider
 # 'vmware' could not be found". Keep this mapping in one place so the
@@ -346,6 +346,7 @@ def generate_artifacts(
     include_readme: bool = True,
     include_hosts_file: bool = True,
     box_overrides: dict[OsType, str] | None = None,
+    box_architectures: dict[OsType, str] | None = None,
 ) -> GeneratedArtifacts:
     if topology.provider is Provider.DOCKER:
         raise ValueError(
@@ -368,11 +369,23 @@ def generate_artifacts(
     vagrant_nodes = []
     for node in provisionable_nodes:
         filename = provisioners[node.id][0]
+        box = boxes.get(node.config.os, SAFE_FALLBACK_BOX)
+        architecture = (box_architectures or {}).get(node.config.os)
+        # Portable ZIPs are resolved on the machine that runs Vagrant. The
+        # default Debian publisher does not ship a VMware ARM64 build.
+        arm64_box = (
+            "bento/debian-12"
+            if architecture is None and topology.provider is Provider.VMWARE
+            and node.config.os is OsType.DEBIAN_12 and box == BOX_MAP[OsType.DEBIAN_12]
+            else None
+        )
         vagrant_nodes.append(
             {
                 "id": node.id,
                 "hostname": node.config.hostname,
-                "box": boxes.get(node.config.os, SAFE_FALLBACK_BOX),
+                "box": box,
+                "box_architecture": architecture,
+                "arm64_box": arm64_box,
                 "is_windows": is_windows(node),
                 "is_emulated": is_emulated_os(node.config.os),
                 "os_label": node.config.os.value,
@@ -416,6 +429,7 @@ def generate_artifacts(
         vagrant_nodes=vagrant_nodes,
         external_nodes=external_nodes,
         vagrant_provider=vagrant_provider_name(topology.provider),
+        detect_architecture=any(n["box_architecture"] is None for n in vagrant_nodes),
         usb_ehci_available=usb_ehci_available,
     )
 

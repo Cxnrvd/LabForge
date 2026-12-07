@@ -21,6 +21,7 @@ from __future__ import annotations
 import ctypes
 import json
 import os
+import platform
 import re
 import shutil
 import socket
@@ -64,6 +65,31 @@ def is_macos() -> bool:
 
 def is_linux() -> bool:
     return sys.platform.startswith("linux")
+
+
+def normalize_architecture(cpu: str) -> str:
+    """Canonical Vagrant architecture for a host or advertised box CPU."""
+    cpu = cpu.strip().lower()
+    return {
+        "x86_64": "amd64",
+        "x64": "amd64",
+        "aarch64": "arm64",
+    }.get(cpu, cpu)
+
+
+def host_architecture() -> str:
+    """Detect the native host CPU, including under Rosetta on Apple Silicon."""
+    if is_macos():
+        try:
+            result = subprocess.run(
+                ["/usr/sbin/sysctl", "-n", "hw.optional.arm64"],
+                capture_output=True, text=True, timeout=5, check=False,
+            )
+            if result.returncode == 0 and result.stdout.strip() == "1":
+                return "arm64"
+        except (OSError, subprocess.SubprocessError):
+            pass
+    return normalize_architecture(platform.machine())
 
 
 # --------------------------------------------------------------- line endings

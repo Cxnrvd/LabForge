@@ -83,7 +83,7 @@ def _cloud(records):
 
 
 def _record(*providers):
-    return {"current_version": {"providers": [{"name": p} for p in providers]}}
+    return {"current_version": {"providers": [{"name": p, "architecture": "amd64"} for p in providers]}}
 
 
 def test_downloaded_box_wins_without_touching_the_network():
@@ -91,11 +91,11 @@ def test_downloaded_box_wins_without_touching_the_network():
         raise AssertionError("network used")
 
     result = boxes.resolve_boxes(
-        _topology(), "virtualbox", BOX_MAP, fetch=boom, verify=True,
+        _topology(), "virtualbox", BOX_MAP, architecture="amd64", fetch=boom, verify=True,
         cached=lambda: {
-            ("StefanScherer/windows_10", "virtualbox"),
-            ("bento/ubuntu-22.04", "virtualbox"),
-            ("kalilinux/rolling", "virtualbox"),
+            ("StefanScherer/windows_10", "virtualbox", "amd64"),
+            ("bento/ubuntu-22.04", "virtualbox", "amd64"),
+            ("kalilinux/rolling", "virtualbox", "amd64"),
         },
     )
     assert not result.warnings
@@ -109,7 +109,7 @@ def test_falls_through_to_the_candidate_that_has_the_provider():
         "bento/ubuntu-22.04": _record("virtualbox"),
     }
     result = boxes.resolve_boxes(
-        _topology(), "virtualbox", BOX_MAP, fetch=_cloud(records), cached=set, verify=True
+        _topology(), "virtualbox", BOX_MAP, architecture="amd64", fetch=_cloud(records), cached=set, verify=True
     )
     assert result.overrides[OsType.WINDOWS_10] == "gusztavvargadr/windows-10"
 
@@ -120,7 +120,7 @@ def test_vmware_matches_vagrant_cloud_provider_names():
         "bento/ubuntu-22.04": _record("vmware_desktop"),
     }
     result = boxes.resolve_boxes(
-        _topology(), "vmware_desktop", BOX_MAP, fetch=_cloud(records), cached=set, verify=True
+        _topology(), "vmware_desktop", BOX_MAP, architecture="amd64", fetch=_cloud(records), cached=set, verify=True
     )
     assert OsType.WINDOWS_10 not in result.overrides
 
@@ -128,17 +128,18 @@ def test_vmware_matches_vagrant_cloud_provider_names():
 def test_missing_everywhere_refuses_the_build_with_a_hint():
     with pytest.raises(boxes.BoxUnavailable) as err:
         boxes.resolve_boxes(
-            _topology(), "virtualbox", BOX_MAP, fetch=lambda _n: {}, cached=set, verify=True
+            _topology(), "virtualbox", BOX_MAP, architecture="amd64", fetch=lambda _n: {}, cached=set, verify=True
         )
     assert "LABFORGE_BOX_OVERRIDES" in str(err.value)
 
 
 def test_offline_warns_instead_of_blocking():
     result = boxes.resolve_boxes(
-        _topology(), "virtualbox", BOX_MAP, fetch=lambda _n: None, cached=set, verify=True
+        _topology(), "virtualbox", BOX_MAP, architecture="amd64", fetch=lambda _n: None, cached=set, verify=True
     )
     assert result.warnings and "unreachable" in result.warnings[0]
     assert not result.overrides
+    assert set(result.architectures.values()) == {"auto"}
 
 
 def test_user_override_is_tried_first(monkeypatch):
