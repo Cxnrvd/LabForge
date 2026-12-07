@@ -47,3 +47,9 @@ def host_preflight(
         hostmetrics._reset_cache()
         docker_runtime.reset_cache()
     return preflight.run(windows_guests=windows_guests, memory_needed_mb=memory_mb)
+
+
+@router.post("/enable-kvm")
+def host_enable_kvm() -> dict[str, Any]:
+    """Try to load the KVM kernel modules inside Docker Desktop's VM, then say whether it worked."""
+    return preflight.enable_kvm()

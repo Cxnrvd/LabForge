@@ -239,3 +239,43 @@ def test_engine_host_kind_detection(monkeypatch):
     _fake_docker(monkeypatch, kvm=_Proc(0), info="Ubuntu 24.04|6.8.0-generic")
     assert preflight.engine_host_kind() == "linux"
     preflight.reset_cache()
+
+
+def test_enable_kvm_reports_success_and_clears_the_cache(monkeypatch):
+    seen: list[list[str]] = []
+
+    def run(args, timeout=0):
+        seen.append(list(args))
+        if args[:2] == ["docker", "info"]:
+            return _Proc(0, stdout="Docker Desktop|5.15.0-microsoft-standard-WSL2")
+        return _Proc(0, stdout="crw-rw---- 1 root root 10, 232 /dev/kvm")
+
+    monkeypatch.setattr(preflight.docker_runtime, "docker_available", lambda: True)
+    monkeypatch.setattr(preflight.docker_runtime, "_run", run)
+    preflight.reset_cache()
+    out = preflight.enable_kvm()
+    assert out["ok"] is True
+    assert any("--privileged" in a and "nsenter" in a for a in seen)
+    preflight.reset_cache()
+
+
+def test_enable_kvm_failure_and_route(monkeypatch):
+    monkeypatch.setattr(preflight.docker_runtime, "docker_available", lambda: True)
+    monkeypatch.setattr(
+        preflight.docker_runtime,
+        "_run",
+        lambda args, timeout=0: _Proc(0, stdout="Docker Desktop|x-microsoft-WSL2")
+        if args[:2] == ["docker", "info"]
+        else _Proc(1, stderr="modprobe: module kvm not found"),
+    )
+    preflight.reset_cache()
+    out = preflight.enable_kvm()
+    assert out["ok"] is False and "not found" in out["detail"]
+    preflight.reset_cache()
+
+
+def test_kvm_probe_permission_denied_is_a_fail(monkeypatch):
+    _fake_docker(monkeypatch, kvm=_Proc(125, stderr="docker: open /dev/kvm: permission denied."))
+    assert preflight.kvm_in_docker() is False
+    assert "permission denied" in preflight.kvm_detail()
+    preflight.reset_cache()

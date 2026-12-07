@@ -6,6 +6,7 @@
  * Validation errors block Launch. Warnings do not.
  */
 
+import { EnableKvmButton } from "@/components/preflight/EnableKvmButton";
 import * as React from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -312,6 +313,7 @@ export function LaunchValidate({
                   {r.fix}
                 </code>
               )}
+              {r.id === "kvm" && r.mark === "fail" && <EnableKvmButton className="mt-2" />}
             </div>
           </li>
         ))}

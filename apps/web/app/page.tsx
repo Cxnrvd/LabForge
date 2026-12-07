@@ -6,6 +6,7 @@
  *   GET /api/v1/summary, /settings, /labs, /host/preflight, /health, /templates, /images
  */
 
+import { EnableKvmButton } from "@/components/preflight/EnableKvmButton";
 import * as React from "react";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
@@ -118,6 +119,9 @@ export default function Home(): React.ReactElement {
     setPinned(pinnedCount());
   }, []);
 
+  // Windows machines on the canvas are what make a missing /dev/kvm matter.
+  const canvasHasWindows =
+    mounted && nodes.some((n) => !isZone(n) && String(n.data.topologyNode?.config?.os ?? "").startsWith("windows"));
   const hosts = mounted ? nodes.filter((n) => !isZone(n)).length : 0;
   const zones = mounted ? nodes.filter((n) => isZone(n)).length : 0;
   const summary = summaryQ.data;
@@ -182,14 +186,18 @@ export default function Home(): React.ReactElement {
         ? windowsQ.data.checks.some(
             (c) => c.status !== "ok" && (c.id === "kvm" || c.id === "disk"),
           )
-          ? "failed"
+          ? canvasHasWindows
+            ? "failed"
+            : "warn"
           : "ok"
         : "unknown",
       text: windowsQ.data
         ? windowsQ.data.checks.some(
             (c) => c.status !== "ok" && (c.id === "kvm" || c.id === "disk"),
           )
-          ? "Not ready"
+          ? canvasHasWindows
+            ? "Not ready"
+            : "Not set up (Linux labs are fine)"
           : "Ready"
         : windowsQ.isError
           ? "Not reachable"
@@ -443,6 +451,7 @@ export default function Home(): React.ReactElement {
                       <b>Fix:</b> {c.fix}
                     </div>
                   )}
+                  {c.id === "kvm" && c.status === "fail" && <EnableKvmButton className="mt-2" />}
                 </div>
               ))}
             </section>

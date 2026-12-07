@@ -6,6 +6,7 @@
  *   GET /api/v1/health, GET /api/v1/build/preflight, GET /api/v1/host/preflight
  */
 
+import { EnableKvmButton } from "@/components/preflight/EnableKvmButton";
 import * as React from "react";
 import Link from "next/link";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -166,6 +167,7 @@ export default function DoctorPage(): React.JSX.Element {
                       </Button>
                     </div>
                   )}
+                  {r.id === "kvm" && r.state === "fail" && <EnableKvmButton className="mt-2" />}
                   {r.link && (
                     <Link
                       href={r.link.href}

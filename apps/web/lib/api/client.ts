@@ -307,6 +307,8 @@ export const api = {
     const qs = q.toString();
     return request<PreflightReport>(`/host/preflight${qs ? `?${qs}` : ""}`);
   },
+  /** Load the KVM kernel modules inside Docker Desktop's VM (user-initiated). */
+  enableKvm: () => request<{ ok: boolean; detail: string }>("/host/enable-kvm", { method: "POST" }),
   hostMetrics: () => request<HostMetrics>("/host/metrics"),
   /** USB devices VirtualBox can pass through on this host (for a device picker). Read-only. */
   hostUsbDevices: () => request<{ devices: HostUsbDevice[] }>("/host/usb-devices"),
