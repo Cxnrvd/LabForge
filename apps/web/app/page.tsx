@@ -78,6 +78,14 @@ export default function Home(): React.ReactElement {
   });
   const hostQ = useQuery({
     queryKey: ["host-preflight-home"],
+    queryFn: () => api.preflight(),
+    retry: 0,
+    refetchInterval: 60_000,
+  });
+  // Windows guests need more (KVM, a big disk), so they are asked about on their own and
+  // shown as a separate row. A computer without KVM is still fine for Linux labs.
+  const windowsQ = useQuery({
+    queryKey: ["host-preflight-home-windows"],
     queryFn: () => api.preflight({ windowsGuests: 1, memoryMb: 4096 }),
     retry: 0,
     refetchInterval: 60_000,
@@ -126,6 +134,9 @@ export default function Home(): React.ReactElement {
     .reduce((a, i) => a + i.size_mb, 0);
   const person = settingsQ.data?.profile_name.trim();
 
+  const windowsProblems = (windowsQ.data?.checks ?? []).filter(
+    (c) => c.status !== "ok" && (c.id === "kvm" || c.id === "disk"),
+  );
   const sysRows: Array<{
     id: string;
     label: string;
@@ -134,7 +145,6 @@ export default function Home(): React.ReactElement {
   }> = [];
   const check = (id: string) => hostQ.data?.checks.find((c) => c.id === id);
   const docker = check("docker");
-  const kvm = check("kvm");
   const disk = check("disk");
   sysRows.push(
     {
@@ -166,15 +176,23 @@ export default function Home(): React.ReactElement {
           : "Checking",
     },
     {
-      id: "kvm",
-      label: "Hardware virtualisation",
-      state: kvm ? (kvm.status === "ok" ? "ok" : "warn") : "unknown",
-      text: kvm
-        ? kvm.status === "ok"
-          ? "Available"
-          : "Not available"
-        : hostQ.data
-          ? "Only checked on Linux"
+      id: "windows",
+      label: "Windows guests",
+      state: windowsQ.data
+        ? windowsQ.data.checks.some(
+            (c) => c.status !== "ok" && (c.id === "kvm" || c.id === "disk"),
+          )
+          ? "failed"
+          : "ok"
+        : "unknown",
+      text: windowsQ.data
+        ? windowsQ.data.checks.some(
+            (c) => c.status !== "ok" && (c.id === "kvm" || c.id === "disk"),
+          )
+          ? "Not ready"
+          : "Ready"
+        : windowsQ.isError
+          ? "Not reachable"
           : "Checking",
     },
     {
@@ -404,12 +422,29 @@ export default function Home(): React.ReactElement {
                     </span>
                     <StatusBadge
                       state={r.state}
-                      label={r.state === "ok" ? "OK" : undefined}
+                      label={
+                        r.state === "ok"
+                          ? "OK"
+                          : r.id === "windows" && r.state === "failed"
+                            ? "Not ready"
+                            : undefined
+                      }
                       size="sm"
                     />
                   </li>
                 ))}
               </ul>
+              {windowsProblems.map((c) => (
+                <div key={c.id} className="mt-3 text-xs">
+                  <div className="font-medium">{c.title}</div>
+                  <div className="text-muted-foreground">{c.detail}</div>
+                  {c.fix && (
+                    <div>
+                      <b>Fix:</b> {c.fix}
+                    </div>
+                  )}
+                </div>
+              ))}
             </section>
           </div>
         </div>
