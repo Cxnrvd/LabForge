@@ -16,17 +16,43 @@
 # These represent real-world systems (e.g. the public internet, SaaS APIs).
 # Configure outbound rules in your firewall node to reach them.
 {% endif %}
+{% if detect_architecture %}
+require "rbconfig"
+
+# Portable bundles run on a potentially different host from the generator.
+# Ruby can report x86_64 under Rosetta, so check the native macOS CPU first.
+host_cpu = RbConfig::CONFIG["host_cpu"]
+if RUBY_PLATFORM.include?("darwin") && `/usr/sbin/sysctl -n hw.optional.arm64 2>/dev/null`.strip == "1"
+  host_cpu = "arm64"
+end
+box_architecture = case host_cpu
+  when "arm64", "aarch64"
+    "arm64"
+  when "x86_64", "amd64", "x64"
+{% if vagrant_provider == "vmware_desktop" %}
+    "amd64"
+{% else %}
+    :auto
+{% endif %}
+  else
+    raise "Unsupported host CPU architecture: #{host_cpu} (expected amd64 or arm64)"
+  end
+{% endif %}
 
 Vagrant.configure("2") do |config|
 {% for n in vagrant_nodes %}
   config.vm.define {{ n.hostname | tojson }} do |m|
+{% if n.arm64_box %}
+    m.vm.box = box_architecture == "arm64" ? {{ n.arm64_box | tojson }} : {{ n.box | tojson }}
+{% else %}
     m.vm.box = {{ n.box | tojson }}
-{% if vagrant_provider == "vmware_desktop" %}
-    # Vagrant's auto-detected architecture can hide every box version newer
-    # than the 2023 ones (Vagrant Cloud tags current builds "amd64" and old
-    # ones "unknown"); that handed us a 2023.4 Kali years behind the archive,
-    # so a stale index and unsatisfiable desktop packages.
-    m.vm.box_architecture = "amd64"
+{% endif %}
+{% if n.box_architecture == "auto" %}
+    m.vm.box_architecture = :auto
+{% elif n.box_architecture %}
+    m.vm.box_architecture = {{ n.box_architecture | tojson }}
+{% else %}
+    m.vm.box_architecture = box_architecture
 {% endif %}
     m.vm.hostname = {{ n.hostname | tojson }}
     # Provisioners are uploaded over SSH/WinRM, so the shared folder is not

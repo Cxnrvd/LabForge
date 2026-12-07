@@ -193,11 +193,17 @@ def runtime_of(workspace: Path) -> str:
 
 
 def _write_artifacts(
-    topology: LabConfig, workspace: Path, box_overrides: dict | None = None
+    topology: LabConfig,
+    workspace: Path,
+    box_overrides: dict | None = None,
+    *,
+    box_architectures: dict | None = None,
 ) -> list[str]:
     """Write the Vagrant project; returns the generator's warnings (roles with no curated
     installer, CVEs that are a stub or notes-only), the same shape as _write_docker_bundle's."""
-    artifacts = generate_artifacts(topology, box_overrides=box_overrides)
+    artifacts = generate_artifacts(
+        topology, box_overrides=box_overrides, box_architectures=box_architectures
+    )
     workspace.mkdir(parents=True, exist_ok=True)
     # LF endings everywhere: these scripts run inside Linux guests, where a
     # CRLF shebang fails with "bad interpreter", even if the API runs on Windows.
@@ -497,7 +503,9 @@ def start_build_detailed(
                     f"This computer already has address(es) {', '.join(clash)} inside the lab network "
                     f"{topology.network_cidr}. Pick a different network CIDR if VMs are unreachable."
                 )
-            warnings.extend(_write_artifacts(topology, workspace, resolved.overrides))
+            warnings.extend(_write_artifacts(
+                topology, workspace, resolved.overrides, box_architectures=resolved.architectures
+            ))
             # `_vagrant_up_argv` absorbs the known vagrant-vmware-desktop
             # boot-SSH flake (see its docstring) instead of letting one VM's
             # transient hiccup report the whole build as failed. No
