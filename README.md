@@ -79,7 +79,7 @@ Open <http://127.0.0.1:3000>, pick a template, hit **Generate Lab**.
 ### Or with Docker
 
 ```bash
-docker compose up
+docker compose up --build -d
 ```
 
 Same two ports, no Python toolchain on your host.
