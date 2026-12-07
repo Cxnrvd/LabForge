@@ -44,7 +44,7 @@ export function FailedBuildCard({
     enabled: windowsGuests > 0,
     retry: 0,
   });
-  const kvm = pre.data?.checks.find((c) => c.id === "kvm" && c.status !== "ok");
+  const kvm = pre.data?.checks.find((c) => (c.id === "kvm" || c.id === "windows_mac") && c.status !== "ok");
 
   const { start } = useLabActions();
   const tail = logLines.slice(-12);
@@ -81,12 +81,12 @@ export function FailedBuildCard({
         </Button>
       </div>
       {kvm && (
-        <Callout tone="warn" title="Windows guests need /dev/kvm">
+        <Callout tone="warn" title={kvm.id === "windows_mac" ? kvm.title : "Windows guests need /dev/kvm"}>
           {kvm.detail}
           {kvm.fix ? (
             <code className="mt-1 block font-mono text-xs">{kvm.fix}</code>
           ) : null}
-          {kvm.status === "fail" && <EnableKvmButton className="mt-2" />}
+          {kvm.id === "kvm" && kvm.status === "fail" && <EnableKvmButton className="mt-2" />}
         </Callout>
       )}
       <pre

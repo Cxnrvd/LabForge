@@ -138,8 +138,12 @@ export default function Home(): React.ReactElement {
     .reduce((a, i) => a + i.size_mb, 0);
   const person = settingsQ.data?.profile_name.trim();
 
+  // On a Mac there is no /dev/kvm to fix: Windows machines run in VMware Fusion or UTM instead.
+  const onMac = (windowsQ.data?.checks ?? []).some((c) => c.id === "windows_mac");
+  const isWindowsCheck = (c: { id: string; status: string }): boolean =>
+    c.status !== "ok" && (c.id === "kvm" || c.id === "windows_mac" || c.id === "disk");
   const windowsProblems = (windowsQ.data?.checks ?? []).filter(
-    (c) => c.status !== "ok" && (c.id === "kvm" || c.id === "disk"),
+    (c) => isWindowsCheck(c) && (c.id !== "windows_mac" || canvasHasWindows),
   );
   const sysRows: Array<{
     id: string;
@@ -182,22 +186,24 @@ export default function Home(): React.ReactElement {
     {
       id: "windows",
       label: "Windows guests",
-      state: windowsQ.data
-        ? windowsQ.data.checks.some(
-            (c) => c.status !== "ok" && (c.id === "kvm" || c.id === "disk"),
-          )
-          ? canvasHasWindows
-            ? "failed"
-            : "warn"
-          : "ok"
-        : "unknown",
+      state: !windowsQ.data
+        ? "unknown"
+        : windowsQ.data.checks.some(isWindowsCheck)
+          ? onMac
+            ? canvasHasWindows
+              ? "failed"
+              : "unknown"
+            : canvasHasWindows
+              ? "failed"
+              : "warn"
+          : "ok",
       text: windowsQ.data
-        ? windowsQ.data.checks.some(
-            (c) => c.status !== "ok" && (c.id === "kvm" || c.id === "disk"),
-          )
-          ? canvasHasWindows
-            ? "Not ready"
-            : "Not set up (Linux labs are fine)"
+        ? windowsQ.data.checks.some(isWindowsCheck)
+          ? onMac
+            ? "Use VMware Fusion or UTM"
+            : canvasHasWindows
+              ? "Not ready"
+              : "Not set up (Linux labs are fine)"
           : "Ready"
         : windowsQ.isError
           ? "Not reachable"
