@@ -135,12 +135,14 @@ def engine_host_kind() -> str:
 
 
 KVM_FIX_WINDOWS = (
-    "This is checked inside Docker Desktop's own Linux VM, not in Windows, so enabling virtualization in the BIOS "
-    "is not enough. Run 'wsl -d docker-desktop -e ls -l /dev/kvm': if it says no such file, nested virtualization is "
-    "off. Turn on the Virtual Machine Platform Windows feature, remove nestedVirtualization=false from "
-    "%UserProfile%\\.wslconfig if it is there, then run 'wsl --shutdown' and start Docker Desktop again. "
-    "Nested virtualization needs Windows 11; on Windows 10 use a VMware or VirtualBox lab instead. "
-    "Labs with Linux machines only (like the ransomware hunt) do not need this."
+    "This is checked inside Docker Desktop's own Linux VM, not in Windows, so the BIOS setting is rarely the cause. "
+    "Run 'wsl -d docker-desktop -e ls -l /dev/kvm'. If it says no such file, first try loading the KVM modules: "
+    "'wsl -d docker-desktop -u root -e sh -c \"modprobe kvm && modprobe kvm_intel\"' (use kvm_amd on an AMD CPU), "
+    "then press Re-check. Some WSL kernels ship KVM as loadable modules that nothing loads. To make it stick, add "
+    "[boot] and command = \"modprobe kvm; modprobe kvm_intel\" to /etc/wsl.conf inside docker-desktop; a Docker Desktop "
+    "update can reset that file. If the modules do not exist, turn on the Virtual Machine Platform Windows feature, "
+    "set nestedVirtualization=true in %UserProfile%\\.wslconfig (Windows 11), run 'wsl --shutdown' and restart "
+    "Docker Desktop. Labs with Linux machines only (like the ransomware hunt) do not need this."
 )
 KVM_FIX_MACOS = (
     "Windows guest containers aren't supported on macOS yet: Docker Desktop's Linux VM doesn't expose /dev/kvm. "
