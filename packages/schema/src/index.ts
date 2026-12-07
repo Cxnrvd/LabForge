@@ -257,6 +257,8 @@ export const TopologyEdge = z.object({
   source: z.string().min(1),
   target: z.string().min(1),
   protocol: Protocol.default("tcp"),
+  // Further protocols on this same connection; `protocol` stays the main one and owns `port`.
+  extra_protocols: z.array(Protocol).max(16).default([]),
   port: z.number().int().min(1).max(65535).nullable().default(null),
   label: z.string().max(64).nullable().default(null),
   attack_tags: z.array(AttackTag).default([]),

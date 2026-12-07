@@ -67,8 +67,10 @@ def test_parses_multiple_devices_with_zero_padded_ids():
 
 
 def test_empty_when_virtualbox_not_installed():
+    # Pin the OS: on a Mac the real USB bus would be read otherwise.
     with patch("shutil.which", return_value=None), \
-         patch.object(hostenv, "is_windows", return_value=False):
+         patch.object(hostenv, "is_windows", return_value=False), \
+         patch.object(hostenv, "is_macos", return_value=False):
         assert hostenv.usb_devices() == []
 
 

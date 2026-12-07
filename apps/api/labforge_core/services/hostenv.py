@@ -443,7 +443,8 @@ def provider_warnings(provider: Provider, status: dict[str, object] | None = Non
             "If that happens, use VMware Workstation or turn Hyper-V off (bcdedit /set hypervisorlaunchtype off, "
             "then reboot). Turning it off stops Docker Desktop's WSL2 backend."
         )
-    if provider is Provider.VIRTUALBOX and not status.get("virtualbox_extpack"):
+    # Not on a Mac: USB wifi passthrough is a Linux/Windows host feature, so the advice only confuses.
+    if provider is Provider.VIRTUALBOX and not is_macos() and not status.get("virtualbox_extpack"):
         out.append(
             "The VirtualBox Extension Pack is not installed, so USB passthrough only gets a "
             "USB 1.1 (OHCI) controller. A real USB 2.0 wifi dongle still shows up in the guest "

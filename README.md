@@ -76,34 +76,19 @@ pnpm dev                  # → API on :8010, web on :3000
 
 Open <http://127.0.0.1:3000>, pick a template, hit **Generate Lab**.
 
-### Apple Silicon VM builds
+### Apple Silicon (Mac) VM builds
 
-Use VMware Fusion with Vagrant 2.4 or newer, the Vagrant VMware Desktop
-plugin, and its VMware Utility. Select **VMware** in the topology. LabForge
-detects the native CPU even if the build process runs under Rosetta.
-See the [Vagrant VMware installation guide](https://developer.hashicorp.com/vagrant/docs/providers/vmware/installation)
-for the plugin and utility setup.
+Install VMware Fusion, Vagrant 2.4+, the Vagrant VMware plugin and its Utility
+([guide](https://developer.hashicorp.com/vagrant/docs/providers/vmware/installation)),
+then pick **VMware** in the topology. LabForge uses ARM64 boxes automatically
+(`bento/ubuntu-24.04`, `bento/debian-12`), even under Rosetta.
 
-- Use a VMware ARM64 box for each guest. The standard Linux choices are
-  **Ubuntu 24.04** (`bento/ubuntu-24.04`) and **Debian 12**
-  (`bento/debian-12`). The resolver checks installed boxes first, then checks
-  published builds for both the provider and CPU architecture. An AMD64 box
-  with the same name does not satisfy an ARM64 build.
-- If the catalog has no compatible build, LabForge lists the guest OS, provider,
-  architecture, and attempted names. To supply another compatible box, set
-  `LABFORGE_BOX_OVERRIDES`, for example
+- No ARM64 build for a guest? The error names what it tried. Supply your own with
   `LABFORGE_BOX_OVERRIDES='{"debian_12":"bento/debian-12"}'`.
-  If lookup is unavailable, Vagrant can still attempt the download with the
-  requested architecture. AMD64 can use unlabelled legacy boxes as a fallback.
-- Downloaded VMware ZIPs detect the CPU on the machine that runs Vagrant and
-  use Bento for Debian 12 on ARM64. The live catalog checks run when launching
-  through LabForge.
-- AMD64-only boxes cannot run natively on Fusion on Apple Silicon. Check both
-  the guest box and any role-specific packages or drivers before using an
-  existing template. Some roles, including the Wi-Fi lab's kernel installers,
-  depend on AMD64 packages. ARM64 support is scoped to base Linux guests.
-  Use a VM workspace that can enforce SSH private-key permissions. NTFS-specific
-  SSH key permission handling is outside the scope of Apple Silicon support.
+- ARM64 covers base Linux guests only. AMD64-only boxes and roles (the Wi-Fi lab's
+  kernel installers, Windows guests) won't run natively; use Docker labs, or UTM
+  for a Windows VM you set up yourself.
+- Keep the workspace on a drive that supports SSH key permissions (not NTFS).
 
 ### Or with Docker
 

@@ -96,7 +96,7 @@ _None — this is a clean topology._
 | Source | Target | Protocol | Port | Note |
 |---|---|---|---|---|
 {% for e in topology.edges %}
-| `{{ e.source }}` | `{{ e.target }}` | {{ e.protocol.value }} | {{ e.port if e.port is not none else '-' }} | {{ e.label or '' }} |
+| `{{ e.source }}` | `{{ e.target }}` | {{ ([e.protocol] + e.extra_protocols) | map(attribute='value') | join(', ') }} | {{ e.port if e.port is not none else '-' }} | {{ e.label or '' }} |
 {% endfor %}
 {% else %}
 _No edges defined._

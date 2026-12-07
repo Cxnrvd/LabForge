@@ -12,6 +12,7 @@ import { Label } from "@/components/ui/label";
 import { Segmented } from "@/components/ui/segmented";
 import { InspectorShell } from "./InspectorShell";
 import { isZone, useTopologyStore, type FlowNode } from "@/lib/store/topology-store";
+import { edgeProtocols, protocolsLabel, toggleProtocol } from "@/lib/canvas/edge-protocols";
 import type { Protocol, TopologyEdge } from "@labforge/schema";
 
 const CHIPS: { value: Protocol; label: string; port: number | null }[] = [
@@ -45,7 +46,7 @@ function parsePort(v: string): number | null {
 /** Human readable one line summary. Read only, and an annotation: nothing enforces it. */
 export function ruleLine(edge: TopologyEdge, from: string, to: string): string {
   const verb = edge.rule === "deny" ? "Deny" : "Allow";
-  const proto = edge.protocol.toUpperCase();
+  const proto = protocolsLabel(edge);
   const dst = edge.port != null ? `:${edge.port}` : "";
   const src = edge.source_port != null ? ` from port ${edge.source_port}` : "";
   const dir = edge.bidirectional ? " (both ways)" : "";
@@ -77,6 +78,7 @@ export function EdgeEditorPanel(): React.ReactElement | null {
 
   if (!edgeId || !edge) return null;
   const patch = (p: Partial<TopologyEdge>): void => updateEdge(edgeId, (e) => ({ ...e, ...p }));
+  const protocolSet = new Set(edgeProtocols(edge));
   const from = names[edge.source] ?? edge.source;
   const to = names[edge.target] ?? edge.target;
 
@@ -96,15 +98,21 @@ export function EdgeEditorPanel(): React.ReactElement | null {
     >
       <div className="space-y-5">
         <div className="grid gap-2">
-          <Label>Protocol</Label>
-          <div className="flex flex-wrap gap-1.5" role="group" aria-label="Protocol">
+          <Label>Protocols</Label>
+          <p className="-mt-1 text-xs text-muted-foreground">Pick every protocol this connection carries. The first one picked sets the port.</p>
+          <div className="flex flex-wrap gap-1.5" role="group" aria-label="Protocols">
             {CHIPS.map((c) => (
               <Chip
                 key={c.value}
-                active={edge.protocol === c.value}
+                active={protocolSet.has(c.value)}
                 onClick={() => {
-                  patch({ protocol: c.value, port: c.port ?? edge.port, label: c.label });
-                  if (c.port != null) setDst(String(c.port));
+                  const next = toggleProtocol(edge, c.value);
+                  // A different main protocol (the first pick, or the next one after removing the main) sets the port.
+                  const mainChanged = next.protocol !== edge.protocol;
+                  const mainPort = CHIPS.find((x) => x.value === next.protocol)?.port ?? null;
+                  const port = mainChanged ? (mainPort ?? edge.port) : edge.port;
+                  patch({ ...next, port, label: null });
+                  if (mainChanged && mainPort != null) setDst(String(mainPort));
                 }}
               >
                 {c.label}

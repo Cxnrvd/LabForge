@@ -11,7 +11,7 @@ import uuid
 from enum import Enum
 from typing import Literal, Optional
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, field_validator
 
 
 class NodeType(str, Enum):
@@ -314,6 +314,8 @@ class TopologyEdge(BaseModel):
     source: str = Field(min_length=1)
     target: str = Field(min_length=1)
     protocol: Protocol = Protocol.TCP
+    # Further protocols that use this same connection (``protocol`` stays the main one and owns ``port``).
+    extra_protocols: list[Protocol] = Field(default_factory=list, max_length=16)
     port: Optional[int] = Field(default=None, ge=1, le=65535)
     label: Optional[str] = Field(default=None, max_length=64)
     attack_tags: list[AttackTag] = Field(default_factory=list)
@@ -322,6 +324,17 @@ class TopologyEdge(BaseModel):
     rule: Optional[Literal["allow", "deny"]] = None
     bidirectional: bool = False
     dashed: bool = False
+
+
+    @field_validator("extra_protocols")
+    @classmethod
+    def _extra_protocols_unique(cls, v: list[Protocol], info: ValidationInfo) -> list[Protocol]:
+        main = info.data.get("protocol")
+        seen: list[Protocol] = []
+        for p in v:
+            if p != main and p not in seen:
+                seen.append(p)
+        return seen
 
 
 class Zone(BaseModel):

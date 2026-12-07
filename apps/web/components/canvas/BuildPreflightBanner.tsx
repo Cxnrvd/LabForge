@@ -17,7 +17,7 @@ import { useTopologyStore } from "@/lib/store/topology-store";
  *
  * Render contract:
  *   - vagrant missing  → red banner, blocks confidence in Build
- *   - default provider mismatches topology.provider → amber banner
+ *   - warnings and FYIs (extension packs, default-provider mismatch) wait for the Launch step
  *   - all green        → renders nothing (zero visual cost)
  */
 export function BuildPreflightBanner(): React.ReactElement | null {
@@ -34,7 +34,7 @@ export function BuildPreflightBanner(): React.ReactElement | null {
 
   if (preflightQ.isLoading || !preflightQ.data) return null;
 
-  const problem = providerProblem(preflightQ.data, topologyProvider);
+  const problem = providerProblem(preflightQ.data, topologyProvider, { atLaunch: false });
   if (!problem) return null;
   return <PreflightBar tone={problem.tone} message={problem.message} onRecheck={() => preflightQ.refetch()} busy={preflightQ.isFetching} />;
 }
