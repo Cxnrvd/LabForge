@@ -226,7 +226,7 @@ def test_kvm_advice_follows_the_engine_not_the_api_process(healthy, monkeypatch)
     monkeypatch.setattr(preflight, "kvm_in_docker", _REAL_KVM_PROBE)
     check = _by_id(preflight.run(windows_guests=1, ports=[]))["kvm"]
     assert check["status"] == "fail"
-    assert "docker-desktop" in check["fix"] and "kvm' group" not in check["fix"]
+    assert "docker-desktop" in check["fix"] and "modprobe kvm" in check["fix"] and "kvm' group" not in check["fix"]
     assert "stat /dev/kvm" in check["detail"]
     preflight.reset_cache()
 
