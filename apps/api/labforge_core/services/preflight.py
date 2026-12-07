@@ -37,6 +37,8 @@ DEFAULT_PORTS = {9200: "Elasticsearch", 5601: "Kibana", 8006: "Windows guest web
 
 _KVM_TTL = 300.0
 _kvm_cache: tuple[float, bool | None] | None = None
+_kvm_detail = ""
+_engine_kind: str | None = None
 
 
 def docker_memory_mb() -> int | None:
@@ -55,13 +57,26 @@ def docker_memory_mb() -> int | None:
         return None
 
 
+def _first_line(text: str) -> str:
+    for line in (text or "").splitlines():
+        if line.strip():
+            return line.strip()[:300]
+    return ""
+
+
+def kvm_detail() -> str:
+    """What Docker said the last time /dev/kvm was probed (empty when it worked or was not tried)."""
+    return _kvm_detail
+
+
 def kvm_in_docker() -> bool | None:
     """True when a container can open /dev/kvm, False when it cannot, None if unknown."""
-    global _kvm_cache
+    global _kvm_cache, _kvm_detail
     now = time.monotonic()
     if _kvm_cache is not None and now - _kvm_cache[0] < _KVM_TTL:
         return _kvm_cache[1]
     result: bool | None = None
+    detail = ""
     if docker_runtime.docker_available():
         try:
             image = "alpine:3"
@@ -71,14 +86,75 @@ def kvm_in_docker() -> bool | None:
             proc = docker_runtime._run(
                 ["docker", "run", "--rm", "--device", "/dev/kvm", image, "true"], timeout=60
             )
+            err = (proc.stderr or "").lower()
             if proc.returncode == 0:
                 result = True
-            elif "no such file" in (proc.stderr or "").lower() or "/dev/kvm" in (proc.stderr or ""):
+            elif "no such file" in err or "error gathering device information" in err:
+                # The engine has no /dev/kvm at all.
                 result = False
+                detail = _first_line(proc.stderr)
+            else:
+                # Pull or network trouble, a daemon error, anything else: we do not know.
+                detail = _first_line(proc.stderr)
         except (OSError, subprocess.TimeoutExpired):
             result = None
     _kvm_cache = (now, result)
+    _kvm_detail = detail
     return result
+
+
+def engine_host_kind() -> str:
+    """Where the Docker engine really runs: ``windows`` (Docker Desktop on WSL2), ``macos`` or ``linux``.
+
+    Asked of the engine, not of this process, because the API itself may be running in a Linux
+    container on a Windows or macOS computer.
+    """
+    global _engine_kind
+    if _engine_kind is not None:
+        return _engine_kind
+    kind = "linux"
+    if docker_runtime.docker_available():
+        try:
+            proc = docker_runtime._run(
+                ["docker", "info", "--format", "{{.OperatingSystem}}|{{.KernelVersion}}"], timeout=10
+            )
+        except (OSError, subprocess.TimeoutExpired):
+            return "windows" if hostenv.is_windows() else ("macos" if hostenv.is_macos() else "linux")
+        if proc.returncode == 0:
+            text = proc.stdout.strip().lower()
+            if "docker desktop" in text:
+                kind = "windows" if ("microsoft" in text or "wsl" in text) else "macos"
+    if kind == "linux":
+        # The engine looks like a plain Linux one; trust this process if it is not Linux itself.
+        if hostenv.is_windows():
+            kind = "windows"
+        elif hostenv.is_macos():
+            kind = "macos"
+    _engine_kind = kind
+    return kind
+
+
+KVM_FIX_WINDOWS = (
+    "This is checked inside Docker Desktop's own Linux VM, not in Windows, so enabling virtualization in the BIOS "
+    "is not enough. Run 'wsl -d docker-desktop -e ls -l /dev/kvm': if it says no such file, nested virtualization is "
+    "off. Turn on the Virtual Machine Platform Windows feature, remove nestedVirtualization=false from "
+    "%UserProfile%\\.wslconfig if it is there, then run 'wsl --shutdown' and start Docker Desktop again. "
+    "Nested virtualization needs Windows 11; on Windows 10 use a VMware or VirtualBox lab instead. "
+    "Labs with Linux machines only (like the ransomware hunt) do not need this."
+)
+KVM_FIX_MACOS = (
+    "Windows guest containers aren't supported on macOS yet: Docker Desktop's Linux VM doesn't expose /dev/kvm. "
+    "Labs with Linux machines only (like the ransomware hunt) do not need this."
+)
+KVM_FIX_LINUX = (
+    "Turn on virtualization in the BIOS/UEFI and make sure your user is in the 'kvm' group "
+    "(sudo usermod -aG kvm $USER, then log out and back in). Labs with Linux machines only "
+    "(like the ransomware hunt) do not need this."
+)
+
+
+def kvm_fix() -> str:
+    return {"windows": KVM_FIX_WINDOWS, "macos": KVM_FIX_MACOS}.get(engine_host_kind(), KVM_FIX_LINUX)
 
 
 def _labforge_published_ports() -> set[int]:
@@ -151,8 +227,10 @@ def docker_disk() -> dict[str, Any]:
 
 
 def reset_cache() -> None:
-    global _kvm_cache
+    global _kvm_cache, _kvm_detail, _engine_kind
     _kvm_cache = None
+    _kvm_detail = ""
+    _engine_kind = None
 
 
 def _check(id_: str, status: str, title: str, detail: str, fix: str | None = None) -> dict[str, Any]:
@@ -245,27 +323,28 @@ def run(*, windows_guests: int = 0, memory_needed_mb: int | None = None, ports: 
         if windows_guests:
             kvm = kvm_in_docker()
             if kvm is False:
+                why = kvm_detail()
                 checks.append(
                     _check(
                         "kvm",
                         "fail",
                         "Windows guests cannot start: no /dev/kvm in Docker",
-                        "A container could not open /dev/kvm, so Windows would run without hardware acceleration or not at all.",
-                        _os_pick(
-                            "Turn on virtualization in the BIOS/UEFI, enable the Virtual Machine Platform Windows "
-                            "feature, use Docker Desktop with the WSL2 backend, run 'wsl --shutdown' and restart "
-                            "Docker Desktop. Labs with Linux machines only (like the ransomware hunt) do not need this.",
-                            "Windows guest containers aren't supported on macOS yet — Docker Desktop's Linux VM "
-                            "doesn't expose /dev/kvm. Labs with Linux machines only (like the ransomware hunt) "
-                            "do not need this.",
-                            "Turn on virtualization in the BIOS/UEFI and make sure your user is in the 'kvm' group "
-                            "(sudo usermod -aG kvm $USER, then log out and back in). Labs with Linux machines only "
-                            "(like the ransomware hunt) do not need this.",
-                        ),
+                        "A container could not open /dev/kvm, so Windows would run without hardware acceleration or not at all."
+                        + (f" Docker said: {why}" if why else ""),
+                        kvm_fix(),
                     )
                 )
             elif kvm is None:
-                checks.append(_check("kvm", "warn", "Could not check /dev/kvm", "The KVM test did not finish.", "Press Re-check."))
+                why = kvm_detail()
+                checks.append(
+                    _check(
+                        "kvm",
+                        "warn",
+                        "Could not check /dev/kvm",
+                        "The KVM test did not finish." + (f" Docker said: {why}" if why else ""),
+                        "Press Re-check.",
+                    )
+                )
             else:
                 checks.append(_check("kvm", "ok", "Windows guests can use KVM", "/dev/kvm is available inside Docker"))
 

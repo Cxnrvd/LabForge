@@ -13,6 +13,7 @@ from labforge_core.services import compose_generator, docker_runtime, hostenv, p
 from labforge_core.services.template_loader import get_template
 
 GB = 1024**3
+_REAL_KVM_PROBE = preflight.kvm_in_docker
 
 
 @pytest.fixture
@@ -174,3 +175,67 @@ def test_preflight_route(healthy):
     assert body["ready"] is True
     assert {c["id"] for c in body["checks"]} >= {"docker", "compose", "docker_memory", "kvm", "disk", "ports"}
     assert TestClient(app).get("/api/v1/host/preflight?windows_guests=-1").status_code == 422
+
+
+class _Proc:
+    def __init__(self, returncode=0, stdout="", stderr=""):
+        self.returncode, self.stdout, self.stderr = returncode, stdout, stderr
+
+
+def _fake_docker(monkeypatch, *, kvm: _Proc, info: str = "Docker Desktop|5.15.0-microsoft-standard-WSL2"):
+    monkeypatch.setattr(docker_runtime, "docker_available", lambda: True)
+
+    def run(cmd, timeout=None):
+        if "image" in cmd and "inspect" in cmd:
+            return _Proc(0)
+        if "info" in cmd:
+            return _Proc(0, stdout=info)
+        return kvm
+
+    monkeypatch.setattr(docker_runtime, "_run", run)
+    preflight.reset_cache()
+
+
+def test_kvm_probe_failure_keeps_dockers_own_error(monkeypatch):
+    err = "docker: Error response from daemon: error gathering device information: stat /dev/kvm: no such file or directory"
+    _fake_docker(monkeypatch, kvm=_Proc(125, stderr=err + "\nSee 'docker run --help'."))
+    assert preflight.kvm_in_docker() is False
+    assert "stat /dev/kvm: no such file" in preflight.kvm_detail()
+    preflight.reset_cache()
+
+
+def test_kvm_probe_other_errors_are_unknown_not_a_fail(monkeypatch):
+    _fake_docker(monkeypatch, kvm=_Proc(125, stderr="Unable to find image 'alpine:3' locally\ndial tcp: lookup failed"))
+    assert preflight.kvm_in_docker() is None
+    assert "Unable to find image" in preflight.kvm_detail()
+    preflight.reset_cache()
+
+
+def test_kvm_probe_success(monkeypatch):
+    _fake_docker(monkeypatch, kvm=_Proc(0))
+    assert preflight.kvm_in_docker() is True
+    assert preflight.kvm_detail() == ""
+    preflight.reset_cache()
+
+
+def test_kvm_advice_follows_the_engine_not_the_api_process(healthy, monkeypatch):
+    """The API in a Linux container on a Windows PC must not tell the user to join the kvm group."""
+    _force_os(monkeypatch)  # this process looks like Linux
+    _fake_docker(monkeypatch, kvm=_Proc(125, stderr="error gathering device information: stat /dev/kvm: no such file"))
+    # `healthy` stubbed the probe; put the real one back for this test.
+    monkeypatch.setattr(preflight, "kvm_in_docker", _REAL_KVM_PROBE)
+    check = _by_id(preflight.run(windows_guests=1, ports=[]))["kvm"]
+    assert check["status"] == "fail"
+    assert "docker-desktop" in check["fix"] and "kvm' group" not in check["fix"]
+    assert "stat /dev/kvm" in check["detail"]
+    preflight.reset_cache()
+
+
+def test_engine_host_kind_detection(monkeypatch):
+    _force_os(monkeypatch)
+    _fake_docker(monkeypatch, kvm=_Proc(0), info="Docker Desktop|6.6.0-linuxkit")
+    assert preflight.engine_host_kind() == "macos"
+    preflight.reset_cache()
+    _fake_docker(monkeypatch, kvm=_Proc(0), info="Ubuntu 24.04|6.8.0-generic")
+    assert preflight.engine_host_kind() == "linux"
+    preflight.reset_cache()
