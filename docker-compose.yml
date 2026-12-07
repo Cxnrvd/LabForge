@@ -10,7 +10,9 @@
 #   * The Docker socket gives the API full control of your Docker engine. That is the point (it
 #     builds labs), and it is why the API is only reachable from this computer and why it
 #     requires LABFORGE_AGENT_TOKEN. Do not publish these ports on other interfaces.
-#   * Windows guests need /dev/kvm in the Docker engine, which Docker Desktop with WSL2 provides.
+#   * Windows guests need /dev/kvm in the Docker engine. Docker Desktop with WSL2 provides it only when
+#     nested virtualization works (Windows 11, Virtual Machine Platform on, not disabled in .wslconfig).
+#     Check with: wsl -d docker-desktop -e ls -l /dev/kvm
 #     Their first-boot script is injected by Compose, so it works from inside this container.
 #   * The Vagrant/VirtualBox/VMware path needs your real hypervisor and cannot run in a container.
 #     Use `pnpm dev` on the host for that. It is optional; Docker labs do not need it.
