@@ -93,6 +93,10 @@ def kvm_in_docker() -> bool | None:
                 # The engine has no /dev/kvm at all.
                 result = False
                 detail = _first_line(proc.stderr)
+            elif "permission denied" in err and "/dev/kvm" in err:
+                # The device exists but the engine may not open it: still not usable for Windows guests.
+                result = False
+                detail = _first_line(proc.stderr)
             else:
                 # Pull or network trouble, a daemon error, anything else: we do not know.
                 detail = _first_line(proc.stderr)
@@ -134,11 +138,14 @@ def engine_host_kind() -> str:
     return kind
 
 
+KVM_ENABLE_CMD = (
+    'docker run --rm --privileged --pid=host alpine:3 nsenter -t 1 -m -u -n -i sh -c '
+    '"modprobe kvm; modprobe kvm_intel || modprobe kvm_amd; ls -l /dev/kvm"'
+)
 KVM_FIX_WINDOWS = (
     "This is checked inside Docker Desktop's own Linux VM, not in Windows, so the BIOS setting is rarely the cause. "
-    "Run 'wsl -d docker-desktop -e ls -l /dev/kvm'. If it says no such file, first try loading the KVM modules: "
-    "'wsl -d docker-desktop -u root -e sh -c \"modprobe kvm && modprobe kvm_intel\"' (use kvm_amd on an AMD CPU), "
-    "then press Re-check. Some WSL kernels ship KVM as loadable modules that nothing loads. To make it stick, add "
+    "The usual reason is that the KVM kernel modules are not loaded there. Press 'Try to enable KVM', or run this in "
+    f"PowerShell: {KVM_ENABLE_CMD} then press Re-check. Some WSL kernels ship KVM as loadable modules that nothing loads. To make it stick, add "
     "[boot] and command = \"modprobe kvm; modprobe kvm_intel\" to /etc/wsl.conf inside docker-desktop; a Docker Desktop "
     "update can reset that file. If the modules do not exist, turn on the Virtual Machine Platform Windows feature, "
     "set nestedVirtualization=true in %UserProfile%\\.wslconfig (Windows 11), run 'wsl --shutdown' and restart "
@@ -153,6 +160,31 @@ KVM_FIX_LINUX = (
     "(sudo usermod -aG kvm $USER, then log out and back in). Labs with Linux machines only "
     "(like the ransomware hunt) do not need this."
 )
+
+
+def enable_kvm() -> dict[str, Any]:
+    """Load the KVM kernel modules inside Docker Desktop's VM (only ever on the user's request).
+
+    Runs one short privileged container that enters the VM's namespaces; nothing is installed and
+    the change lasts until Docker Desktop restarts.
+    """
+    if not docker_runtime.docker_available():
+        return {"ok": False, "detail": "Docker is not running."}
+    if engine_host_kind() == "linux":
+        return {"ok": False, "detail": "This is a native Linux engine; load KVM on the host (sudo modprobe kvm_intel or kvm_amd)."}
+    try:
+        proc = docker_runtime._run(
+            ["docker", "run", "--rm", "--privileged", "--pid=host", "alpine:3", "nsenter", "-t", "1", "-m", "-u", "-n", "-i",
+             "sh", "-c", "modprobe kvm; modprobe kvm_intel || modprobe kvm_amd; ls -l /dev/kvm"],
+            timeout=120,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return {"ok": False, "detail": f"Could not run the command: {exc}"}
+    reset_cache()
+    out = (proc.stdout or "") + (proc.stderr or "")
+    ok = proc.returncode == 0 and "/dev/kvm" in out and "no such file" not in out.lower()
+    detail = _first_line(proc.stdout if ok else (proc.stderr or proc.stdout))
+    return {"ok": ok, "detail": detail or ("KVM is ready." if ok else "The KVM modules could not be loaded in Docker Desktop's VM.")}
 
 
 def kvm_fix() -> str:

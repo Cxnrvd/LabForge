@@ -1,5 +1,6 @@
 "use client";
 
+import { EnableKvmButton } from "@/components/preflight/EnableKvmButton";
 import * as React from "react";
 import { useQuery } from "@tanstack/react-query";
 
@@ -85,6 +86,7 @@ export function FailedBuildCard({
           {kvm.fix ? (
             <code className="mt-1 block font-mono text-xs">{kvm.fix}</code>
           ) : null}
+          {kvm.status === "fail" && <EnableKvmButton className="mt-2" />}
         </Callout>
       )}
       <pre
