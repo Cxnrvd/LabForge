@@ -151,10 +151,17 @@ KVM_FIX_WINDOWS = (
     "set nestedVirtualization=true in %UserProfile%\\.wslconfig (Windows 11), run 'wsl --shutdown' and restart "
     "Docker Desktop. Labs with Linux machines only (like the ransomware hunt) do not need this."
 )
-KVM_FIX_MACOS = (
-    "Windows guest containers aren't supported on macOS yet: Docker Desktop's Linux VM doesn't expose /dev/kvm. "
-    "Labs with Linux machines only (like the ransomware hunt) do not need this."
+MAC_WINDOWS_DETAIL = (
+    "Docker Desktop on a Mac has no /dev/kvm, so Windows machines cannot run inside Docker here. "
+    "This is a limit of macOS, not a problem with your setup."
 )
+MAC_WINDOWS_FIX = (
+    "Run Windows machines in a real hypervisor instead: VMware Fusion (set the lab's provider to VMware; on "
+    "Apple Silicon it needs ARM64 boxes, which today means Linux guests) or UTM (create the Windows VM in UTM "
+    "yourself and join it to the lab network). Labs with Linux machines only (like the ransomware hunt) run in "
+    "Docker on a Mac as normal."
+)
+KVM_FIX_MACOS = MAC_WINDOWS_FIX
 KVM_FIX_LINUX = (
     "Turn on virtualization in the BIOS/UEFI and make sure your user is in the 'kvm' group "
     "(sudo usermod -aG kvm $USER, then log out and back in). Labs with Linux machines only "
@@ -170,6 +177,8 @@ def enable_kvm() -> dict[str, Any]:
     """
     if not docker_runtime.docker_available():
         return {"ok": False, "detail": "Docker is not running."}
+    if engine_host_kind() == "macos":
+        return {"ok": False, "detail": "Docker Desktop on a Mac cannot provide /dev/kvm. " + MAC_WINDOWS_FIX}
     if engine_host_kind() == "linux":
         return {"ok": False, "detail": "This is a native Linux engine; load KVM on the host (sudo modprobe kvm_intel or kvm_amd)."}
     try:
@@ -354,7 +363,12 @@ def run(*, windows_guests: int = 0, memory_needed_mb: int | None = None, ports: 
             else:
                 checks.append(_check("docker_memory", "ok", "Docker has enough memory", f"Docker can use {dmem // 1024} GB"))
 
-        if windows_guests:
+        if windows_guests and engine_host_kind() == "macos":
+            # No probe: Docker Desktop on a Mac never has /dev/kvm. Say what to use instead.
+            checks.append(
+                _check("windows_mac", "fail", "Windows machines need VMware Fusion or UTM on a Mac", MAC_WINDOWS_DETAIL, MAC_WINDOWS_FIX)
+            )
+        elif windows_guests:
             kvm = kvm_in_docker()
             if kvm is False:
                 why = kvm_detail()
@@ -474,7 +488,7 @@ def blocking_problem(topology: Any) -> tuple[str, str] | None:
     )
     report = run(windows_guests=windows, memory_needed_mb=need, ports=[])
     for check in report["checks"]:
-        if check["status"] == "fail" and check["id"] in {"docker_memory", "kvm", "disk", "workspace_disk", "workspace"}:
+        if check["status"] == "fail" and check["id"] in {"docker_memory", "kvm", "windows_mac", "disk", "workspace_disk", "workspace"}:
             return f"preflight_{check['id']}", f"{check['title']}. {check['detail']} {check['fix'] or ''}".strip()
     return None
 

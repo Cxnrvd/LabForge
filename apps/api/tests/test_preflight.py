@@ -32,6 +32,8 @@ def healthy(monkeypatch):
     )
     monkeypatch.setattr(preflight, "docker_memory_mb", lambda: 16000)
     monkeypatch.setattr(preflight, "kvm_in_docker", lambda: True)
+    # Where the engine runs depends on the machine running the tests; pin it.
+    monkeypatch.setattr(preflight, "_engine_kind", "linux")
     monkeypatch.setattr(preflight, "docker_disk", lambda: {"path": "D:\\docker", "free_gb": 200.0, "total_gb": 500.0})
     monkeypatch.setattr(preflight, "_labforge_published_ports", lambda: set())
     monkeypatch.setattr(preflight, "host_port_free", lambda p: True)
@@ -278,4 +280,31 @@ def test_kvm_probe_permission_denied_is_a_fail(monkeypatch):
     _fake_docker(monkeypatch, kvm=_Proc(125, stderr="docker: open /dev/kvm: permission denied."))
     assert preflight.kvm_in_docker() is False
     assert "permission denied" in preflight.kvm_detail()
+    preflight.reset_cache()
+
+
+def test_macos_gets_vmware_or_utm_advice_not_a_kvm_error(healthy, monkeypatch):
+    _fake_docker(monkeypatch, kvm=_Proc(125, stderr="no such file"), info="Docker Desktop|6.6.0-linuxkit")
+    preflight.reset_cache()
+    check = _by_id(preflight.run(windows_guests=1))["windows_mac"]
+    assert check["status"] == "fail"  # Windows guests still cannot run in Docker on a Mac
+    assert "VMware Fusion" in check["fix"] and "UTM" in check["fix"]
+    assert "kvm" not in check["title"].lower()
+    assert "kvm" not in _by_id(preflight.run(windows_guests=1))
+    preflight.reset_cache()
+
+
+def test_macos_linux_only_labs_see_nothing(healthy, monkeypatch):
+    _fake_docker(monkeypatch, kvm=_Proc(125, stderr="no such file"), info="Docker Desktop|6.6.0-linuxkit")
+    preflight.reset_cache()
+    ids = _by_id(preflight.run(windows_guests=0))
+    assert "windows_mac" not in ids and "kvm" not in ids
+    preflight.reset_cache()
+
+
+def test_enable_kvm_on_macos_points_at_fusion_and_utm(monkeypatch):
+    _fake_docker(monkeypatch, kvm=_Proc(0), info="Docker Desktop|6.6.0-linuxkit")
+    preflight.reset_cache()
+    out = preflight.enable_kvm()
+    assert out["ok"] is False and "VMware Fusion" in out["detail"] and "UTM" in out["detail"]
     preflight.reset_cache()
