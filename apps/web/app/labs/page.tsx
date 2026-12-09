@@ -20,7 +20,7 @@ import { Input } from "@/components/ui/input";
 import { Segmented } from "@/components/ui/segmented";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { useLabActions } from "@/lib/lab-actions";
-import { labBucket, thumbnailSymbols, timeSince } from "@/lib/labs";
+import { labBucket, thumbnailSymbols, timeAgo } from "@/lib/labs";
 
 interface Lab {
   id: number;
@@ -165,10 +165,10 @@ export default function LabsIndex(): React.ReactElement {
               const bucket = labBucket(lab.status);
               const statusLine =
                 bucket === "failed"
-                  ? `Build failed ${timeSince(lab.updated_at)} ago`
+                  ? `Build failed ${timeAgo(lab.updated_at)}`
                   : bucket === "provisioning"
                     ? "Building now"
-                    : `Changed ${timeSince(lab.updated_at)} ago`;
+                    : `Changed ${timeAgo(lab.updated_at)}`;
               return (
                 <li
                   key={lab.id}

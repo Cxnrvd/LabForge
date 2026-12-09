@@ -24,6 +24,13 @@ export function thumbnailSymbols(topology: LabConfig | undefined, max = 4): IsoS
   return [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, max).map(([s]) => s);
 }
 
+/** "just now" or "5m ago" — never "just now ago". */
+export function timeAgo(iso: string): string {
+  const s = timeSince(iso);
+  if (!s) return "";
+  return s === "just now" ? s : `${s} ago`;
+}
+
 export function timeSince(iso: string): string {
   const t = parseServerTime(iso);
   if (!Number.isFinite(t)) return "";

@@ -134,7 +134,7 @@ def _run_killtree(
             )
         else:
             with contextlib.suppress(ProcessLookupError, PermissionError):
-                os.killpg(proc.pid, signal.SIGKILL)
+                os.killpg(proc.pid, signal.SIGKILL)  # type: ignore[attr-defined,unused-ignore]
         with contextlib.suppress(Exception):
             proc.communicate(timeout=5)
         raise
