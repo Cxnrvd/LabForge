@@ -1369,6 +1369,23 @@ function VmCard({
             {nodeMut.isPending ? "Working…" : suspended ? "Resume" : "Start"}
           </button>
         )}
+        {!up && suspended && (
+          <button
+            className="btn sm"
+            type="button"
+            disabled={nodeMut.isPending}
+            style={{ flex: 1, justifyContent: "center" }}
+            onClick={() =>
+              confirmAndRun(
+                "stop",
+                `Stop ${vm.hostname}?\n\nStops just this machine, leaving the rest of the lab running.`,
+              )
+            }
+            title="Stop just this machine, leaving the rest of the lab running"
+          >
+            Stop
+          </button>
+        )}
       </div>
       {logsOpen && (
         <NodeLogModal
