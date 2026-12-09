@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import ipaddress
 import re
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -180,7 +180,12 @@ def write(session: Session, payload: SettingsUpdate) -> dict[str, Any]:
     row.credential_defaults = payload.credential_defaults.model_dump()
     if payload.nvd_api_key is not None:
         row.nvd_api_key = payload.nvd_api_key.strip() or None
-    row.updated_at = datetime.now(UTC)
+    now = datetime.now(UTC)
+    # Coarse clocks (Windows ~15 ms) can return the creation instant again; an
+    # explicit save must always read as "touched".
+    if now <= row.created_at.replace(tzinfo=now.tzinfo):
+        now = row.created_at.replace(tzinfo=now.tzinfo) + timedelta(microseconds=1)
+    row.updated_at = now
     session.add(row)
     session.commit()
     return read(session)
