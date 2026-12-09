@@ -79,6 +79,28 @@ def test_a_windows_container_is_installing_until_the_guest_answers(monkeypatch, 
     assert {v["state"] for v in vms} == {"running"} and status == "running"
 
 
+def _compose_rows(monkeypatch, tmp_path, states):
+    rows = [{"Service": n, "Name": f"p-{n}-1", "State": st, "Health": "", "Image": "x"} for n, st in states.items()]
+
+    class Done:
+        returncode = 0
+        stdout = json.dumps(rows)
+
+    monkeypatch.setattr(daemon.subprocess, "run", lambda *a, **k: Done())
+    monkeypatch.setattr(daemon, "_compose_project", lambda ws: "p")
+    return daemon._compose_status(tmp_path)
+
+
+def test_frozen_containers_make_the_lab_paused_not_stopped(monkeypatch, tmp_path):
+    status, vms = _compose_rows(monkeypatch, tmp_path, {"a": "paused", "b": "paused"})
+    assert status == "paused" and {v["state"] for v in vms} == {"paused"}
+
+
+def test_one_paused_one_running_is_partial_and_all_exited_is_stopped(monkeypatch, tmp_path):
+    assert _compose_rows(monkeypatch, tmp_path, {"a": "paused", "b": "running"})[0] == "partial"
+    assert _compose_rows(monkeypatch, tmp_path, {"a": "exited", "b": "paused"})[0] == "stopped"
+
+
 def test_never_built_reads_the_notes_the_build_already_wrote(tmp_path):
     """compose_generator.build_bundle writes notes/<hostname>.txt for every node Docker skipped
     (compose_generator.coverage_from_fallback_notes, apps/api). The daemon posts that straight

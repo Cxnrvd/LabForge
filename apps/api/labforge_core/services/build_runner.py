@@ -1460,6 +1460,22 @@ def _require_vagrant_node(workspace: Path, hostname: str) -> None:
         raise NodeNotFound(f"{hostname!r} is not a machine in this lab.")
 
 
+def _docker_node_action(workspace: Path, hostname: str, verb: str) -> None:
+    """One container of a Docker lab: ``docker compose <verb> <hostname>``."""
+    state = docker_runtime.service_state(workspace, hostname)
+    if state is None:
+        raise NodeNotFound(f"{hostname!r} is not a machine in this lab.")
+    if verb == "start" and state == "paused":
+        verb = "unpause"  # a frozen container resumes where it was; `start` would do nothing
+    elif verb == "pause" and state == "paused":
+        return
+    elif verb == "pause" and state != "running":
+        raise HaltFailed(f"{hostname} is {state}, so it cannot be paused. Start it first.")
+    result = docker_runtime.service_action(workspace, verb, hostname)
+    if not result.ok:
+        raise HaltFailed(result.error or f"docker compose {verb} {hostname} failed")
+
+
 def stop_node(lab: Lab, session: Session, hostname: str) -> None:
     """Fully power off one VM in a Vagrant-backed lab, leaving the rest alone.
 
@@ -1473,7 +1489,8 @@ def stop_node(lab: Lab, session: Session, hostname: str) -> None:
         if workspace is None or not workspace.exists():
             raise HaltFailed("The lab workspace is gone, so there is nothing to stop. Destroy the lab instead.")
         if runtime_of(workspace) == "docker":
-            raise HaltFailed("Per-VM control isn't available for container labs — use the whole-lab action.")
+            _docker_node_action(workspace, hostname, "stop")
+            return
         _require_vagrant_node(workspace, hostname)
         # Unlike pause_node's suspend, a clean `vagrant halt` guest shutdown
         # already stops services (hostapd included) in the normal order —
@@ -1497,7 +1514,8 @@ def pause_node(lab: Lab, session: Session, hostname: str) -> None:
         if workspace is None or not workspace.exists():
             raise HaltFailed("The lab workspace is gone, so there is nothing to pause. Destroy the lab instead.")
         if runtime_of(workspace) == "docker":
-            raise HaltFailed("Per-VM control isn't available for container labs — use the whole-lab action.")
+            _docker_node_action(workspace, hostname, "pause")
+            return
         _require_vagrant_node(workspace, hostname)
         if hostname in _usb_radio_hosts(workspace):
             _release_usb_radios(workspace, only_host=hostname)
@@ -1530,7 +1548,8 @@ def start_node(lab: Lab, session: Session, hostname: str) -> None:
         if workspace is None or not workspace.exists():
             raise HaltFailed("The lab workspace is gone. Build the lab again.")
         if runtime_of(workspace) == "docker":
-            raise HaltFailed("Per-VM control isn't available for container labs — use the whole-lab action.")
+            _docker_node_action(workspace, hostname, "start")
+            return
         _require_vagrant_node(workspace, hostname)
         if not vagrant_available():
             raise HaltFailed("vagrant is not on PATH")

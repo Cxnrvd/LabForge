@@ -462,3 +462,48 @@ def unpause(workspace: Path, project: str | None = None, *, timeout: float = 60)
         return result
     result.ok = True
     return result
+
+
+_SERVICE_VERBS = ("start", "stop", "pause", "unpause")
+
+
+def service_state(workspace: Path, service: str) -> str | None:
+    """Compose state of one machine (``running``, ``paused``, ``exited``...), or None if it is not in this lab."""
+    for row in ps(workspace):
+        if row["service"] == service:
+            return str(row["state"])
+    return None
+
+
+def service_action(
+    workspace: Path, verb: str, service: str, project: str | None = None, *, timeout: float = 90
+) -> TeardownResult:
+    """Run ``docker compose <verb> <service>`` for ONE machine, leaving the rest of the lab alone.
+
+    ``verb`` is one of start, stop, pause or unpause.
+    """
+    result = TeardownResult(ok=False)
+    if verb not in _SERVICE_VERBS:
+        result.error = f"unknown action {verb!r}"
+        return result
+    project = project or read_project(workspace)
+    if not project:
+        result.error = "no .labforge-project file in the workspace, cannot tell which Compose project this is"
+        return result
+    if not docker_available():
+        result.error = "docker is not on PATH on the API host"
+        return result
+    try:
+        proc = _run(["docker", "compose", "-p", project, verb, service], cwd=workspace, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        result.error = f"docker compose {verb} {service} timed out"
+        return result
+    except OSError as exc:
+        result.error = f"could not run docker: {exc}"
+        return result
+    result.steps.append(f"compose {verb} {service} exit {proc.returncode}")
+    if proc.returncode != 0:
+        result.error = (proc.stderr or proc.stdout).strip()[-300:] or f"docker compose {verb} {service} failed"
+        return result
+    result.ok = True
+    return result

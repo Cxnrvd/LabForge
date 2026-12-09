@@ -1193,8 +1193,8 @@ function VmCard({
   labId: number;
   onSsh: (hostname: string) => void;
 }) {
-  const up = vm.state === "running";
-  const suspended = vm.state === "suspended";
+  const up = ["running", "starting", "unhealthy", "installing"].includes(vm.state);
+  const suspended = vm.state === "suspended" || vm.state === "paused";
   const [logsOpen, setLogsOpen] = React.useState(false);
   const qc = useQueryClient();
 
@@ -1329,10 +1329,10 @@ function VmCard({
               onClick={() =>
                 confirmAndRun(
                   "pause",
-                  `Pause ${vm.hostname}?\n\nSuspends just this VM (vagrant suspend), keeping the rest of the lab running.`,
+                  `Pause ${vm.hostname}?\n\nFreezes just this machine, keeping the rest of the lab running.`,
                 )
               }
-              title="Suspend just this VM (vagrant suspend), leaving the rest of the lab running"
+              title="Freeze just this machine, leaving the rest of the lab running"
             >
               Pause
             </button>
@@ -1344,10 +1344,10 @@ function VmCard({
               onClick={() =>
                 confirmAndRun(
                   "stop",
-                  `Stop ${vm.hostname}?\n\nPowers off just this VM (vagrant halt), leaving the rest of the lab running.`,
+                  `Stop ${vm.hostname}?\n\nStops just this machine, leaving the rest of the lab running.`,
                 )
               }
-              title="Power off just this VM (vagrant halt), leaving the rest of the lab running"
+              title="Stop just this machine, leaving the rest of the lab running"
             >
               Stop
             </button>
@@ -1362,8 +1362,8 @@ function VmCard({
             onClick={() => nodeMut.mutate(suspended ? "resume" : "start")}
             title={
               suspended
-                ? "Resume just this VM (vagrant up — restores its saved state), leaving the rest of the lab alone"
-                : "Start just this VM (vagrant up), leaving the rest of the lab alone"
+                ? "Resume just this machine, leaving the rest of the lab alone"
+                : "Start just this machine, leaving the rest of the lab alone"
             }
           >
             {nodeMut.isPending ? "Working…" : suspended ? "Resume" : "Start"}

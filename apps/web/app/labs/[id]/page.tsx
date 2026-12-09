@@ -24,6 +24,7 @@ import { toast } from "sonner";
 
 import { PageToolbars } from "@/components/dashboard/AppShell";
 import { IsoIcon } from "@/components/icons/IsoIcon";
+import { NodeControls } from "@/components/labs/NodeControls";
 import { LiveCanvas } from "@/components/monitor/LiveCanvas";
 import { Button } from "@/components/ui/button";
 import { Callout } from "@/components/ui/callout";
@@ -503,9 +504,16 @@ function Inner(): React.ReactElement {
                           />
                         </Td>
                         <Td>
-                          <Button asChild variant="ghost" size="sm">
-                            <Link href={`/monitor/${id}`}>Monitor</Link>
-                          </Button>
+                          <div className="flex items-center gap-1.5">
+                            <NodeControls
+                              labId={id}
+                              hostname={n.config.hostname}
+                              state={stateOf(n.config.hostname)}
+                            />
+                            <Button asChild variant="ghost" size="sm">
+                              <Link href={`/monitor/${id}`}>Monitor</Link>
+                            </Button>
+                          </div>
                         </Td>
                       </tr>
                     );

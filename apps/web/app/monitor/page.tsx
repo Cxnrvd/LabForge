@@ -1,5 +1,6 @@
 "use client";
 
+import { parseServerTime } from "@/lib/utils/time";
 import * as React from "react";
 import { Tile } from "@/components/ui/tile";
 import Link from "next/link";
@@ -34,7 +35,7 @@ function normaliseStatus(status: string): FilterKey | "other" {
 }
 
 function formatAge(iso: string): string {
-  const then = new Date(iso).getTime();
+  const then = parseServerTime(iso);
   if (Number.isNaN(then)) return "—";
   const diff = Math.max(0, Date.now() - then);
   const s = Math.floor(diff / 1000);
@@ -149,7 +150,7 @@ export default function MonitorIndex() {
       const k = normaliseStatus(l.status);
       return k === "stopped" || k === "failed" || k === "other";
     })
-    .sort((a, b) => new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime())
+    .sort((a, b) => parseServerTime(b.updated_at) - parseServerTime(a.updated_at))
     .slice(0, 12);
 
   const showBuilding = filter === "all" || filter === "building";

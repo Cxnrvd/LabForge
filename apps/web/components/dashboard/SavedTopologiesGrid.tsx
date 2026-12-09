@@ -1,5 +1,6 @@
 "use client";
 
+import { parseServerTime } from "@/lib/utils/time";
 import * as React from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -112,7 +113,7 @@ export function SavedTopologiesGrid() {
               )}
               <p className="mt-2 inline-flex items-center gap-1 text-[10px] text-muted-foreground">
                 <FolderOpen className="h-3 w-3" />
-                Updated {new Date(t.updated_at).toLocaleString()}
+                Updated {new Date(parseServerTime(t.updated_at)).toLocaleString()}
               </p>
             </button>
           ))}
