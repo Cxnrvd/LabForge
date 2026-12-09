@@ -198,7 +198,8 @@ export default function BuildMonitorPage() {
     queryKey: ["lab", id],
     queryFn: () => fetch(`/api/v1/labs/${id}`).then((r) => r.json()),
     enabled,
-    refetchInterval: 6000,
+    // A deleted lab answers {detail}: stop asking instead of hammering 404s.
+    refetchInterval: (q) => ((q.state.data as { detail?: unknown } | undefined)?.detail ? false : 6000),
   });
 
   // Topology is needed by the SSH / Network tabs and by the Live
@@ -219,23 +220,32 @@ export default function BuildMonitorPage() {
     retry: 0,
   });
 
+  const isTerminalRef = React.useRef(false);
   const statusQ = useQuery<BuildStatusPayload>({
     queryKey: ["build-status", id],
     queryFn: () => api.buildStatus(id),
     enabled,
-    refetchInterval: 3000,
+    // Stop on errors (lab deleted) and slow right down once the build has finished.
+    refetchInterval: (q) => {
+      if (q.state.error) return false;
+      const ph = q.state.data?.phase;
+      return ph === "succeeded" || ph === "failed" || ph === "aborted" ? 15_000 : 3000;
+    },
+    retry: 0,
   });
 
   const phasesQ = useQuery<BuildPhasesPayload>({
     queryKey: ["build-phases", id],
     queryFn: () => api.buildPhases(id),
     enabled,
-    refetchInterval: 4000,
+    refetchInterval: (q) => (q.state.error ? false : isTerminalRef.current ? 20_000 : 4000),
+    retry: 0,
   });
 
   const phase = statusQ.data?.phase ?? "running";
   const isTerminal =
     phase === "succeeded" || phase === "failed" || phase === "aborted";
+  isTerminalRef.current = isTerminal;
 
   // ----- live bus: build the rolling event feed
   const onLiveEvent = React.useCallback((ev: LiveBusEvent) => {
