@@ -267,6 +267,9 @@ def _compose_status(workspace: Path) -> tuple[str, list[dict]]:
     running = sum(1 for v in vms if v["state"] == "running")
     if running == len(vms):
         lab_status = "running"
+    elif running == 0 and all(v["state"] == "paused" for v in vms):
+        # Frozen with `docker compose pause`: not stopped, and not the same as running.
+        lab_status = "paused"
     elif running == 0:
         lab_status = "stopped"
     else:

@@ -1,3 +1,4 @@
+import { parseServerTime } from "@/lib/utils/time";
 import type { LabConfig } from "@labforge/schema";
 import { pickIsoSymbol, type IsoSymbol } from "@/lib/icons/iso";
 
@@ -24,7 +25,7 @@ export function thumbnailSymbols(topology: LabConfig | undefined, max = 4): IsoS
 }
 
 export function timeSince(iso: string): string {
-  const t = Date.parse(iso);
+  const t = parseServerTime(iso);
   if (!Number.isFinite(t)) return "";
   const m = Math.floor(Math.max(0, Date.now() - t) / 60_000);
   if (m < 1) return "just now";

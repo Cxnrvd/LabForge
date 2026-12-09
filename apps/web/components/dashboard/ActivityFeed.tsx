@@ -1,5 +1,6 @@
 "use client";
 
+import { parseServerTime } from "@/lib/utils/time";
 import * as React from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Activity } from "lucide-react";
@@ -21,7 +22,7 @@ interface ActivityEntry {
 
 function timeAgo(iso: string): string {
   const now = Date.now();
-  const then = new Date(iso).getTime();
+  const then = parseServerTime(iso);
   const sec = Math.max(0, Math.round((now - then) / 1000));
   if (sec < 60) return `${sec}s ago`;
   if (sec < 3600) return `${Math.round(sec / 60)}m ago`;
