@@ -31,10 +31,21 @@ export function FailedBuildCard({
   exitCode,
   logLines,
 }: Props): React.ReactElement {
-  // The first machine that never reached ready is where the build stopped.
-  const stuck = Object.entries(phases?.per_vm ?? {}).find(
-    ([, p]) => p !== "ready",
-  );
+  // Where the build stopped: a machine marked failed, else one the log names as unhealthy,
+  // else the first machine that never reached ready.
+  const entries = Object.entries(phases?.per_vm ?? {});
+  const failedEntry = entries.find(([, p]) => p === "failed");
+  const unhealthyName = (() => {
+    for (let i = logLines.length - 1; i >= 0; i--) {
+      const m = /container\s+(\S+)\s+is unhealthy/i.exec(logLines[i] ?? "");
+      if (m?.[1]) return m[1];
+    }
+    return null;
+  })();
+  const unhealthyEntry = unhealthyName
+    ? entries.find(([host]) => unhealthyName === host || unhealthyName.includes(host))
+    : undefined;
+  const stuck = failedEntry ?? unhealthyEntry ?? entries.find(([, p]) => p !== "ready");
   const windowsGuests = (topology?.nodes ?? []).filter((n) =>
     String(n.config.os).startsWith("windows"),
   ).length;
