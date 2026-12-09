@@ -21,7 +21,7 @@ import { Tile } from "@/components/ui/tile";
 import { api } from "@/lib/api/client";
 import { useSettings, useSummary, useTemplates } from "@/lib/api/hooks";
 import { formatSize, useImages } from "@/lib/api/images";
-import { timeSince } from "@/lib/labs";
+import { timeAgo } from "@/lib/labs";
 import {
   isZone,
   selectSaveState,
@@ -396,7 +396,7 @@ export default function Home(): React.ReactElement {
                           {l.name}
                         </Link>
                         <div className="text-xs text-muted-foreground">
-                          {l.provider}, changed {timeSince(l.updated_at)} ago
+                          {l.provider}, changed {timeAgo(l.updated_at)}
                         </div>
                       </div>
                       <StatusBadge state={l.status} size="sm" />

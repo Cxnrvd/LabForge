@@ -45,7 +45,7 @@ import { Tile } from "@/components/ui/tile";
 import { api, type ApiError, type LabEndpoint } from "@/lib/api/client";
 import { pickIsoSymbol } from "@/lib/icons/iso";
 import { useLabActions } from "@/lib/lab-actions";
-import { labBucket, timeSince } from "@/lib/labs";
+import { labBucket, timeAgo } from "@/lib/labs";
 import { OS_LABELS, type LabConfig, type TopologyNode } from "@labforge/schema";
 
 interface Lab {
@@ -250,7 +250,7 @@ function Inner(): React.ReactElement {
           <Chip>{lab.provider}</Chip>
           {topo && <Chip mono>{topo.network_cidr}</Chip>}
           <p className="basis-full text-sm text-muted-foreground">
-            {`${lab.provider}, ${nodes.length} ${nodes.length === 1 ? "node" : "nodes"}${topo ? `, ${topo.network_cidr}` : ""}. Last change ${timeSince(lab.updated_at) || "unknown"}${timeSince(lab.updated_at) ? " ago" : ""}.`}
+            {`${lab.provider}, ${nodes.length} ${nodes.length === 1 ? "node" : "nodes"}${topo ? `, ${topo.network_cidr}` : ""}. Last change ${timeAgo(lab.updated_at) || "unknown"}.`}
           </p>
           <div className="ml-auto flex flex-wrap gap-2">
             {bucket === "running" && (
@@ -319,7 +319,7 @@ function Inner(): React.ReactElement {
               <Tile
                 label="Status"
                 value={<StatusBadge state={lab.status} />}
-                hint={`last change ${timeSince(lab.updated_at) || "unknown"}${timeSince(lab.updated_at) ? " ago" : ""}`}
+                hint={`last change ${timeAgo(lab.updated_at) || "unknown"}`}
               />
               <Tile
                 label="Nodes"
