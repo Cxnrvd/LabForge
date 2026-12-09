@@ -24,7 +24,7 @@ if (-not (Get-Command uv -ErrorAction SilentlyContinue)) {
 Run "uv" { uv --version }
 
 # 2. Python env and packages (one environment, appspi\.venv, with the test tools)
-Run "install api, agent and dev tools" { uv sync --project apps/api --extra dev --link-mode copy }
+Run "install api, agent and dev tools" { uv sync --project apps/api --python 3.12 --extra dev --link-mode copy }
 Run "pnpm install" { if (Get-Command pnpm -ErrorAction SilentlyContinue) { pnpm install } else { "pnpm is missing: npm install -g pnpm" } }
 
 # 3. Tool versions

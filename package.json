@@ -4,7 +4,7 @@
   "private": true,
   "description": "Diagram-driven virtual lab builder for cybersecurity professionals",
   "scripts": {
-    "setup": "uv sync --project apps/api --extra dev --link-mode copy",
+    "setup": "uv sync --project apps/api --python 3.12 --extra dev --link-mode copy",
     "dev:web": "pnpm --filter @labforge/web dev",
     "dev:api": "cd apps/api && uv run uvicorn labforge_core.api.main:app --reload --port 8000",
     "dev": "node scripts/dev.mjs",
