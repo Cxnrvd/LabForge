@@ -69,8 +69,17 @@ export function FailedBuildCard({
             <>
               Stopped at{" "}
               <span className="font-mono text-foreground">{stuck[0]}</span>{" "}
-              during{" "}
-              <span className="font-mono text-foreground">{stuck[1]}</span>.
+              {stuck[1] === "failed" ? (
+                <>
+                  because it is{" "}
+                  <span className="font-mono text-foreground">unhealthy or crashed</span>.
+                </>
+              ) : (
+                <>
+                  during{" "}
+                  <span className="font-mono text-foreground">{stuck[1]}</span>.
+                </>
+              )}
             </>
           ) : (
             "No stage data was recorded."

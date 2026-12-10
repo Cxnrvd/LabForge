@@ -11,3 +11,28 @@ export function nodeActions(state: string): NodeAction[] {
   if (FROZEN.has(state)) return ["resume", "stop"];
   return ["start"];
 }
+
+/**
+ * The state to show for one machine. The agent that reports machine states stops with the lab, so
+ * after a whole-lab Stop or Pause the last heartbeat is stale; the lab's own status wins then.
+ */
+export function effectiveNodeState(state: string, labStatus: string | undefined): string {
+  if (labStatus === "stopped") return "stopped";
+  if (labStatus === "paused" && (state === "running" || state === "starting")) return "paused";
+  return state;
+}
+
+const WORDS: Record<string, string> = {
+  exited: "Stopped",
+  created: "Stopped",
+  dead: "Stopped",
+  poweroff: "Stopped",
+  paused: "Paused",
+  suspended: "Suspended",
+  saved: "Saved",
+};
+
+/** Plain word for a machine state ("exited" -> "Stopped"). */
+export function stateWord(state: string): string {
+  return WORDS[state] ?? state.charAt(0).toUpperCase() + state.slice(1);
+}

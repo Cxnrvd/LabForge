@@ -242,8 +242,12 @@ def healthy_running_count(workspace: Path) -> int:
     return max(0, total - bad)
 
 
-def service_health(workspace: Path) -> dict[str, bool]:
-    """``{service: is_up_and_healthy}`` from ``docker compose ps -a``; empty when unknown."""
+def service_health(workspace: Path) -> dict[str, str | None]:
+    """``{service: "ready" | "failed" | None}`` from ``docker compose ps -a``; empty when unknown.
+
+    ``ready``: running and not still starting or unhealthy. ``failed``: running but unhealthy,
+    or exited with a real error code. ``None``: no verdict (stopped on purpose, or mid-stop).
+    """
     project = read_project(workspace)
     if not project:
         return {}
@@ -263,14 +267,21 @@ def service_health(workspace: Path) -> dict[str, bool]:
             rows = [json.loads(ln) for ln in text.splitlines() if ln.strip()]
     except ValueError:
         return {}
-    out: dict[str, bool] = {}
+    out: dict[str, str | None] = {}
     for row in rows:
         name = row.get("Service") or row.get("Name")
         if not name:
             continue
         state = str(row.get("State") or "").lower()
         health = str(row.get("Health") or "").lower()
-        out[name] = state == "running" and health not in ("starting", "unhealthy")
+        if state == "running":
+            out[name] = "failed" if health == "unhealthy" else None if health == "starting" else "ready"
+        elif state in ("exited", "dead"):
+            # 0 = clean exit; 137/143 = killed by a stop. Anything else is a crash.
+            code = row.get("ExitCode")
+            out[name] = None if code in (0, 137, 143, None) else "failed"
+        else:
+            out[name] = None
     return out
 
 

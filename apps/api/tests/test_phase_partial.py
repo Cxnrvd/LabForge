@@ -163,7 +163,7 @@ def test_docker_phases_mark_the_unhealthy_machine_failed(
     monkeypatch.setattr(build_runner, "runtime_of", lambda _w: "docker")
     monkeypatch.setattr(build_runner, "_compose_services", lambda _w: ["kali", "db"])
     monkeypatch.setattr(docker_runtime, "read_project", lambda _w: "proj")
-    monkeypatch.setattr(docker_runtime, "service_health", lambda _w: {"kali": True, "db": False})
+    monkeypatch.setattr(docker_runtime, "service_health", lambda _w: {"kali": "ready", "db": "failed"})
     phases = build_runner.parse_per_vm_phases(workspace)
     assert phases["db"] == "failed"
     assert phases["kali"] == "ready"
@@ -179,5 +179,28 @@ def test_docker_phases_keep_the_log_when_nothing_is_up(
     monkeypatch.setattr(build_runner, "runtime_of", lambda _w: "docker")
     monkeypatch.setattr(build_runner, "_compose_services", lambda _w: ["kali", "db"])
     monkeypatch.setattr(docker_runtime, "read_project", lambda _w: "proj")
-    monkeypatch.setattr(docker_runtime, "service_health", lambda _w: {"kali": False, "db": False})
+    monkeypatch.setattr(docker_runtime, "service_health", lambda _w: {"kali": None, "db": None})
     assert build_runner.parse_per_vm_phases(workspace).get("db") != "failed"
+
+
+def test_service_health_verdicts(workspace: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import json
+    import subprocess
+
+    from labforge_core.services import docker_runtime
+
+    rows = [
+        {"Service": "ok", "State": "running", "Health": ""},
+        {"Service": "slow", "State": "running", "Health": "starting"},
+        {"Service": "sick", "State": "running", "Health": "unhealthy"},
+        {"Service": "stopped", "State": "exited", "ExitCode": 143},
+        {"Service": "crashed", "State": "exited", "ExitCode": 1},
+    ]
+    monkeypatch.setattr(docker_runtime, "read_project", lambda _w: "proj")
+    monkeypatch.setattr(
+        docker_runtime, "_run",
+        lambda *a, **k: subprocess.CompletedProcess(a, 0, json.dumps(rows), ""),
+    )
+    assert docker_runtime.service_health(workspace) == {
+        "ok": "ready", "slow": None, "sick": "failed", "stopped": None, "crashed": "failed",
+    }

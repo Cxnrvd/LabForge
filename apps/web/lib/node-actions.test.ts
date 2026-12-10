@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { nodeActions } from "./node-actions";
+import { effectiveNodeState, nodeActions, stateWord } from "./node-actions";
 
 describe("nodeActions", () => {
   it("lets a running machine be paused or stopped", () => {
@@ -13,5 +13,19 @@ describe("nodeActions", () => {
   });
   it("lets anything else be started", () => {
     for (const s of ["exited", "stopped", "poweroff", "unknown", "created"]) expect(nodeActions(s)).toEqual(["start"]);
+  });
+});
+
+describe("effectiveNodeState / stateWord", () => {
+  it("a stopped lab overrides a stale heartbeat", () => {
+    expect(effectiveNodeState("running", "stopped")).toBe("stopped");
+    expect(effectiveNodeState("running", "running")).toBe("running");
+    expect(effectiveNodeState("running", "paused")).toBe("paused");
+    expect(effectiveNodeState("unhealthy", "partial")).toBe("unhealthy");
+  });
+  it("uses plain words", () => {
+    expect(stateWord("exited")).toBe("Stopped");
+    expect(stateWord("paused")).toBe("Paused");
+    expect(stateWord("running")).toBe("Running");
   });
 });
