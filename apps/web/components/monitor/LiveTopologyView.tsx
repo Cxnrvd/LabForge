@@ -275,7 +275,13 @@ function InnerView({ labId }: { labId: number }) {
     queryKey: ["build-phases", labId],
     queryFn: () => api.buildPhases(labId),
     enabled: Number.isFinite(labId),
-    refetchInterval: 2500,
+    // Stop when the lab is gone; slow down once the build has finished.
+    refetchInterval: (q) => {
+      if (q.state.error) return false;
+      const o = q.state.data?.overall;
+      return o === "succeeded" || o === "failed" || o === "aborted" ? 20_000 : 2500;
+    },
+    retry: 0,
   });
 
   // Heartbeat carries VM up/down state + tcpdump flow samples. The

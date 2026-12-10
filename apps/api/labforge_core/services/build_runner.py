@@ -1761,12 +1761,16 @@ def read_build_status(workspace: Path) -> dict:
             # dashboard showing a stale retry prompt for a lab that is
             # actually fully up.
             if runtime_of(workspace) == "docker":
-                alive = docker_runtime.running_count(workspace)
-                expected = -1
+                # Healthy machines against the compose services: a container that is
+                # up but still "starting" or "unhealthy" is not a finished build, and
+                # once it turns healthy the phase upgrades to succeeded by itself.
+                alive = docker_runtime.healthy_running_count(workspace)
+                expected = len(_compose_services(workspace)) or -1
             else:
                 alive = _provider_vms_running(workspace)
                 expected = _expected_vm_count(workspace)
-            if alive <= 0:
+            up_any = docker_runtime.running_count(workspace) if runtime_of(workspace) == "docker" else alive
+            if up_any <= 0 and alive <= 0:
                 phase = "failed"
             elif expected > 0 and alive >= expected:
                 phase = "succeeded"
@@ -1897,6 +1901,18 @@ def _parse_docker_phases(workspace: Path) -> dict[str, str]:
         if body and body[0].strip() == "0":
             for service in services:
                 out[service] = "ready"
+        else:
+            # A failed or partial build: what the log says only shows how far each machine got,
+            # not which one is the problem. Mark machines by what Docker reports right now, so
+            # the unhealthy one is "failed" and a healthy one is "ready" (and a machine that
+            # recovers later flips back by itself).
+            # (Skipped when nothing is up at all, e.g. a lab that was stopped: then the log is
+            # all there is.)
+            health = docker_runtime.service_health(workspace)
+            if any(health.values()):
+                for service, healthy in health.items():
+                    if service in out:
+                        out[service] = "ready" if healthy else "failed"
     return {k: v for k, v in out.items() if v != "defined"}
 
 

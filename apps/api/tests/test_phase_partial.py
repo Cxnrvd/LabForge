@@ -118,3 +118,66 @@ def test_partial_when_some_but_not_all_expected_vms_are_alive(
     _write_exit(workspace, code=1)
     snap = build_runner.read_build_status(workspace)
     assert snap["phase"] == "partial"
+
+
+def _docker_ws(ws: Path, monkeypatch: pytest.MonkeyPatch, *, running: int, healthy: int, services: int) -> None:
+    from labforge_core.services import docker_runtime
+
+    monkeypatch.setattr(build_runner, "runtime_of", lambda _w: "docker")
+    monkeypatch.setattr(build_runner, "_compose_services", lambda _w: [f"s{i}" for i in range(services)])
+    monkeypatch.setattr(docker_runtime, "running_count", lambda _w: running)
+    monkeypatch.setattr(docker_runtime, "healthy_running_count", lambda _w: healthy)
+    _write_exit(ws, code=1)
+
+
+def test_docker_partial_while_one_container_is_unhealthy(
+    workspace: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _docker_ws(workspace, monkeypatch, running=6, healthy=5, services=6)
+    assert build_runner.read_build_status(workspace)["phase"] == "partial"
+
+
+def test_docker_succeeds_once_the_slow_container_turns_healthy(
+    workspace: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _docker_ws(workspace, monkeypatch, running=6, healthy=6, services=6)
+    assert build_runner.read_build_status(workspace)["phase"] == "succeeded"
+
+
+def test_docker_failed_when_nothing_is_running(
+    workspace: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _docker_ws(workspace, monkeypatch, running=0, healthy=0, services=6)
+    assert build_runner.read_build_status(workspace)["phase"] == "failed"
+
+
+def test_docker_phases_mark_the_unhealthy_machine_failed(
+    workspace: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from labforge_core.services import docker_runtime
+
+    (workspace / build_runner.BUILD_LOG).write_text(
+        "Container proj-kali-1  Started\nContainer proj-db-1  Started\n", encoding="utf-8"
+    )
+    _write_exit(workspace, code=1)
+    monkeypatch.setattr(build_runner, "runtime_of", lambda _w: "docker")
+    monkeypatch.setattr(build_runner, "_compose_services", lambda _w: ["kali", "db"])
+    monkeypatch.setattr(docker_runtime, "read_project", lambda _w: "proj")
+    monkeypatch.setattr(docker_runtime, "service_health", lambda _w: {"kali": True, "db": False})
+    phases = build_runner.parse_per_vm_phases(workspace)
+    assert phases["db"] == "failed"
+    assert phases["kali"] == "ready"
+
+
+def test_docker_phases_keep_the_log_when_nothing_is_up(
+    workspace: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from labforge_core.services import docker_runtime
+
+    (workspace / build_runner.BUILD_LOG).write_text("Container proj-kali-1  Started\n", encoding="utf-8")
+    _write_exit(workspace, code=1)
+    monkeypatch.setattr(build_runner, "runtime_of", lambda _w: "docker")
+    monkeypatch.setattr(build_runner, "_compose_services", lambda _w: ["kali", "db"])
+    monkeypatch.setattr(docker_runtime, "read_project", lambda _w: "proj")
+    monkeypatch.setattr(docker_runtime, "service_health", lambda _w: {"kali": False, "db": False})
+    assert build_runner.parse_per_vm_phases(workspace).get("db") != "failed"

@@ -220,6 +220,60 @@ def running_count(workspace: Path) -> int:
     return len([ln for ln in proc.stdout.splitlines() if ln.strip()])
 
 
+def healthy_running_count(workspace: Path) -> int:
+    """Running containers that are not still starting or unhealthy; -1 when unknown."""
+    project = read_project(workspace)
+    total = running_count(workspace)
+    if not project or total < 0:
+        return -1
+    bad = 0
+    for health in ("starting", "unhealthy"):
+        try:
+            proc = _run(
+                ["docker", "ps", "-q", "--filter", f"label={_LABEL}={project}",
+                 "--filter", "status=running", "--filter", f"health={health}"],
+                timeout=10,
+            )
+        except (OSError, subprocess.TimeoutExpired):
+            return -1
+        if proc.returncode != 0:
+            return -1
+        bad += len([ln for ln in proc.stdout.splitlines() if ln.strip()])
+    return max(0, total - bad)
+
+
+def service_health(workspace: Path) -> dict[str, bool]:
+    """``{service: is_up_and_healthy}`` from ``docker compose ps -a``; empty when unknown."""
+    project = read_project(workspace)
+    if not project:
+        return {}
+    try:
+        proc = _run(["docker", "compose", "-p", project, "ps", "-a", "--format", "json"],
+                    cwd=workspace, timeout=20)
+    except (OSError, subprocess.TimeoutExpired):
+        return {}
+    if proc.returncode != 0:
+        return {}
+    text = proc.stdout.strip()
+    rows: list[dict] = []
+    try:
+        if text.startswith("["):
+            rows = list(json.loads(text))
+        else:
+            rows = [json.loads(ln) for ln in text.splitlines() if ln.strip()]
+    except ValueError:
+        return {}
+    out: dict[str, bool] = {}
+    for row in rows:
+        name = row.get("Service") or row.get("Name")
+        if not name:
+            continue
+        state = str(row.get("State") or "").lower()
+        health = str(row.get("Health") or "").lower()
+        out[name] = state == "running" and health not in ("starting", "unhealthy")
+    return out
+
+
 def logs_tail(workspace: Path, lines: int = 50) -> list[str]:
     project = read_project(workspace)
     if not project:

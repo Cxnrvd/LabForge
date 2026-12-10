@@ -175,7 +175,9 @@ function Inner(): React.ReactElement {
   const nodes: TopologyNode[] = React.useMemo(() => topo?.nodes ?? [], [topo]);
   const vms = React.useMemo(() => hbQ.data?.vms ?? [], [hbQ.data]);
   const stateOf = (hostname: string): string =>
-    vms.find((v) => v.hostname === hostname)?.state ?? "unknown";
+    vms.find((v) => v.hostname === hostname)?.state ??
+    // No heartbeat entry for this machine: a stopped or paused lab says it for them.
+    (lab?.status === "stopped" || lab?.status === "paused" ? lab.status : "unknown");
   const endpoints = React.useMemo(
     () => (Array.isArray(epQ.data) ? epQ.data : []),
     [epQ.data],

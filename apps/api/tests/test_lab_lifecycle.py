@@ -36,6 +36,7 @@ def fake(monkeypatch) -> FakeDocker:
     monkeypatch.setattr(docker_runtime, "prereq_problem", lambda: None)
     monkeypatch.setattr(docker_runtime, "subnet_conflicts", lambda *a, **k: [])
     monkeypatch.setattr(docker_runtime, "running_count", lambda ws: f.running)
+    monkeypatch.setattr(docker_runtime, "healthy_running_count", lambda ws: f.running)
     monkeypatch.setattr(build_runner.preflight, "blocking_problem", lambda topology: None)
     monkeypatch.setattr(build_runner, "host_port_free", lambda port: True)
 

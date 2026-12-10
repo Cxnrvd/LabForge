@@ -531,7 +531,8 @@ export default function BuildMonitorPage() {
   // with no sign anything is missing.
   const neverBuilt = latestHb?.never_built ?? [];
   const overall = phasesQ.data?.overall ?? "unknown";
-  const buildFailed = phase === "failed";
+  // A partial build (some machine unhealthy) also gets the card, until the lab recovers.
+  const buildFailed = phase === "failed" || lab?.status === "partial";
   const wsHealthy = wsStatus === "open";
 
   return (
