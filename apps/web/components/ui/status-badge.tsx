@@ -139,10 +139,31 @@ interface StatusBadgeProps {
   className?: string;
 }
 
+/**
+ * Per-machine states reported by Docker, Vagrant and the agent that are not lab states:
+ * the badge they should use and the word to show.
+ */
+const ALIASES: Record<string, { key: Status; label: string }> = {
+  exited: { key: "stopped", label: "Stopped" },
+  created: { key: "stopped", label: "Stopped" },
+  dead: { key: "stopped", label: "Stopped" },
+  poweroff: { key: "stopped", label: "Stopped" },
+  not_created: { key: "stopped", label: "Not created" },
+  aborted: { key: "stopped", label: "Stopped" },
+  halted: { key: "stopped", label: "Stopped" },
+  suspended: { key: "paused", label: "Suspended" },
+  saved: { key: "paused", label: "Saved" },
+  starting: { key: "pending", label: "Starting" },
+  restarting: { key: "pending", label: "Restarting" },
+  installing: { key: "pending", label: "Installing" },
+  importing: { key: "pending", label: "Importing" },
+  unhealthy: { key: "warn", label: "Unhealthy" },
+};
+
 function normalize(state: string): Status {
   const lower = state.toLowerCase();
   if (lower in META) return lower as Status;
-  return "unknown";
+  return ALIASES[lower]?.key ?? "unknown";
 }
 
 export function StatusBadge({
@@ -173,7 +194,7 @@ export function StatusBadge({
           )}
         />
       )}
-      {label ?? meta.label}
+      {label ?? ALIASES[state.toLowerCase()]?.label ?? meta.label}
     </span>
   );
 }

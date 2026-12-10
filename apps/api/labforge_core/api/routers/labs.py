@@ -505,6 +505,10 @@ def build_status(
     new_status: str | None = None
     if snap["phase"] == "succeeded" and lab.status == "building":
         new_status = "running"
+    elif snap["phase"] == "succeeded" and lab.status in ("partial", "failed"):
+        # Every machine came up healthy after the build had already reported a problem
+        # (a slow database passing its health check, say): the lab is simply running.
+        new_status = "running"
     elif snap["phase"] == "partial" and lab.status in ("building", "failed"):
         # Allow promotion FROM failed too — a prior status poll may have
         # written `failed` before all VMs finished hand-shake.
@@ -539,6 +543,9 @@ def build_phases(
     workspace = _resolve_workspace(lab)
     per_vm = parse_per_vm_phases(workspace)
     snap = read_build_status(workspace)
+    if snap.get("phase") == "succeeded":
+        # Log parsing can leave a late machine at "provisioning"; a succeeded build means all are up.
+        per_vm = dict.fromkeys(per_vm, "ready")
     return BuildPhases(per_vm=per_vm, overall=snap.get("phase", "unknown"))
 
 
