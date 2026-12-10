@@ -22,6 +22,7 @@ import { Chip } from "@/components/ui/chip";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { Tile } from "@/components/ui/tile";
 import { Segmented } from "@/components/ui/segmented";
+import { effectiveNodeState, stateWord } from "@/lib/node-actions";
 import { FailedBuildCard } from "@/components/monitor/FailedBuildCard";
 import { LiveTopologyView } from "@/components/monitor/LiveTopologyView";
 import {
@@ -521,7 +522,11 @@ export default function BuildMonitorPage() {
   // stay resident in memory) — a different mechanism, but available for
   // every lab either way.
   const canPause = lab?.status === "running" && phase !== "running";
-  const vms = latestHb?.vms ?? [];
+  const vms = React.useMemo(
+    () =>
+      (latestHb?.vms ?? []).map((v) => ({ ...v, state: effectiveNodeState(v.state, lab?.status) })),
+    [latestHb, lab?.status],
+  );
   const runningVms = vms.filter((v) => v.state === "running").length;
   const totalVms = vms.length;
   // Nodes the topology asked for that this build never attempted (Docker: a domain controller,
@@ -532,7 +537,10 @@ export default function BuildMonitorPage() {
   const neverBuilt = latestHb?.never_built ?? [];
   const overall = phasesQ.data?.overall ?? "unknown";
   // A partial build (some machine unhealthy) also gets the card, until the lab recovers.
-  const buildFailed = phase === "failed" || lab?.status === "partial";
+  // (Not when the build itself exited cleanly: then a partial lab is a machine that went
+  // unhealthy afterwards, which the machine list shows, not a failed build.)
+  const buildFailed =
+    phase === "failed" || (lab?.status === "partial" && statusQ.data?.exit_code != null && statusQ.data.exit_code !== 0);
   const wsHealthy = wsStatus === "open";
 
   return (
@@ -1268,7 +1276,7 @@ function VmCard({
         <div style={{ flex: 1 }} />
         <span className={cn("badge", up ? "live" : "warn")}>
           <span className="d" />
-          {vm.state}
+          {stateWord(vm.state)}
         </span>
       </div>
       <div className="meta-line">

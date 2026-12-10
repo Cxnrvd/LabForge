@@ -46,6 +46,7 @@ import { api, type ApiError, type LabEndpoint } from "@/lib/api/client";
 import { pickIsoSymbol } from "@/lib/icons/iso";
 import { useLabActions } from "@/lib/lab-actions";
 import { labBucket, timeAgo } from "@/lib/labs";
+import { effectiveNodeState } from "@/lib/node-actions";
 import { OS_LABELS, type LabConfig, type TopologyNode } from "@labforge/schema";
 
 interface Lab {
@@ -175,9 +176,12 @@ function Inner(): React.ReactElement {
   const nodes: TopologyNode[] = React.useMemo(() => topo?.nodes ?? [], [topo]);
   const vms = React.useMemo(() => hbQ.data?.vms ?? [], [hbQ.data]);
   const stateOf = (hostname: string): string =>
-    vms.find((v) => v.hostname === hostname)?.state ??
-    // No heartbeat entry for this machine: a stopped or paused lab says it for them.
-    (lab?.status === "stopped" || lab?.status === "paused" ? lab.status : "unknown");
+    effectiveNodeState(
+      vms.find((v) => v.hostname === hostname)?.state ??
+        // No heartbeat entry for this machine: a stopped or paused lab says it for them.
+        (lab?.status === "stopped" || lab?.status === "paused" ? lab.status : "unknown"),
+      lab?.status,
+    );
   const endpoints = React.useMemo(
     () => (Array.isArray(epQ.data) ? epQ.data : []),
     [epQ.data],

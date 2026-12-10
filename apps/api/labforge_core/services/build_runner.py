@@ -1906,13 +1906,10 @@ def _parse_docker_phases(workspace: Path) -> dict[str, str]:
             # not which one is the problem. Mark machines by what Docker reports right now, so
             # the unhealthy one is "failed" and a healthy one is "ready" (and a machine that
             # recovers later flips back by itself).
-            # (Skipped when nothing is up at all, e.g. a lab that was stopped: then the log is
-            # all there is.)
-            health = docker_runtime.service_health(workspace)
-            if any(health.values()):
-                for service, healthy in health.items():
-                    if service in out:
-                        out[service] = "ready" if healthy else "failed"
+            # (Machines with no verdict, e.g. stopped on purpose or mid-stop, keep the log's view.)
+            for service, verdict in docker_runtime.service_health(workspace).items():
+                if service in out and verdict:
+                    out[service] = verdict
     return {k: v for k, v in out.items() if v != "defined"}
 
 
