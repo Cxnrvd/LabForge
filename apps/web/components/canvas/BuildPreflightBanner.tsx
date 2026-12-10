@@ -16,8 +16,8 @@ import { useTopologyStore } from "@/lib/store/topology-store";
  * host can actually execute it.
  *
  * Render contract:
- *   - vagrant missing  → red banner, blocks confidence in Build
- *   - warnings and FYIs (extension packs, default-provider mismatch) wait for the Launch step
+ *   - Docker missing or not running → red banner
+ *   - VirtualBox/VMware/Vagrant missing, warnings and FYIs wait for the Launch step
  *   - all green        → renders nothing (zero visual cost)
  */
 export function BuildPreflightBanner(): React.ReactElement | null {
