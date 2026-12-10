@@ -1774,6 +1774,7 @@ def read_build_status(workspace: Path) -> dict:
                 phase = "failed"
             elif expected > 0 and alive >= expected:
                 phase = "succeeded"
+                exit_code = 0  # every machine is up: report the outcome, not the late hiccup
             else:
                 phase = "partial"
         return {
@@ -1820,6 +1821,7 @@ _PHASE_RANK = {p: i for i, p in enumerate(_PHASE_ORDER)}
 
 
 _DOCKER_CONTAINER_RE = re.compile(r"^\s*Container\s+(\S+)\s+(\w+)\s*$")
+_DOCKER_UNHEALTHY_RE = re.compile(r"container\s+(\S+)\s+is unhealthy", re.IGNORECASE)
 _DOCKER_IMAGE_RE = re.compile(r"^\s*(?:Image\s+)?(\S+)\s+(Pulling|Pulled|Building|Built)\s*$")
 _DOCKER_BUILD_STEP_RE = re.compile(r"^#\d+\s+\[([A-Za-z0-9._-]+)\s")
 _DOCKER_ACTION_PHASE = {
@@ -1875,6 +1877,11 @@ def _parse_docker_phases(workspace: Path) -> dict[str, str]:
         with path.open("r", encoding="utf-8", errors="replace") as fh:
             for raw in fh:
                 line = raw.rstrip("\n")
+                m = _DOCKER_UNHEALTHY_RE.search(line)
+                if m:
+                    # Compose says which machine blocked the build; keep saying so after a stop.
+                    bump(service_of(m.group(1)), "failed")
+                    continue
                 m = _DOCKER_CONTAINER_RE.match(line)
                 if m:
                     phase = _DOCKER_ACTION_PHASE.get(m.group(2).lower())

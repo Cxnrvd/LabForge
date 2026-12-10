@@ -204,3 +204,32 @@ def test_service_health_verdicts(workspace: Path, monkeypatch: pytest.MonkeyPatc
     assert docker_runtime.service_health(workspace) == {
         "ok": "ready", "slow": None, "sick": "failed", "stopped": None, "crashed": "failed",
     }
+
+
+def test_docker_unhealthy_machine_is_named_from_the_log_even_when_stopped(
+    workspace: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from labforge_core.services import docker_runtime
+
+    (workspace / build_runner.BUILD_LOG).write_text(
+        "Container proj-kali-1  Started\n"
+        "dependency failed to start: container proj-db-1 is unhealthy\n",
+        encoding="utf-8",
+    )
+    _write_exit(workspace, code=1)
+    monkeypatch.setattr(build_runner, "runtime_of", lambda _w: "docker")
+    monkeypatch.setattr(build_runner, "_compose_services", lambda _w: ["kali", "db"])
+    monkeypatch.setattr(docker_runtime, "read_project", lambda _w: "proj")
+    monkeypatch.setattr(docker_runtime, "service_health", lambda _w: {"kali": None, "db": None})
+    phases = build_runner.parse_per_vm_phases(workspace)
+    assert phases["db"] == "failed"
+    assert phases["kali"] != "failed"
+
+
+def test_docker_exit_code_reads_zero_once_everything_is_healthy(
+    workspace: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _docker_ws(workspace, monkeypatch, running=6, healthy=6, services=6)
+    snap = build_runner.read_build_status(workspace)
+    assert snap["phase"] == "succeeded"
+    assert snap["exit_code"] == 0
