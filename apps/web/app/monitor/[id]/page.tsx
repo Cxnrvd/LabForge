@@ -522,7 +522,18 @@ export default function BuildMonitorPage() {
   // stay resident in memory) — a different mechanism, but available for
   // every lab either way.
   const canPause = lab?.status === "running" && phase !== "running";
-  const vms = (latestHb?.vms ?? []).map((v) => ({
+  const heartbeatVms: HeartbeatVm[] = latestHb?.vms ?? [];
+  // The agent stops with the lab, so a stopped or paused lab may have no heartbeat at all:
+  // list the machines the topology defines instead of an empty "No VMs reported yet".
+  const fromTopology: HeartbeatVm[] =
+    heartbeatVms.length === 0 && (lab?.status === "stopped" || lab?.status === "paused")
+      ? (topologyQ.data?.nodes ?? []).map((n) => ({
+          hostname: n.config.hostname,
+          state: lab.status,
+          ip: n.config.ip,
+        }))
+      : [];
+  const vms = [...heartbeatVms, ...fromTopology].map((v) => ({
     ...v,
     state: effectiveNodeState(v.state, lab?.status),
   }));
