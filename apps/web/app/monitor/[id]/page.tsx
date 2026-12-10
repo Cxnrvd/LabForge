@@ -522,11 +522,10 @@ export default function BuildMonitorPage() {
   // stay resident in memory) — a different mechanism, but available for
   // every lab either way.
   const canPause = lab?.status === "running" && phase !== "running";
-  const vms = React.useMemo(
-    () =>
-      (latestHb?.vms ?? []).map((v) => ({ ...v, state: effectiveNodeState(v.state, lab?.status) })),
-    [latestHb, lab?.status],
-  );
+  const vms = (latestHb?.vms ?? []).map((v) => ({
+    ...v,
+    state: effectiveNodeState(v.state, lab?.status),
+  }));
   const runningVms = vms.filter((v) => v.state === "running").length;
   const totalVms = vms.length;
   // Nodes the topology asked for that this build never attempted (Docker: a domain controller,
