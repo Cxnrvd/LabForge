@@ -255,3 +255,32 @@ describe("defaults, zones and edges", () => {
     expect(useTopologyStore.getState().selectedEdgeId).toBe(edgeId);
   });
 });
+
+describe("stamp into a zone", () => {
+  it("puts copies inside the zone, from its subnet, as one undo step", () => {
+    useTopologyStore.getState().reset();
+    const s = useTopologyStore.getState();
+    s.addZone("rectangle", { x: 1000, y: 1000 });
+    const zone = useTopologyStore.getState().nodes.find(isZone)!;
+    s.addNode("server", { x: 0, y: 0 });
+    const src = useTopologyStore.getState().nodes.find((n) => !isZone(n))!;
+    const before = useTopologyStore.getState().nodes.length;
+    const made = useTopologyStore.getState().stampNode(src.id, ["ws01", "ws02"], "row", zone.id);
+    const st = useTopologyStore.getState();
+    expect(made).toHaveLength(2);
+    const z = st.nodes.find(isZone)!;
+    expect(z.data.zone.cidr).toBeTruthy();
+    const prefix = z.data.zone.cidr!.split(".").slice(0, 3).join(".") + ".";
+    for (const id of made) {
+      const n = st.nodes.find((x) => x.id === id) as FlowNode;
+      expect(n.data.topologyNode.config.ip.startsWith(prefix)).toBe(true);
+      expect(n.position.x).toBeGreaterThanOrEqual(z.position.x);
+      expect(n.position.x).toBeLessThanOrEqual(z.position.x + z.data.zone.size.width);
+      expect(n.position.y).toBeGreaterThanOrEqual(z.position.y);
+      expect(n.position.y).toBeLessThanOrEqual(z.position.y + z.data.zone.size.height);
+    }
+    expect(st.nodes.length).toBe(before + 2);
+    st.undo();
+    expect(useTopologyStore.getState().nodes.length).toBe(before);
+  });
+});

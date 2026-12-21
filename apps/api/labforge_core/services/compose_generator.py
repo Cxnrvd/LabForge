@@ -40,7 +40,10 @@ from pathlib import Path
 import yaml  # provided indirectly by uvicorn[standard] -> pyyaml
 from labforge_schema import LabConfig, NodeType, Provider, TopologyNode
 
-from labforge_core.services import hostenv, windows_oem
+from labforge_core.packs import PackError
+from labforge_core.packs.artifacts import load_lock
+from labforge_core.packs.render import NodePlan, docker_service, plan_topology, verify_script
+from labforge_core.services import hostenv, lab_dns, windows_oem
 from labforge_core.services.docker_roles import (
     DOCKER_ROLES,
     OS_FALLBACK_IMAGE,
@@ -115,6 +118,8 @@ class ComposeArtifacts:
     isolated: bool = False
     # Hostnames running as Windows guests (slow first boot, need KVM).
     windows_hosts: list[str] = field(default_factory=list)
+    # Vulnerability Packs: hostname -> post-build check script (verify/<host>.sh).
+    verify_scripts: dict[str, str] = field(default_factory=dict)
 
 
 def is_windows_guest(node: TopologyNode) -> bool:
@@ -292,16 +297,27 @@ def render(
     primary_by_host: dict[str, DockerRole | None] = {}
     windows_hosts: list[str] = []
 
+    plans = plan_topology(topology, provider=Provider.DOCKER)
+    pack_errors = [e for plan in plans.values() for e in plan.errors]
+    if pack_errors:
+        raise PackError("; ".join(pack_errors))
+    pack_primary = _pack_primaries(topology, plans, warnings)
+
     # First pass: decide which primary role each node runs, so ``depends_on``
-    # can tell whether a dependency exposes a healthcheck.
+    # can tell whether a dependency exposes a healthcheck. A Vulnerability Pack with a Docker
+    # platform wins over a role: it is the more specific statement of what the node runs.
     for node in topology.nodes:
-        primary: DockerRole | None = None
+        primary: DockerRole | None = pack_primary.get(node.id)
         for raw in node.config.roles:
+            if primary is not None:
+                break
             role, _ = lookup(raw)
             if role is not None and (role.image or role.build_dir):
                 primary = role
                 break
         primary_by_host[node.config.hostname] = primary
+        plan = plans.get(node.id)
+        warnings.extend(plan.warnings if plan else [])
 
     gateway = str(next(ipaddress.ip_network(topology.network_cidr, strict=False).hosts()))
 
@@ -367,6 +383,14 @@ def render(
             if role is None:
                 ignored.append(f"role '{parse_role(raw)[0]}' on {host} has no container preset and is ignored")
             elif role is not primary and (role.image or role.build_dir):
+                if primary is not None and primary.role_id.startswith("pack:"):
+                    pack_id = primary.role_id.split(":", 1)[1]
+                    plan = plans.get(node.id)
+                    if plan and any(
+                        u.pack.id == pack_id and role.role_id in u.pack.spec.provided_by_roles
+                        for u in plan.uses
+                    ):
+                        continue
                 ignored.append(
                     f"role '{role.role_id}' on {host} is ignored: one container runs one primary role "
                     f"(this node runs '{primary.role_id if primary else 'none'}')"
@@ -405,7 +429,11 @@ def render(
 
         if primary is not None:
             if primary.build_dir:
-                built = _read_build_dir(primary.build_dir)
+                built = (
+                    dict(primary.build_files)
+                    if primary.build_files is not None
+                    else _read_build_dir(primary.build_dir)
+                )
                 extra_files.update(built)
                 service["build"] = {"context": f"./build/{primary.build_dir}"}
                 # Tag by content so an unchanged role is never rebuilt (works
@@ -510,11 +538,45 @@ def render(
             node, role_env, ", ".join(node.config.roles)
         )
 
+    for node in topology.nodes:
+        after = [d for d in node.config.start_after if d in services and d != node.config.hostname]
+        if not after or node.config.hostname not in services:
+            continue
+        svc_dict = services[node.config.hostname]
+        current = svc_dict.get("depends_on")
+        dep_map: dict[str, dict[str, str]] = {}
+        if isinstance(current, list):
+            dep_map = {str(d): {"condition": "service_started"} for d in current}
+        elif isinstance(current, dict):
+            dep_map = {str(k): dict(v) for k, v in current.items()}
+        svc_dict["depends_on"] = dep_map
+        for d in after:
+            has_check = "healthcheck" in services[d]
+            cond = "service_healthy" if node.config.start_wait == "healthy" and has_check else "service_started"
+            dep_map.setdefault(d, {"condition": cond})
+        if node.config.start_wait == "delay":
+            warnings.append(f"{node.config.hostname}: a fixed delay is not used on Docker labs; it starts when {', '.join(after)} has started")
+        elif node.config.start_wait == "healthy" and not all("healthcheck" in services[d] for d in after):
+            warnings.append(f"{node.config.hostname}: not every machine it waits for reports health, so it waits for them to start")
+
     network: dict[str, object] = {
         "driver": "bridge",
         "ipam": {"config": [{"subnet": topology.network_cidr}]},
         "labels": {"labforge.managed": "true", "labforge.project": proj},
     }
+    dns_svc = lab_dns.service(topology, proj)
+    if dns_svc is not None:
+        svc, dns_files, dns_warnings = dns_svc
+        svc["image"] = f"labforge/{lab_dns.BUILD_DIR}:{_content_tag(dns_files)}"
+        services[lab_dns.SERVICE] = svc
+        extra_files.update(dns_files)
+        warnings.extend(dns_warnings)
+        if topology.dns.point_all_at_lab_dns:
+            dns_ip = svc["networks"]["labforge"]["ipv4_address"]
+            for name, other in services.items():
+                if name != lab_dns.SERVICE and "dns" not in other and "network_mode" not in other:
+                    other["dns"] = [dns_ip]
+
     if isolated:
         network["internal"] = True
         warnings.append(
@@ -557,6 +619,16 @@ def render(
     if config_docs:
         document["configs"] = config_docs
 
+    verify_scripts: dict[str, str] = {}
+    for node in topology.nodes:
+        plan = plans.get(node.id)
+        if plan is None or node.config.hostname not in services:
+            continue
+        uses = [u for u in plan.uses if u.pack.supports_docker()]
+        script = verify_script(node, topology, uses)
+        if script:
+            verify_scripts[node.config.hostname] = script
+
     return ComposeArtifacts(
         compose_yaml=yaml.safe_dump(document, sort_keys=False, default_flow_style=False, width=120),
         env_files=env_files,
@@ -567,7 +639,48 @@ def render(
         project=proj,
         isolated=isolated,
         windows_hosts=windows_hosts,
+        verify_scripts=verify_scripts,
     )
+
+
+def _pack_primaries(
+    topology: LabConfig, plans: dict[str, NodePlan], warnings: list[str]
+) -> dict[str, DockerRole]:
+    """node id -> a DockerRole made from the node's first Docker-capable pack.
+
+    A pack satisfied by one of the node's roles (``provided_by_roles``) leaves the role in
+    charge. Further Docker packs on the same node are reported and skipped: one container
+    runs one primary thing.
+    """
+    lock = load_lock()
+    out: dict[str, DockerRole] = {}
+    for node in topology.nodes:
+        plan = plans.get(node.id)
+        if plan is None:
+            continue
+        for use in plan.uses:
+            if use.satisfied_by_role or not use.pack.supports_docker():
+                continue
+            if node.id in out:
+                warnings.append(
+                    f"pack {use.pack.id} on {node.config.hostname} is ignored: one container runs one "
+                    f"primary pack (this node runs '{out[node.id].role_id.split(':', 1)[1]}')"
+                )
+                continue
+            svc = docker_service(use, node, topology, lock)
+            out[node.id] = DockerRole(
+                role_id=f"pack:{use.pack.id}",
+                image=svc.image,
+                build_dir=svc.build_dir,
+                build_files=svc.files if svc.build_dir else None,
+                command=svc.command,
+                environment=svc.environment,
+                ports=svc.ports,
+                healthcheck=svc.healthcheck,
+                cap_add=svc.cap_add,
+                verified=True,
+            )
+    return out
 
 
 # Role id -> (path, label) for the URL list in the README.
@@ -732,6 +845,8 @@ def build_bundle(
     for hostname, note in artifacts.fallback_notes.items():
         files[f"notes/{hostname}.txt"] = note
     files.update(artifacts.extra_files)
+    for hostname, script in artifacts.verify_scripts.items():
+        files[f"verify/{hostname}.sh"] = script
     if include_hosts_file:
         files["hosts"] = "\n".join(
             f"{n.config.ip}\t{n.config.hostname}"

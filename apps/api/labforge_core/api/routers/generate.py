@@ -8,6 +8,7 @@ from fastapi import APIRouter, HTTPException, Query, Request, status
 from fastapi.responses import Response
 
 from labforge_core.api.rate_limit import limit
+from labforge_core.packs import PackError
 from labforge_core.schemas.api import GenerateRequest
 from labforge_core.services.generator import generate_zip
 from labforge_core.services.validator import validate_topology
@@ -63,13 +64,19 @@ async def generate(
             },
         )
 
-    archive = generate_zip(
-        payload.topology,
-        include_readme=payload.include_readme,
-        include_hosts_file=payload.include_hosts_file,
-        target=target,
-        publish=payload.publish,
-    )
+    try:
+        archive = generate_zip(
+            payload.topology,
+            include_readme=payload.include_readme,
+            include_hosts_file=payload.include_hosts_file,
+            target=target,
+            publish=payload.publish,
+        )
+    except PackError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail={"detail": str(exc), "code": "pack_error"},
+        ) from exc
     safe_name = re.sub(r"[^a-zA-Z0-9_-]+", "-", payload.topology.name.lower()).strip("-")
     suffix = "" if target == "vagrant" else f"-{target}"
     filename = f"labforge-{safe_name or 'lab'}{suffix}.zip"
@@ -78,3 +85,19 @@ async def generate(
         media_type="application/zip",
         headers={"Content-Disposition": f'attachment; filename="{filename}"'},
     )
+
+
+@router.post("/estimate")
+def estimate_route(payload: GenerateRequest) -> dict[str, object]:
+    """Planning figures for a topology: downloads, memory, disk, time, and whether this computer can take it."""
+    from labforge_core.services.estimate import estimate
+    from labforge_core.settings import get_settings
+
+    try:
+        from labforge_core.services import images
+
+        goldens = [{"name": e["name"], "os": e["os"]} for e in images.list_images().get("images", [])
+                   if e.get("kind") == "golden" and e.get("status") == "ready" and e.get("os")]
+    except Exception:  # no Docker means no golden images, not a failed estimate
+        goldens = []
+    return estimate(payload.topology, get_settings().workspace_root, goldens=goldens)

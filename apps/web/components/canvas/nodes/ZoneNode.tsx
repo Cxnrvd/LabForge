@@ -2,12 +2,10 @@
 
 import * as React from "react";
 import { NodeResizer, type NodeProps } from "@xyflow/react";
-import { Pencil, Trash2 } from "lucide-react";
 
 import { Input } from "@/components/ui/input";
 import { useLabLive } from "@/lib/canvas/use-lab-live";
 import { useTopologyStore, type FlowZoneData } from "@/lib/store/topology-store";
-import { cn } from "@/lib/utils/cn";
 import type { Zone, ZoneKind, ZoneShape } from "@labforge/schema";
 
 /** Tint by kind. Zones without a kind keep the colour they were saved with. */
@@ -55,7 +53,6 @@ function labelOffset(shape: ZoneShape, w: number, h: number): { left: number; to
 
 export function ZoneNode({ data, selected, width, height }: NodeProps) {
   const { zone } = data as FlowZoneData;
-  const removeZone = useTopologyStore((s) => s.removeZone);
   const updateZone = useTopologyStore((s) => s.updateZone);
   const live = useLabLive();
   const [editing, setEditing] = React.useState(false);
@@ -67,7 +64,6 @@ export function ZoneNode({ data, selected, width, height }: NodeProps) {
   const tint = zoneTint(zone);
   const d = React.useMemo(() => zonePath(zone.shape, w, h), [zone.shape, w, h]);
   const off = labelOffset(zone.shape, w, h);
-  const dashed = zone.shape === "cloud";
 
   const commit = (): void => {
     setEditing(false);
@@ -87,11 +83,11 @@ export function ZoneNode({ data, selected, width, height }: NodeProps) {
         <path
           d={d}
           fill={tint}
-          fillOpacity={zone.opacity}
+          fillOpacity={0.06}
           stroke={tint}
-          strokeOpacity={selected ? 0.9 : 0.6}
-          strokeWidth={selected ? 2 : 1.5}
-          strokeDasharray={dashed ? "6 4" : undefined}
+          strokeOpacity={selected ? 1 : 0.8}
+          strokeWidth={selected ? 2 : 1}
+          strokeDasharray="5 4"
         />
       </svg>
 
@@ -115,53 +111,22 @@ export function ZoneNode({ data, selected, width, height }: NodeProps) {
           <button
             type="button"
             onClick={() => setEditing(true)}
-            className="nodrag rounded-md border border-border bg-background/90 px-2 py-0.5 text-[11px] font-semibold text-foreground shadow-sm hover:bg-background"
+            className="nodrag rounded px-0.5 text-xs font-semibold text-ink hover:bg-bg-2"
           >
             {zone.label || "Zone"}
           </button>
         )}
         {zone.cidr && (
-          <span className="rounded border border-border bg-background/90 px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
+          <span className="font-mono text-[11px] text-ink-mute">
             {zone.cidr}
           </span>
         )}
+        {zone.separate_network && zone.cidr && <span className="rounded-full border border-line-2 px-1.5 text-[10px] text-ink-mute">subnet</span>}
         {live && (
-          <span className="inline-flex items-center gap-1 rounded-full border border-[hsl(var(--ok)/0.4)] bg-background/90 px-1.5 py-0.5 text-[9px] font-semibold text-[hsl(var(--ok))]">
-            <span className="h-1.5 w-1.5 rounded-full bg-[hsl(var(--ok))]" />
+          <span className="inline-flex items-center gap-1 rounded-full border border-[color-mix(in_srgb,var(--ok)_40%,transparent)] bg-background/90 px-1.5 py-0.5 text-[9px] font-semibold text-[var(--ok)]">
+            <span className="h-1.5 w-1.5 rounded-full bg-[var(--ok)]" />
             LIVE
           </span>
-        )}
-        {selected && (
-          <>
-            <button
-              type="button"
-              onClick={() => setEditing(true)}
-              className={cn("nodrag rounded-md border border-border bg-background/90 p-1 text-muted-foreground hover:text-foreground")}
-              aria-label="Edit zone label"
-            >
-              <Pencil className="h-3 w-3" />
-            </button>
-            <select
-              aria-label="Zone kind"
-              value={zone.kind ?? ""}
-              onChange={(e) => updateZone(zone.id, (z) => ({ ...z, kind: (e.target.value || null) as ZoneKind | null }))}
-              className="nodrag h-6 rounded-md border border-border bg-background/90 px-1 text-[10px] text-foreground"
-            >
-              <option value="">No tint</option>
-              <option value="external">External</option>
-              <option value="corporate">Corporate</option>
-              <option value="security">Security</option>
-              <option value="subnet">Subnet</option>
-            </select>
-            <button
-              type="button"
-              onClick={() => removeZone(zone.id)}
-              className="nodrag rounded-md border border-border bg-background/90 p-1 text-muted-foreground hover:text-destructive"
-              aria-label="Delete zone"
-            >
-              <Trash2 className="h-3 w-3" />
-            </button>
-          </>
         )}
       </div>
     </div>

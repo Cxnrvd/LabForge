@@ -1,0 +1,13 @@
+attack_technique: T1082
+display_name: System Information Discovery
+atomic_tests:
+  - name: Read system and kernel details
+    description: Collects the operating system, kernel and hardware details.
+    supported_platforms: [linux]
+    executor:
+      name: sh
+      command: |
+        uname -a
+        cat /etc/os-release
+        (lscpu || cat /proc/cpuinfo) 2>/dev/null | head -n 20
+        free -m 2>/dev/null || true

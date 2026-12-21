@@ -5,7 +5,7 @@
 # 8u181 (before the 8u191 change that disabled remote JNDI class loading by
 # default, which would otherwise make the lab inert). It is fetched as a
 # tarball rather than a guessed base-image tag, matching the same pinned
-# build the Vagrant/VirtualBox path uses (provisioners/scripts/cve-2021-44228.sh),
+# build the cve-2021-44228 Vulnerability Pack uses (packs/library/cve-2021-44228),
 # so both providers run the same, real target.
 FROM debian:bookworm-slim
 

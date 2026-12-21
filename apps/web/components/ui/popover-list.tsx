@@ -14,7 +14,7 @@ export interface PopoverListItem {
   tone?: "default" | "warn" | "bad" | "ok";
 }
 
-const DOT = { default: "bg-muted-foreground", warn: "bg-[hsl(var(--warn))]", bad: "bg-destructive", ok: "bg-[hsl(var(--ok))]" } as const;
+const DOT = { default: "bg-muted-foreground", warn: "bg-[var(--warn)]", bad: "bg-destructive", ok: "bg-[var(--ok)]" } as const;
 
 /** A trigger that opens a list of rows. The canvas validation pill uses it. */
 export function PopoverList({

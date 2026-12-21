@@ -41,3 +41,20 @@ export function timeSince(iso: string): string {
   if (h < 24) return `${h}h ${String(m % 60).padStart(2, "0")}m`;
   return `${Math.floor(h / 24)}d ${String(h % 24).padStart(2, "0")}h`;
 }
+
+/** Which filter group a lab belongs to on the labs list. A paused lab is neither running nor stopped. */
+export type LabGroup = "running" | "paused" | "halted" | "failed";
+
+export function labGroup(status: string): LabGroup {
+  if (status.toLowerCase() === "paused") return "paused";
+  const b = labBucket(status);
+  return b === "provisioning" ? "running" : b;
+}
+
+/** What the main button on a lab row says. Running and building labs open the monitor instead. */
+export function labRowAction(status: string): "Open" | "Resume" | "Retry" | "Start" {
+  const g = labGroup(status);
+  if (g === "running") return "Open";
+  if (g === "paused") return "Resume";
+  return g === "failed" ? "Retry" : "Start";
+}

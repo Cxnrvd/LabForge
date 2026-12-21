@@ -25,6 +25,7 @@ import { Segmented } from "@/components/ui/segmented";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { DataTable, Td } from "@/components/ui/table";
 import { useSettings, useSummary, useTemplates } from "@/lib/api/hooks";
+import { formatGb, useFit } from "@/lib/api/system";
 import {
   formatSize,
   useImageActions,
@@ -138,6 +139,8 @@ export default function SetupGuidePage(): React.JSX.Element {
   const [step, setStep] = React.useState(0);
   const [picked, setPicked] = React.useState(false);
   const [acked, setAcked] = React.useState(false);
+  const [chosen, setChosen] = React.useState<string | null>(null);
+  const fitQ = useFit();
 
   React.useEffect(() => {
     setOs(detectOs());
@@ -155,7 +158,10 @@ export default function SetupGuidePage(): React.JSX.Element {
 
   const templates = templatesQ.data ?? [];
   const starter =
-    templates.find((t) => t.id === STARTER_TEMPLATE) ?? templates[0] ?? null;
+    templates.find((t) => t.id === chosen) ??
+    templates.find((t) => t.id === STARTER_TEMPLATE) ??
+    templates[0] ??
+    null;
 
   const images: ImageEntry[] = React.useMemo(
     () =>
@@ -252,7 +258,7 @@ export default function SetupGuidePage(): React.JSX.Element {
             </p>
           </div>
 
-          <div className="grid gap-4 lg:grid-cols-[260px_minmax(0,1fr)]">
+          <div className="grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-[260px_minmax(0,1fr)]">
             <nav
               aria-label="Setup steps"
               className="self-start rounded-xl border border-border bg-card p-2"
@@ -285,7 +291,7 @@ export default function SetupGuidePage(): React.JSX.Element {
                         className={cn(
                           "grid h-6 w-6 flex-none place-items-center rounded-full border font-mono text-[11px] font-semibold",
                           s.done
-                            ? "border-[hsl(var(--ok))] bg-[hsl(var(--ok))] text-white"
+                            ? "border-[var(--ok)] bg-[var(--ok)] text-white"
                             : i === step
                               ? "border-foreground"
                               : "border-border",
@@ -406,11 +412,77 @@ export default function SetupGuidePage(): React.JSX.Element {
                   <div>
                     <h2 className="text-base font-semibold">Download images</h2>
                     <p className="text-sm text-muted-foreground">
-                      Only fetch what your first lab needs
-                      {starter ? ` (${starter.name})` : ""}. Large Windows
-                      images can wait.
+                      Pick a template and LabForge downloads only the images it
+                      needs. Large Windows images can wait.
                     </p>
                   </div>
+                  {fitQ.data && (
+                    <>
+                      <section aria-labelledby="ob-computer" className="space-y-2">
+                        <h3 id="ob-computer" className="text-sm font-semibold">
+                          Your computer
+                        </h3>
+                        <dl className="grid gap-2 sm:grid-cols-3">
+                          {[
+                            [
+                              "CPU",
+                              fitQ.data.cpu.model
+                                ? `${fitQ.data.cpu.model}${fitQ.data.cpu.cores ? `, ${fitQ.data.cpu.cores} cores` : ""}`
+                                : fitQ.data.cpu.cores
+                                  ? `${fitQ.data.cpu.cores} cores`
+                                  : "Not reported",
+                            ],
+                            ["RAM", fitQ.data.ram_total_mb ? formatGb(fitQ.data.ram_total_mb) : "Not reported"],
+                            [
+                              "Free disk",
+                              fitQ.data.disk_free_gb != null ? `${Math.round(fitQ.data.disk_free_gb)} GB` : "Not reported",
+                            ],
+                          ].map(([k, v]) => (
+                            <div key={k} className="rounded-md border border-border px-3 py-2">
+                              <dt className="text-xs text-muted-foreground">{k}</dt>
+                              <dd className="text-sm font-medium">{v}</dd>
+                            </div>
+                          ))}
+                        </dl>
+                        {fitQ.data.max_machines != null && (
+                          <p className="text-xs text-muted-foreground">
+                            Good for labs up to {fitQ.data.max_machines}{" "}
+                            {fitQ.data.max_machines === 1 ? "machine" : "machines"}.
+                          </p>
+                        )}
+                      </section>
+                      <section aria-labelledby="ob-fit" className="space-y-2">
+                        <h3 id="ob-fit" className="text-sm font-semibold">
+                          Templates that fit
+                        </h3>
+                        <ul className="divide-y divide-border rounded-lg border border-border">
+                          {fitQ.data.templates.map((t) => (
+                            <li key={t.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2">
+                              <div className="min-w-0 flex-1">
+                                <div className="truncate text-sm font-medium">{t.name}</div>
+                                <div className="text-xs text-muted-foreground">
+                                  {t.machines} {t.machines === 1 ? "machine" : "machines"} · {formatGb(t.ram_mb)}
+                                </div>
+                              </div>
+                              <StatusBadge
+                                state={t.fits ? "ok" : "warn"}
+                                label={t.fits ? "Fits" : t.reason === "disk" ? "Needs more disk" : "Needs more memory"}
+                                size="sm"
+                              />
+                              <Button
+                                size="sm"
+                                variant={starter?.id === t.id ? "default" : "outline"}
+                                aria-pressed={starter?.id === t.id}
+                                onClick={() => setChosen(t.id)}
+                              >
+                                {starter?.id === t.id ? "Selected" : "Use template"}
+                              </Button>
+                            </li>
+                          ))}
+                        </ul>
+                      </section>
+                    </>
+                  )}
                   {engineDown ? (
                     <Callout tone="warn" title="Docker is not answering">
                       Start Docker, then come back. Image status is unknown

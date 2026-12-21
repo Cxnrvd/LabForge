@@ -7,6 +7,7 @@
  */
 
 import * as React from "react";
+import Link from "next/link";
 import { useTheme } from "next-themes";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -725,6 +726,24 @@ export default function SettingsPage(): React.ReactElement {
                 </li>
               ))}
             </ul>
+            <p className="mb-1 mt-4 px-2.5 text-xs font-medium text-ink-mute">More settings</p>
+            <ul className="space-y-0.5 text-sm">
+              {[
+                ["Providers", "/settings/providers"],
+                ["Sources", "/settings/sources"],
+                ["API", "/settings/api"],
+                ["Storage", "/settings/storage"],
+                ["Downloads and mirror", "/settings/mirror"],
+                ["Limits", "/settings/limits"],
+                ["Notifications", "/settings/notifications"],
+              ].map(([label, href]) => (
+                <li key={href}>
+                  <Link href={href!} className="block rounded-md px-2.5 py-1.5 text-muted-foreground hover:bg-muted hover:text-foreground">
+                    {label}
+                  </Link>
+                </li>
+              ))}
+            </ul>
           </nav>
 
           <div className="min-w-0 flex-1 space-y-5 pb-6">
@@ -1275,6 +1294,17 @@ export default function SettingsPage(): React.ReactElement {
                   </dd>
                   <dd className="break-all font-mono text-xs">
                     {workspaceQ.data?.path ?? "..."}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="font-medium">Downloads and mirror</dt>
+                  <dd className="text-xs text-muted-foreground">
+                    The pinned files packs download, kept on this machine, and air-gapped mode.
+                  </dd>
+                  <dd className="text-xs">
+                    <Link href="/settings/mirror" className="text-info-fg hover:underline">
+                      Open downloads and mirror
+                    </Link>
                   </dd>
                 </div>
               </dl>

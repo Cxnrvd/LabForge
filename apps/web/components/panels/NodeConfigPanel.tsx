@@ -1,6 +1,8 @@
 "use client";
 
 import * as React from "react";
+import { StampDialog } from "@/components/canvas/StampDialog";
+import { StartupSection } from "@/components/panels/StartupSection";
 import { Copy, Eye, EyeOff, Plus, Trash2, X } from "lucide-react";
 import { useShallow } from "zustand/react/shallow";
 
@@ -26,6 +28,8 @@ import { Separator } from "@/components/ui/separator";
 import { CVESearchPanel } from "./CVESearchPanel";
 import { IconPicker } from "./IconPicker";
 import { NodeAttackTagsPanel } from "./NodeAttackTagsPanel";
+import { NodePacksPanel } from "./NodePacksPanel";
+import { IpField } from "./IpField";
 import { VendorIconInner } from "@/components/icons/VendorIcon";
 import {
   encodeRole,
@@ -41,6 +45,7 @@ import {
 } from "@labforge/schema";
 import {
   findIssuesForNode,
+  isZone,
   useTopologyStore,
   type FlowNode,
 } from "@/lib/store/topology-store";
@@ -162,11 +167,16 @@ export function NodeConfigPanel() {
   const updateNodeConfig = useTopologyStore((s) => s.updateNodeConfig);
   const removeNode = useTopologyStore((s) => s.removeNode);
   const duplicateNode = useTopologyStore((s) => s.duplicateNode);
+  const [stamping, setStamping] = React.useState<string | null>(null);
   const fromDefault = useTopologyStore((s) => {
     const n = s.nodes.find((x) => x.id === s.selectedNodeId);
     return !!n && n.type !== "zone" && (n as FlowNode).data.credsFromDefault === true;
   });
   const netMeta = useTopologyStore((s) => s.meta.network_cidr);
+  const zoneNames = useTopologyStore(
+    useShallow((s) => Object.fromEntries(s.nodes.filter(isZone).map((n) => [n.id, n.data.zone.label || n.id]))),
+  );
+  const provider = useTopologyStore((s) => s.meta.provider);
   const setSelectedNode = useTopologyStore((s) => s.setSelectedNode);
   const issues = useTopologyStore(
     useShallow((s) =>
@@ -257,6 +267,9 @@ export function NodeConfigPanel() {
               <Copy className="mr-2 h-4 w-4" />
               Duplicate
             </Button>
+            <Button variant="outline" onClick={() => setStamping(selectedId)}>
+              Stamp copies…
+            </Button>
           </>
         }
       >
@@ -269,10 +282,11 @@ export function NodeConfigPanel() {
         )}
 
         <Tabs defaultValue="general">
-          <TabsList className="mb-3 grid w-full grid-cols-7 [&>button]:px-1 [&>button]:text-xs">
+          <TabsList className="mb-3 flex w-full justify-start overflow-x-auto [&>button]:shrink-0 [&>button]:px-2 [&>button]:text-xs">
             <TabsTrigger value="general">General</TabsTrigger>
             <TabsTrigger value="network">Net</TabsTrigger>
             <TabsTrigger value="cves">CVEs</TabsTrigger>
+            <TabsTrigger value="packs">Packs</TabsTrigger>
             <TabsTrigger value="roles">Roles</TabsTrigger>
             <TabsTrigger value="vendors">Vendors</TabsTrigger>
             <TabsTrigger value="attack">Attack</TabsTrigger>
@@ -322,8 +336,8 @@ export function NodeConfigPanel() {
                 </div>
                 <Separator />
                 <div className="grid gap-2">
-                  <Label>
-                    Memory ({(node.config.memory_mb / 1024).toFixed(1)} GB)
+                  <Label className="flex justify-between">
+                    Memory <span className="font-mono text-ink-mute">{(node.config.memory_mb / 1024).toFixed(1)} GB</span>
                   </Label>
                   <Slider
                     min={512}
@@ -336,7 +350,7 @@ export function NodeConfigPanel() {
                   />
                 </div>
                 <div className="grid gap-2">
-                  <Label>CPUs ({node.config.cpus})</Label>
+                  <Label className="flex justify-between">CPUs <span className="font-mono text-ink-mute">{node.config.cpus}</span></Label>
                   <Slider
                     min={1}
                     max={8}
@@ -350,22 +364,7 @@ export function NodeConfigPanel() {
               </TabsContent>
 
               <TabsContent value="network" className="space-y-4">
-                <div className="grid gap-2">
-                  <Label htmlFor="ip">IP address</Label>
-                  <p className="-mt-1 flex items-center gap-2 text-[11px] text-muted-foreground">
-                    <span>
-                      Network <span className="font-mono">{netMeta}</span>
-                    </span>
-                    {netMeta === (getWorkspaceDefaults()?.network_defaults ?? BUILTIN_NETWORK).cidr && <Chip className="h-5 px-2 text-[10px]">default</Chip>}
-                  </p>
-                  <Input
-                    id="ip"
-                    value={node.config.ip}
-                    onChange={(e) => update((c) => ({ ...c, ip: e.target.value }))}
-                    placeholder={`e.g. ${netMeta.split("/")[0]!.replace(/\.0$/, ".10")}`}
-                    className="font-mono"
-                  />
-                </div>
+                <IpField node={node} update={update} />
                 <div className="grid gap-2">
                   <Label htmlFor="gateway" className="flex items-center gap-2">
                     Gateway
@@ -384,6 +383,24 @@ export function NodeConfigPanel() {
                     className="font-mono"
                   />
                 </div>
+                {node.config.interfaces.length > 0 && (
+                  <div className="grid gap-2">
+                    <Label>Interfaces</Label>
+                    <ul className="m-0 list-none space-y-1 p-0 font-mono text-xs">
+                      <li className="flex justify-between rounded border border-line px-2 py-1">
+                        <span className="text-ink-mute">lab network</span>
+                        <span>{node.config.ip}</span>
+                      </li>
+                      {node.config.interfaces.map((i) => (
+                        <li key={i.zone_id} className="flex justify-between rounded border border-line px-2 py-1">
+                          <span className="text-ink-mute">{zoneNames[i.zone_id] ?? i.zone_id}</span>
+                          <span>{i.ip}</span>
+                        </li>
+                      ))}
+                    </ul>
+                    <p className="text-[11px] text-ink-mute">One leg in each separate network. This machine forwards traffic between them.</p>
+                  </div>
+                )}
                 <div className="grid gap-2">
                   <Label htmlFor="vlan">VLAN tag</Label>
                   <Input
@@ -396,11 +413,21 @@ export function NodeConfigPanel() {
                         vlan: e.target.value === "" ? null : Number(e.target.value),
                       }))
                     }
-                    placeholder="optional"
+                    placeholder="None"
                     min={1}
                     max={4094}
                   />
                 </div>
+                <StartupSection
+                  nodeId={selectedId}
+                  config={{
+                    hostname: node.config.hostname,
+                    start_after: node.config.start_after ?? [],
+                    start_wait: node.config.start_wait ?? "up",
+                    start_delay_seconds: node.config.start_delay_seconds ?? 30,
+                  }}
+                  onChange={(p) => update((c) => ({ ...c, ...p }))}
+                />
               </TabsContent>
 
               <TabsContent value="cves" className="h-[60vh]">
@@ -414,6 +441,18 @@ export function NodeConfigPanel() {
                   onRemove={(cve) =>
                     update((c) => ({ ...c, cves: c.cves.filter((x) => x !== cve) }))
                   }
+                />
+              </TabsContent>
+
+              <TabsContent value="packs">
+                <NodePacksPanel
+                  packs={node.config.packs ?? []}
+                  cves={node.config.cves}
+                  roles={node.config.roles}
+                  provider={provider}
+                  issues={issues.map((i) => i.message)}
+                  os={node.config.os}
+                  onChange={(next) => update((c) => ({ ...c, packs: next }))}
                 />
               </TabsContent>
 
@@ -673,6 +712,7 @@ export function NodeConfigPanel() {
         selected={node.config.roles.map((r: string) => parseRole(r).id)}
         onToggle={togglePicker}
       />
+      <StampDialog nodeId={stamping} onClose={() => setStamping(null)} />
     </>
   );
 }

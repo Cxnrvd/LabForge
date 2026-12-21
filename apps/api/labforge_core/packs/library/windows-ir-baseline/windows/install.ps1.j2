@@ -1,0 +1,43 @@
+# Windows IR telemetry baseline (built-in features only; nothing is downloaded).
+$ErrorActionPreference = 'Stop'
+
+# Advanced audit policy: subcategory settings must override the legacy category policy.
+New-Item -Path 'HKLM:\SYSTEM\CurrentControlSet\Control\Lsa' -Force | Out-Null
+Set-ItemProperty -Path 'HKLM:\SYSTEM\CurrentControlSet\Control\Lsa' -Name 'SCENoApplyLegacyAuditPolicy' -Value 1 -Type DWord
+$audit = @(
+  'Logon', 'Logoff', 'Account Lockout', 'Special Logon', 'Other Logon/Logoff Events',
+  'Process Creation', 'User Account Management', 'Security Group Management',
+  'Other Object Access Events', 'Security System Extension', 'Credential Validation',
+  'Kerberos Authentication Service', 'Kerberos Service Ticket Operations', 'Audit Policy Change'
+)
+foreach ($sub in $audit) {
+  & auditpol.exe /set /subcategory:"$sub" /success:enable /failure:enable | Out-Null
+  if ($LASTEXITCODE -ne 0) { Write-Warning "auditpol could not set '$sub'" }
+}
+
+# Command lines in 4688 process-creation events.
+$audit_key = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System\Audit'
+New-Item -Path $audit_key -Force | Out-Null
+Set-ItemProperty -Path $audit_key -Name 'ProcessCreationIncludeCmdLine_Enabled' -Value 1 -Type DWord
+
+# PowerShell logging.
+$ps = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\PowerShell'
+New-Item -Path "$ps\ScriptBlockLogging" -Force | Out-Null
+Set-ItemProperty -Path "$ps\ScriptBlockLogging" -Name 'EnableScriptBlockLogging' -Value 1 -Type DWord
+New-Item -Path "$ps\ModuleLogging\ModuleNames" -Force | Out-Null
+Set-ItemProperty -Path "$ps\ModuleLogging" -Name 'EnableModuleLogging' -Value 1 -Type DWord
+Set-ItemProperty -Path "$ps\ModuleLogging\ModuleNames" -Name '*' -Value '*'
+{% if params.transcripts %}
+New-Item -Path 'C:\ProgramData\LabForge\Transcripts' -ItemType Directory -Force | Out-Null
+New-Item -Path "$ps\Transcription" -Force | Out-Null
+Set-ItemProperty -Path "$ps\Transcription" -Name 'EnableTranscripting' -Value 1 -Type DWord
+Set-ItemProperty -Path "$ps\Transcription" -Name 'EnableInvocationHeader' -Value 1 -Type DWord
+Set-ItemProperty -Path "$ps\Transcription" -Name 'OutputDirectory' -Value 'C:\ProgramData\LabForge\Transcripts'
+{% endif %}
+
+# Bigger logs, so a workshop day is not overwritten.
+& wevtutil.exe sl Security /ms:{{ params.security_log_mb * 1048576 }}
+& wevtutil.exe sl 'Microsoft-Windows-PowerShell/Operational' /ms:268435456
+& wevtutil.exe sl System /ms:134217728
+
+Write-Host 'windows-ir-baseline: audit policy, command-line auditing and PowerShell logging enabled'

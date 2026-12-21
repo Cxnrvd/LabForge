@@ -30,6 +30,10 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { Input } from "@/components/ui/input";
 import { api, type TemplateSummary } from "@/lib/api/client";
 import { useTemplates } from "@/lib/api/hooks";
+import { CommunityTemplates } from "@/components/templates/CommunityTemplates";
+import { useCommunityTemplates } from "@/lib/api/community";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { UseTemplateDialog } from "@/components/templates/UseTemplateDialog";
 import type { LabConfig, NodeType } from "@labforge/schema";
 
 const DIFFICULTY_LABEL = {
@@ -259,9 +263,11 @@ function useFullTemplate(id: string): LabConfig | undefined {
 function TemplateCard({
   t,
   onPreview,
+  onUse,
 }: {
   t: TemplateSummary;
   onPreview: () => void;
+  onUse: () => void;
 }): React.ReactElement {
   const full = useFullTemplate(t.id);
   const ram = computeRamGb(full);
@@ -280,16 +286,17 @@ function TemplateCard({
         <div className="mt-auto flex flex-wrap items-center gap-1.5">
           <DifficultyBadge value={t.difficulty} />
           <Chip>
-            {t.node_count} {t.node_count === 1 ? "node" : "nodes"}
+            {t.node_count} {t.node_count === 1 ? "machine" : "machines"}
           </Chip>
           {ram !== null && <Chip>{ram} GB RAM</Chip>}
           {t.category && <Chip>{t.category}</Chip>}
+          {(t.chips ?? []).map((c) => (
+            <Chip key={c}>{c}</Chip>
+          ))}
         </div>
         <div className="flex gap-2">
-          <Button asChild size="sm">
-            <Link href={`/build?template=${encodeURIComponent(t.id)}`}>
-              Use template
-            </Link>
+          <Button size="sm" onClick={onUse}>
+            Use template
           </Button>
           <Button variant="outline" size="sm" onClick={onPreview}>
             Preview
@@ -303,9 +310,11 @@ function TemplateCard({
 function PreviewDialog({
   t,
   onClose,
+  onUse,
 }: {
   t: TemplateSummary | null;
   onClose: () => void;
+  onUse: () => void;
 }): React.ReactElement {
   const full = useFullTemplate(t?.id ?? "");
   const ram = computeRamGb(full);
@@ -325,7 +334,7 @@ function PreviewDialog({
             <div className="flex flex-wrap items-center gap-1.5">
               <DifficultyBadge value={t.difficulty} />
               {t.category && <Chip>{t.category}</Chip>}
-              <Chip>{t.node_count} nodes</Chip>
+              <Chip>{t.node_count} machines</Chip>
               <Chip>
                 {t.edge_count} {t.edge_count === 1 ? "link" : "links"}
               </Chip>
@@ -337,10 +346,8 @@ function PreviewDialog({
               <Button variant="outline" onClick={onClose}>
                 Close
               </Button>
-              <Button asChild>
-                <Link href={`/build?template=${encodeURIComponent(t.id)}`}>
-                  Use template
-                </Link>
+              <Button onClick={onUse}>
+                Use template
               </Button>
             </div>
           </>
@@ -353,9 +360,12 @@ function PreviewDialog({
 export default function TemplatesPage(): React.ReactElement {
   const { data: templates, isLoading } = useTemplates();
   const router = useRouter();
+  const [tab, setTab] = React.useState<string>("bundled");
+  const communityQ = useCommunityTemplates();
   const [category, setCategory] = React.useState<string>("all");
   const [query, setQuery] = React.useState<string>("");
   const [preview, setPreview] = React.useState<TemplateSummary | null>(null);
+  const [using, setUsing] = React.useState<TemplateSummary | null>(null);
 
   const all: TemplateSummary[] = React.useMemo(
     () => templates ?? [],
@@ -462,6 +472,19 @@ export default function TemplatesPage(): React.ReactElement {
           </Button>
         </div>
 
+        <Tabs value={tab} onValueChange={setTab} className="mb-4">
+          <TabsList aria-label="Template source">
+            <TabsTrigger value="bundled">Bundled {all.length}</TabsTrigger>
+            <TabsTrigger value="community">
+              Community{communityQ.data ? ` ${communityQ.data.length}` : ""}
+            </TabsTrigger>
+          </TabsList>
+        </Tabs>
+
+        {tab === "community" ? (
+          <CommunityTemplates query={query} />
+        ) : (
+        <>
         <div
           className="mb-5 flex flex-wrap gap-2"
           role="group"
@@ -496,12 +519,15 @@ export default function TemplatesPage(): React.ReactElement {
         ) : (
           <ul className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
             {visible.map((t) => (
-              <TemplateCard key={t.id} t={t} onPreview={() => setPreview(t)} />
+              <TemplateCard key={t.id} t={t} onPreview={() => setPreview(t)} onUse={() => setUsing(t)} />
             ))}
           </ul>
         )}
+        </>
+        )}
       </div>
-      <PreviewDialog t={preview} onClose={() => setPreview(null)} />
+      <PreviewDialog t={preview} onClose={() => setPreview(null)} onUse={() => { setUsing(preview); setPreview(null); }} />
+      <UseTemplateDialog templateId={using?.id ?? null} name={using?.name ?? ""} onClose={() => setUsing(null)} />
     </>
   );
 }

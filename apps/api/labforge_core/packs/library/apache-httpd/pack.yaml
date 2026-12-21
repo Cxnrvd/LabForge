@@ -1,0 +1,41 @@
+id: apache-httpd
+kind: product
+title: Apache HTTP Server (official image, pinned by digest)
+description: >
+  The upstream httpd image at a chosen 2.4.x release. Two switches reproduce the configuration
+  conditions that turn the 2.4.49/2.4.50 path-normalisation bugs into file read and code
+  execution: granting access to the filesystem root, and enabling CGI.
+params:
+  version:
+    type: version
+    default: "2.4.50"
+    values: ["2.4.49", "2.4.50"]
+  grant_root_access:
+    type: bool
+    default: false
+    description: Replace "Require all denied" on <Directory /> with "Require all granted"
+  enable_cgi:
+    type: bool
+    default: false
+    description: Load mod_cgid so /cgi-bin/ executes scripts
+matches:
+  - {vendor: apache, product: http_server, version_param: version}
+exposes:
+  - {port: 80, proto: http, label: Apache httpd}
+telemetry:
+  - "container stdout: access and error logs (docker compose logs <host>)"
+platforms:
+  docker:
+    build: docker
+    ports: [80]
+    healthcheck:
+      test: "bash -c 'exec 3<>/dev/tcp/127.0.0.1/80'"
+verify:
+  - type: command
+    name: "httpd is {{ params.version }}"
+    command: httpd -v
+    expect_regex: "Apache/{{ params.version }}"
+  - type: tcp
+    name: port 80 open
+    port: 80
+tags: [web]

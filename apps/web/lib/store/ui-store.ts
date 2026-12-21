@@ -9,6 +9,7 @@ interface UiState {
   protocolChips: boolean;
   arrowheads: boolean;
   attackPath: boolean;
+  rules: boolean;
   tool: "select" | "pan";
   set: (patch: Partial<Omit<UiState, "set">>) => void;
 }
@@ -20,6 +21,7 @@ export const useUiStore = create<UiState>()(
       protocolChips: true,
       arrowheads: false,
       attackPath: false,
+      rules: false,
       tool: "select",
       set: (patch) => set(patch),
     }),
@@ -31,6 +33,7 @@ export const useUiStore = create<UiState>()(
         protocolChips: s.protocolChips,
         arrowheads: s.arrowheads,
         attackPath: s.attackPath,
+        rules: s.rules,
       }),
     },
   ),

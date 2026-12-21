@@ -38,6 +38,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { EmptyState } from "@/components/ui/empty-state";
+import { EvidencePackDialog } from "@/components/labs/EvidencePackDialog";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { DataTable, Td, Th } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -46,6 +47,7 @@ import { api, type ApiError, type LabEndpoint } from "@/lib/api/client";
 import { pickIsoSymbol } from "@/lib/icons/iso";
 import { useLabActions } from "@/lib/lab-actions";
 import { labBucket, timeAgo } from "@/lib/labs";
+import { expiryMachines } from "@/lib/lab-insights";
 import { effectiveNodeState } from "@/lib/node-actions";
 import { OS_LABELS, type LabConfig, type TopologyNode } from "@labforge/schema";
 
@@ -157,6 +159,16 @@ function Inner(): React.ReactElement {
     refetchInterval: 6000,
     retry: 0,
   });
+  const insightQ = useQuery({
+    queryKey: ["lab-insights"],
+    queryFn: () => api.labInsights(),
+    enabled,
+    refetchInterval: 30_000,
+    retry: 0,
+  });
+  const insight = insightQ.data?.find((i) => i.id === id);
+  const [evidenceOpen, setEvidenceOpen] = React.useState(false);
+  const [rebuildOpen, setRebuildOpen] = React.useState(false);
   const epQ = useQuery<LabEndpoint[]>({
     queryKey: ["lab-endpoints", id],
     queryFn: () => api.labEndpoints(id),
@@ -201,6 +213,18 @@ function Inner(): React.ReactElement {
     },
     onError: (e) =>
       toast.error("Could not delete the lab", { description: e.detail }),
+  });
+
+  const rebuild = useMutation<unknown, ApiError>({
+    mutationFn: async () => api.buildLab(await api.getLabTopology(id), { replace: true }),
+    onSuccess: () => {
+      toast.success("Rebuilding the lab", { description: "Follow it on the Monitor page." });
+      setRebuildOpen(false);
+      void qc.invalidateQueries({ queryKey: ["labs"] });
+      void qc.invalidateQueries({ queryKey: ["lab-insights"] });
+      router.push(`/monitor/${id}`);
+    },
+    onError: (e) => toast.error("Could not rebuild the lab", { description: e.detail }),
   });
 
   if (!enabled) {
@@ -256,7 +280,14 @@ function Inner(): React.ReactElement {
           <Chip>{lab.provider}</Chip>
           {topo && <Chip mono>{topo.network_cidr}</Chip>}
           <p className="basis-full text-sm text-muted-foreground">
-            {`${lab.provider}, ${nodes.length} ${nodes.length === 1 ? "node" : "nodes"}${topo ? `, ${topo.network_cidr}` : ""}. Last change ${timeAgo(lab.updated_at) || "unknown"}.`}
+            {`${lab.provider}, ${nodes.length} ${nodes.length === 1 ? "machine" : "machines"}${topo ? `, ${topo.network_cidr}` : ""}. Last change ${timeAgo(lab.updated_at) || "unknown"}.`}
+            {insight?.template && (
+              <>
+                {" "}
+                From template {insight.template.name} v{insight.template.version}
+                {insight.template.update_available && ` · v${insight.template.latest_version} available`}
+              </>
+            )}
           </p>
           <div className="ml-auto flex flex-wrap gap-2">
             {bucket === "running" && (
@@ -299,6 +330,9 @@ function Inner(): React.ReactElement {
                 Monitor
               </Link>
             </Button>
+            <Button variant="outline" onClick={() => setEvidenceOpen(true)}>
+              Export evidence pack…
+            </Button>
             <Button asChild variant="outline">
               <Link
                 href={`/build?topology=${encodeURIComponent(lab.topology_slug)}`}
@@ -309,11 +343,69 @@ function Inner(): React.ReactElement {
           </div>
         </div>
 
+        {insight?.template?.update_available && (
+          <Callout
+            tone="info"
+            title="Template update available"
+            className="mb-3"
+            action={
+              <Button asChild size="sm" variant="outline">
+                <Link href={`/labs/${id}/template-diff`}>See what changed</Link>
+              </Button>
+            }
+          >
+            From template {insight.template.name} v{insight.template.version}. Version{" "}
+            {insight.template.latest_version} is available.
+          </Callout>
+        )}
+        {insight?.eval_expiry?.show && (
+          <Callout
+            tone={insight.eval_expiry.expired ? "bad" : "warn"}
+            title={
+              insight.eval_expiry.expired
+                ? "Windows evaluation has expired"
+                : `Windows evaluation expires in ${insight.eval_expiry.days_left} ${insight.eval_expiry.days_left === 1 ? "day" : "days"}`
+            }
+            className="mb-3"
+            action={
+              <Button size="sm" variant="outline" onClick={() => setRebuildOpen(true)}>
+                Rebuild with a fresh image
+              </Button>
+            }
+          >
+            {expiryMachines(insight.eval_expiry)} {insight.eval_expiry.machines.length === 1 ? "uses" : "use"} a Windows
+            evaluation image. After that {insight.eval_expiry.machines.length === 1 ? "it stops" : "they stop"} starting.
+          </Callout>
+        )}
+        <EvidencePackDialog
+          lab={evidenceOpen ? { id, name: lab.name } : null}
+          onOpenChange={setEvidenceOpen}
+        />
+        <Dialog open={rebuildOpen} onOpenChange={setRebuildOpen}>
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle>Rebuild {lab.name} with a fresh image</DialogTitle>
+              <DialogDescription>
+                The current machines and their data are destroyed first, then the lab is built again from its
+                topology. Export anything you want to keep before you start.
+              </DialogDescription>
+            </DialogHeader>
+            <DialogFooter>
+              <Button variant="ghost" onClick={() => setRebuildOpen(false)}>
+                Cancel
+              </Button>
+              <Button disabled={rebuild.isPending} onClick={() => rebuild.mutate()}>
+                Rebuild lab
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+
         <Tabs value={tab} onValueChange={setTab}>
           <TabsList className="mb-5">
             <TabsTrigger value="overview">Overview</TabsTrigger>
             <TabsTrigger value="nodes">
-              Nodes{nodes.length > 0 ? ` (${nodes.length})` : ""}
+              Machines{nodes.length > 0 ? ` (${nodes.length})` : ""}
             </TabsTrigger>
             <TabsTrigger value="topology">Topology</TabsTrigger>
             <TabsTrigger value="activity">Activity</TabsTrigger>
@@ -328,7 +420,7 @@ function Inner(): React.ReactElement {
                 hint={`last change ${timeAgo(lab.updated_at) || "unknown"}`}
               />
               <Tile
-                label="Nodes"
+                label="Machines"
                 value={
                   vms.length > 0 ? `${running} / ${nodes.length}` : nodes.length
                 }
@@ -341,18 +433,18 @@ function Inner(): React.ReactElement {
               <Tile
                 label="Memory"
                 value={`${(ramMb / 1024).toFixed(1)} GB`}
-                hint="allocated to nodes"
+                hint="allocated to machines"
               />
               <Tile
                 label="Pinned CVEs"
                 value={pinnedCves}
-                hint="across all nodes"
+                hint="across all machines"
               />
             </div>
 
             <section className="rounded-xl border border-border bg-card p-4">
               <div className="mb-3 flex items-center justify-between">
-                <h2 className="text-sm font-semibold">Nodes</h2>
+                <h2 className="text-sm font-semibold">Machines</h2>
                 <Button
                   variant="ghost"
                   size="sm"
@@ -363,7 +455,7 @@ function Inner(): React.ReactElement {
               </div>
               {nodes.length === 0 ? (
                 <p className="text-sm text-muted-foreground">
-                  This lab has no nodes.
+                  This lab has no machines.
                 </p>
               ) : (
                 <ul className="flex flex-wrap gap-4">
@@ -401,7 +493,7 @@ function Inner(): React.ReactElement {
             <section className="rounded-xl border border-border bg-card p-4">
               <h2 className="mb-1 text-sm font-semibold">Reach this lab</h2>
               <p className="mb-3 text-xs text-muted-foreground">
-                Addresses on this computer, and the login each node uses.
+                Addresses on this computer, and the login each machine uses.
               </p>
               {endpoints.length === 0 ? (
                 <p className="text-sm text-muted-foreground">
@@ -452,14 +544,14 @@ function Inner(): React.ReactElement {
           <TabsContent value="nodes">
             {nodes.length === 0 ? (
               <EmptyState
-                title="No nodes"
-                description="This lab has no nodes yet."
+                title="No machines"
+                description="This lab has no machines yet."
               />
             ) : (
               <DataTable>
                 <thead>
                   <tr>
-                    <Th>Node</Th>
+                    <Th>Machine</Th>
                     <Th>Image</Th>
                     <Th>IP</Th>
                     <Th>Login</Th>

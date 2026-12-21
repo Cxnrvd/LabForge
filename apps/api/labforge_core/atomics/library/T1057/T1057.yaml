@@ -1,0 +1,15 @@
+attack_technique: T1057
+display_name: Process Discovery
+atomic_tests:
+  - name: List running processes
+    description: Reads the process list, the way an attacker looks for security tools.
+    supported_platforms: [linux]
+    executor:
+      name: sh
+      command: |
+        ps aux | head -n #{lines}
+    input_arguments:
+      lines:
+        description: How many lines to print
+        type: integer
+        default: "40"

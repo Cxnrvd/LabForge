@@ -340,10 +340,10 @@
   font-size: 11px; font-weight: 600; padding: 4px 10px; border-radius: 999px;
   background: var(--d10-bg-elev-3); color: var(--d10-fg-dim); white-space: nowrap;
 }
-.lf .chip.ok { background: rgba(var(--d10-ok-rgb), 0.14); color: var(--d10-ok); }
-.lf .chip.warn { background: rgba(194, 87, 12, 0.14); color: var(--d10-warn); }
-.lf .chip.err { background: rgba(204, 47, 47, 0.14); color: var(--d10-err); }
-.lf .chip.info { background: rgba(var(--d10-accent-rgb), 0.14); color: var(--d10-accent); }
+.lf .chip.ok { background: rgba(var(--d10-ok-rgb), 0.14); color: var(--ok-fg); }
+.lf .chip.warn { background: rgba(194, 87, 12, 0.14); color: var(--warn-fg); }
+.lf .chip.err { background: rgba(204, 47, 47, 0.14); color: var(--err-fg); }
+.lf .chip.info { background: rgba(var(--d10-accent-rgb), 0.14); color: var(--info-fg); }
 .lf .float-card {
   grid-row: 1 / span 2;
   grid-column: 3;
@@ -456,7 +456,7 @@ body { background-color: var(--page-bg); }
 html.dark ::selection { background: rgba(90, 169, 224, 0.32); }
 /* Keyboard focus: a thin accent ring on things you can press. Text inputs already change border. */
 :where(a, button, [role="button"], [role="tab"], summary, select, [tabindex]:not([tabindex="-1"])):focus-visible {
-  outline: 2px solid hsl(var(--ring) / 0.7);
+  outline: 2px solid color-mix(in srgb, var(--info) 70%, transparent);
   outline-offset: 1px;
 }
 :where(input, textarea, [cmdk-input]):focus-visible { outline: none; }
@@ -480,6 +480,6 @@ html.dark ::selection { background: rgba(90, 169, 224, 0.32); }
   background: var(--d10-bg-elev-1); color: var(--d10-fg); border: 1px solid var(--d10-border-strong);
   border-radius: 8px; padding: 7px 10px; font: inherit; font-size: 13px;
 }
-.lf select:focus-visible, .lf input[type="number"]:focus-visible { outline: 2px solid hsl(var(--ring) / 0.5); outline-offset: 0; }
+.lf select:focus-visible, .lf input[type="number"]:focus-visible { outline: 2px solid color-mix(in srgb, var(--info) 50%, transparent); outline-offset: 0; }
 .lf .mtable td.nm { white-space: normal; max-width: 380px; }
 .lf .mtable td.cell-wrap { max-width: 340px; }

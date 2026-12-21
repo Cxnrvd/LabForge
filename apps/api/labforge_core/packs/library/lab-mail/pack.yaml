@@ -1,0 +1,38 @@
+id: lab-mail
+kind: product
+title: Lab mail server (Mailpit, pinned by digest)
+description: >
+  SMTP on port 1025 that accepts mail for any address and keeps every message, with a web
+  inbox and REST API on port 8025. Phishing lures and scenario steps deliver here, so mail
+  never leaves the lab and every message is evidence an analyst can open.
+fidelity: real
+params:
+  max_messages:
+    type: int
+    default: 5000
+    description: Oldest messages are dropped past this many
+exposes:
+  - {port: 1025, proto: smtp, label: SMTP}
+  - {port: 8025, proto: http, label: Webmail and API}
+telemetry:
+  - "web inbox: http://<host>:8025 (headers, raw source, attachments)"
+  - "REST API: /api/v1/messages for scripted collection"
+platforms:
+  docker:
+    image: "axllent/mailpit:v1.21.8@sha256:81370195cd4a0eab9604d17c2617a7525b0486f9365555253b6c5376c6350f1a"
+    ports: [1025, 8025]
+    environment:
+      MP_MAX_MESSAGES: "{{ params.max_messages }}"
+      MP_SMTP_AUTH_ACCEPT_ANY: "1"
+      MP_SMTP_AUTH_ALLOW_INSECURE: "1"
+    healthcheck:
+      test: "/mailpit readyz"
+verify:
+  - type: tcp
+    name: SMTP port 1025 open
+    port: 1025
+  - type: http
+    name: mail API answers
+    url: http://127.0.0.1:8025/api/v1/info
+    expect_body_regex: '"Version"'
+tags: [mail, phishing, lab-internet]

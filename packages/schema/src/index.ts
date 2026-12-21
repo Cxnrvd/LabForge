@@ -201,6 +201,21 @@ export const Credentials = z.object({
 });
 export type Credentials = z.infer<typeof Credentials>;
 
+// An extra network leg: this machine also sits in a separate-network zone at this address.
+export const NodeInterface = z.object({
+  zone_id: z.string().min(1),
+  ip: z.string().regex(ipv4Regex, "Must be a valid IPv4 address"),
+});
+export type NodeInterface = z.infer<typeof NodeInterface>;
+
+// A Vulnerability Pack attached to a node. Params are checked against the pack's own spec
+// when the lab is generated; here only their shape is bounded.
+export const PackRef = z.object({
+  id: z.string().min(1).max(64).regex(/^[a-z0-9][a-z0-9._-]{0,63}$/, "Invalid pack id"),
+  params: z.record(z.string(), z.any()).default({}),
+});
+export type PackRef = z.infer<typeof PackRef>;
+
 export const NodeConfig = z.object({
   os: OsType,
   ip: z.string().regex(ipv4Regex, "Must be a valid IPv4 address"),
@@ -211,6 +226,7 @@ export const NodeConfig = z.object({
     .regex(hostnameRegex, "Invalid hostname"),
   cves: z.array(z.string().regex(cveRegex, "Must be CVE-YYYY-NNNN")).default([]),
   roles: z.array(z.string().regex(roleRegex, "Invalid role: use letters, digits, '.', '_', '-', and an optional '@version'")).default([]),
+  packs: z.array(PackRef).max(32).default([]),
   memory_mb: z.number().int().min(256).max(65536).default(2048),
   cpus: z.number().int().min(1).max(32).default(2),
   credentials: Credentials,
@@ -220,6 +236,14 @@ export const NodeConfig = z.object({
     .regex(ipv4Regex)
     .nullable()
     .default(null),
+  // Extra legs, one per separate-network zone this machine routes for (a router has several).
+  interfaces: z.array(NodeInterface).max(16).default([]),
+  // The address was chosen by LabForge (from the zone or the lab network) and is kept up to date for you.
+  ip_auto: z.boolean().default(false),
+  // Start order: machines this one waits for, and what it waits for (up, healthy, or a fixed delay).
+  start_after: z.array(z.string().min(1).max(63)).max(16).default([]),
+  start_wait: z.enum(["up", "healthy", "delay"]).default("up"),
+  start_delay_seconds: z.number().int().min(0).max(600).default(30),
   // Optional Docker image hint used by the docker-compose generator.
   // When set, the compose target runs the node as a container.
   compose_image: z.string().max(256).nullable().optional(),
@@ -262,8 +286,8 @@ export const TopologyEdge = z.object({
   port: z.number().int().min(1).max(65535).nullable().default(null),
   label: z.string().max(64).nullable().default(null),
   attack_tags: z.array(AttackTag).default([]),
-  // Canvas annotations. Optional so older files load unchanged. They are not enforced by the
-  // generators: `rule` documents intent, it does not configure a firewall.
+  // Canvas annotations. Optional so older files load unchanged. `rule` documents intent, and
+  // becomes a real firewall rule on VMs when the lab sets `enforce_edges`.
   source_port: z.number().int().min(1).max(65535).nullable().optional(),
   rule: z.enum(["allow", "deny"]).nullable().optional(),
   bidirectional: z.boolean().default(false),
@@ -291,8 +315,54 @@ export const Zone = z.object({
   // Optional. `kind` picks the tint, `cidr` is the subnet this zone owns.
   kind: ZoneKind.nullable().optional(),
   cidr: z.string().regex(cidrRegex, "Invalid CIDR notation").nullable().optional(),
+  // A real subnet: machines inside get addresses from `cidr` and reach other real zones via a router.
+  separate_network: z.boolean().default(false),
+  gateway: z.string().regex(ipv4Regex, "Must be a valid IPv4 address").nullable().optional(),
+  // The router machine for this zone (it needs an interface here). null: no router yet.
+  router_id: z.string().min(1).nullable().optional(),
 });
 export type Zone = z.infer<typeof Zone>;
+
+const domainRegex = /^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,24}$/;
+
+export const DnsZoneKind = z.enum(["internal", "lookalike", "fake-internet"]);
+export type DnsZoneKind = z.infer<typeof DnsZoneKind>;
+
+export const DnsRecordType = z.enum(["A", "CNAME", "MX", "TXT"]);
+export type DnsRecordType = z.infer<typeof DnsRecordType>;
+
+export const DnsZone = z.object({
+  id: z.string().min(1),
+  domain: z.string().max(253).regex(domainRegex),
+  kind: DnsZoneKind.default("internal"),
+  // Hostname of the machine that answers for this zone. Null or missing: the lab DNS machine.
+  server: z.string().min(1).max(63).nullable().optional(),
+});
+export type DnsZone = z.infer<typeof DnsZone>;
+
+export const DnsRecord = z
+  .object({
+    id: z.string().min(1),
+    zone_id: z.string().min(1),
+    name: z.string().min(1).max(63).regex(/^(@|[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)$/),
+    type: DnsRecordType.default("A"),
+    value: z.string().min(1).max(255),
+    node_id: z.string().min(1).nullable().optional(),
+  })
+  .superRefine((r, ctx) => {
+    if (r.type === "A" && !ipv4Regex.test(r.value)) ctx.addIssue({ code: "custom", message: "An A record needs an IPv4 address" });
+    if ((r.type === "CNAME" || r.type === "MX") && !domainRegex.test(r.value.replace(/\.$/, ""))) ctx.addIssue({ code: "custom", message: `A ${r.type} record needs a domain name` });
+    if (/["\\\n\r\0]/.test(r.value)) ctx.addIssue({ code: "custom", message: "The value has characters that are not allowed" });
+  });
+export type DnsRecord = z.infer<typeof DnsRecord>;
+
+export const DnsConfig = z.object({
+  zones: z.array(DnsZone).max(50).default([]),
+  records: z.array(DnsRecord).max(500).default([]),
+  // Every machine asks the lab DNS machine first.
+  point_all_at_lab_dns: z.boolean().default(true),
+});
+export type DnsConfig = z.infer<typeof DnsConfig>;
 
 export const LabConfig = z.object({
   id: z.string().min(1).default(() => crypto.randomUUID()),
@@ -312,6 +382,10 @@ export const LabConfig = z.object({
   nodes: z.array(TopologyNode).min(1).max(500),
   edges: z.array(TopologyEdge).default([]),
   zones: z.array(Zone).default([]),
+  // Lab domains, records and DNS options (see the Python model).
+  dns: DnsConfig.default({ zones: [], records: [], point_all_at_lab_dns: true }),
+  // Turn edges into real firewall rules on each VM (see the Python model). Off by default.
+  enforce_edges: z.boolean().default(false),
   version: z.literal("1.0").default("1.0"),
   // Optional catalog metadata for the Templates gallery.
   category: z.string().max(64).nullable().optional(),
@@ -322,12 +396,23 @@ export type LabConfig = z.infer<typeof LabConfig>;
 export const TopologySchema = LabConfig;
 export type TopologySchema = LabConfig;
 
+export const ValidationFix = z.object({
+  kind: z.string().regex(/^(add_edge|add_role)$/),
+  label: z.string().min(1),
+  source: z.string().min(1).nullable().optional(),
+  target: z.string().min(1).nullable().optional(),
+  port: z.number().int().min(1).max(65535).nullable().optional(),
+  role: z.string().min(1).nullable().optional(),
+});
+export type ValidationFix = z.infer<typeof ValidationFix>;
+
 export const ValidationIssue = z.object({
   node_id: z.string().nullable(),
   edge_id: z.string().nullable(),
   field: z.string().nullable(),
   message: z.string(),
   severity: z.enum(["error", "warning"]),
+  fix: ValidationFix.nullable().optional(),
 });
 export type ValidationIssue = z.infer<typeof ValidationIssue>;
 

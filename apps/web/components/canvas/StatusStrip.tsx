@@ -159,22 +159,22 @@ export function StatusStrip(): React.ReactElement | null {
   return (
     <div
       role="status"
-      className="absolute inset-x-0 bottom-0 z-20 flex h-[38px] items-center gap-4 overflow-hidden whitespace-nowrap border-t border-border bg-background/95 px-4 text-xs text-muted-foreground backdrop-blur"
+      className="absolute inset-x-0 bottom-0 z-20 flex h-[38px] items-center gap-4 overflow-hidden whitespace-nowrap border-t border-line bg-bg px-4 text-[11px] text-ink-mute"
     >
       <span className="tabular-nums">
-        <strong className="text-foreground">{stats.hosts}</strong>{" "}
-        {stats.hosts === 1 ? "node" : "nodes"} · <strong>{edgeCount}</strong>{" "}
-        {edgeCount === 1 ? "link" : "links"} · <strong>{stats.zones}</strong>{" "}
+        <strong className="font-mono text-ink-dim">{stats.hosts}</strong>{" "}
+        {stats.hosts === 1 ? "machine" : "machines"} · <strong className="font-mono text-ink-dim">{edgeCount}</strong>{" "}
+        {edgeCount === 1 ? "link" : "links"} · <strong className="font-mono text-ink-dim">{stats.zones}</strong>{" "}
         {stats.zones === 1 ? "zone" : "zones"}
       </span>
-      <span className="hidden items-center gap-1.5 text-muted-foreground min-[1200px]:flex">
-        <span className="font-mono">{cidr}</span>
+      <span className="hidden items-center gap-1.5 text-ink-mute min-[1200px]:flex">
+        <span className="font-mono text-ink-dim">{cidr}</span>
         {net.isDefault && (
           <Chip className="h-5 px-2 text-[10px]">workspace default</Chip>
         )}
       </span>
       <span className="hidden items-center gap-2 min-[1100px]:flex">
-        <span className="tabular-nums text-muted-foreground">
+        <span className="font-mono text-ink-dim">
           {fmtGb(stats.mem)} of {fmtGb(RAM_BUDGET_MB)}
         </span>
         <Progress
@@ -192,11 +192,11 @@ export function StatusStrip(): React.ReactElement | null {
           trigger={
             <button
               type="button"
-              className="inline-flex items-center gap-1.5 rounded-full border border-border px-2.5 py-1 font-medium text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="inline-flex items-center gap-1.5 rounded-full border border-line px-2.5 py-1 font-medium text-ink hover:bg-bg-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               {items.length === 0 ? (
                 <CheckCircle2
-                  className="h-3.5 w-3.5 text-[hsl(var(--ok))]"
+                  className="h-3.5 w-3.5 text-[var(--ok)]"
                   aria-hidden="true"
                 />
               ) : (
@@ -204,7 +204,7 @@ export function StatusStrip(): React.ReactElement | null {
                   className={
                     bad
                       ? "h-3.5 w-3.5 text-destructive"
-                      : "h-3.5 w-3.5 text-[hsl(var(--warn))]"
+                      : "h-3.5 w-3.5 text-[var(--warn)]"
                   }
                   aria-hidden="true"
                 />

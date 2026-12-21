@@ -48,7 +48,21 @@ class Settings(BaseSettings):
 
     templates_dir: Path = Path(__file__).parents[3] / "packages" / "schema" / "templates"
     jinja_dir: Path = Path(__file__).parent / "templates"
-    provisioner_scripts_dir: Path = Path(__file__).parent / "provisioners" / "scripts"
+
+    # Extra Vulnerability Pack folders (each holding <id>/pack.yaml), after the bundled library.
+    # LABFORGE_PACK_DIRS='["/srv/labforge/packs"]'
+    pack_dirs: list[Path] = []
+    # Extra Atomic test folders (each holding <technique>/<technique>.yaml, the Atomic Red Team
+    # layout), after the bundled tests. LABFORGE_ATOMIC_DIRS='["/srv/atomic-red-team/atomics"]'
+    atomic_dirs: list[Path] = []
+    # Folders holding role folders (role.yaml plus install.sh). The first one receives new roles.
+    # Default: a "roles" folder next to the workspace folder.
+    role_dirs: list[Path] = []
+    # Extra scenario folders (each holding <id>.yaml), after the bundled scenarios/library.
+    scenario_dirs: list[Path] = []
+    # Local copy of every pinned pack artifact (see packs/artifacts.py). Builds read from here
+    # first, so a lab whose artifacts are mirrored builds with no internet at all.
+    artifact_mirror_dir: Path = Field(default_factory=lambda: default_workspace_root().parent / "mirror")
 
     # Where the API extracts lab bundles and runs `vagrant up` for the
     # in-app Build Lab flow. Same default as the agent CLI so workspaces

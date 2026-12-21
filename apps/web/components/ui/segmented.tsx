@@ -20,7 +20,7 @@ interface SegmentedProps<T extends string> {
   className?: string;
 }
 
-/** Radio-style segmented control with arrow key support. */
+/** Segmented control for a view switch. Arrow keys move between options. */
 export function Segmented<T extends string>({ value, onChange, options, className, ...rest }: SegmentedProps<T>): React.ReactElement {
   const refs = React.useRef<(HTMLButtonElement | null)[]>([]);
   const enabled = options.filter((o) => !o.disabled);
@@ -36,7 +36,7 @@ export function Segmented<T extends string>({ value, onChange, options, classNam
   };
 
   return (
-    <div role="radiogroup" aria-label={rest["aria-label"]} className={cn("inline-flex rounded-md border border-border bg-muted p-0.5", className)}>
+    <div role="radiogroup" aria-label={rest["aria-label"]} className={cn("inline-flex gap-0.5 rounded-md border border-line bg-bg-2 p-0.5", className)}>
       {options.map((o, idx) => {
         const active = o.value === value;
         return (
@@ -53,12 +53,12 @@ export function Segmented<T extends string>({ value, onChange, options, classNam
             onClick={() => onChange(o.value)}
             onKeyDown={(e) => onKey(e, o.value)}
             className={cn(
-              "inline-flex h-7 items-center gap-1.5 rounded px-3 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50",
-              active ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground",
+              "inline-flex h-7 cursor-pointer items-center gap-1.5 rounded border px-3 text-xs font-medium disabled:cursor-not-allowed disabled:opacity-45",
+              active ? "border-line bg-bg text-ink" : "border-transparent text-ink-mute hover:text-ink",
             )}
           >
             {o.label}
-            {o.count !== undefined && <span className="tabular-nums text-muted-foreground">{o.count}</span>}
+            {o.count !== undefined && <span className="tabular-nums text-ink-mute">{o.count}</span>}
           </button>
         );
       })}

@@ -65,6 +65,9 @@ class DockerRole:
     dns_from: str | None = None
     verified: bool = False
     note: str = ""
+    # Vulnerability Packs: a ready build context (``build/<build_dir>/...`` -> bytes) rendered by
+    # labforge_core.packs.render.docker_service, used instead of reading docker_roles/<build_dir>.
+    build_files: Mapping[str, bytes] | None = None
 
 
 def _hc(test: str, *, interval: int = 5, retries: int = 30, start: int = 10) -> dict[str, object]:

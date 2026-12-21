@@ -1,0 +1,79 @@
+/* ============================================================
+   LabForge design tokens
+   Ported unchanged from design/labforge-designs/assets/labforge.css.
+   Dark is the default; [data-theme="light"] switches the palette.
+   Every colour in the app comes from these variables.
+   ============================================================ */
+:root,[data-theme="dark"]{
+  --term-bg:#0a0a0a;--term-fg:#d4d4d4;--term-dim:#737373;--term-ok:#34d399;--term-err:#ff4d4d;--term-sel:#262626;
+  --ic-t:220 10% 74%;--ic-l:220 9% 50%;--ic-r:220 9% 33%;--ic-edge:220 12% 12%;--ic-slot:220 14% 10%;--ic-l-hi:220 9% 66%;--ic-r-lo:220 9% 22%;--ic-screen:215 28% 13%;--ic-glyph:0 0% 88%;--ic-ok:142 70% 48%;--ic-warn:38 92% 58%;--ic-shadow:0 0% 0% / .5;
+  --bg:#0a0a0a;--bg-1:#111111;--bg-2:#171717;--bg-3:#1f1f1f;
+  --line:#262626;--line-2:#333333;
+  --ink:#fafafa;--ink-dim:#d4d4d4;--ink-mute:#a3a3a3;--ink-faint:#737373;
+  --primary:#fafafa;--primary-ink:#0a0a0a;
+  --accent:#5aa9e0;--accent-ink:#07131d;
+  --ok:#34d399;--warn:#f5a623;--err:#ff4d4d;--err-ink:#0a0a0a;
+  --info:#3291ff;--purple:#8a63ff;--teal:#2dd4bf;--pink:#ff4ecd;
+  --shadow:0 12px 32px rgba(0,0,0,.55);--scrim:rgba(0,0,0,.6);
+  color-scheme:dark;--tx:12%;
+}
+[data-theme="light"]{
+  --term-bg:#0a0a0a;--term-fg:#d4d4d4;--term-dim:#737373;--term-ok:#34d399;--term-err:#ff4d4d;--term-sel:#262626;
+  --ic-t:220 12% 95%;--ic-l:220 9% 80%;--ic-r:220 9% 63%;--ic-edge:220 10% 42%;--ic-slot:220 14% 22%;--ic-l-hi:220 9% 94%;--ic-r-lo:220 9% 48%;--ic-screen:215 28% 13%;--ic-glyph:0 0% 88%;--ic-ok:142 70% 48%;--ic-warn:38 92% 58%;--ic-shadow:0 0% 0% / .14;
+  --bg:#ffffff;--bg-1:#fafafa;--bg-2:#f5f5f5;--bg-3:#ededed;
+  --line:#e6e6e6;--line-2:#d4d4d4;
+  --ink:#0a0a0a;--ink-dim:#525252;--ink-mute:#666666;--ink-faint:#a3a3a3;
+  --primary:#0a0a0a;--primary-ink:#ffffff;
+  --accent:#1d6fa5;--accent-ink:#ffffff;
+  --ok:#0a7c4a;--warn:#c87a00;--err:#cc0000;--err-ink:#ffffff;
+  --info:#0060d0;--purple:#6b3aff;--teal:#007a7a;--pink:#e6007a;
+  --shadow:0 12px 32px rgba(0,0,0,.14);--scrim:rgba(255,255,255,.78);
+  color-scheme:light;--tx:28%;
+}
+:root,[data-theme]{
+  --ok-t:color-mix(in srgb,var(--ok) 12%,transparent);
+  --warn-t:color-mix(in srgb,var(--warn) 12%,transparent);
+  --err-t:color-mix(in srgb,var(--err) 12%,transparent);
+  --info-t:color-mix(in srgb,var(--info) 12%,transparent);
+  --purple-t:color-mix(in srgb,var(--purple) 12%,transparent);
+  --teal-t:color-mix(in srgb,var(--teal) 12%,transparent);
+  --pink-t:color-mix(in srgb,var(--pink) 12%,transparent);
+  --accent-t:color-mix(in srgb,var(--accent) 14%,transparent);
+  --mute-t:color-mix(in srgb,var(--ink-mute) 14%,transparent);
+}
+:root{
+  --font:"Geist Variable",Geist,"Inter Variable",Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  --mono:"Geist Mono Variable","Geist Mono","JetBrains Mono Variable","JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  --t-recon:#8b5cf6;--t-resdev:#a855f7;--t-initial:#ef4444;--t-exec:#f97316;--t-persist:#f59e0b;
+  --t-privesc:#eab308;--t-evasion:#84cc16;--t-cred:#10b981;--t-disc:#14b8a6;--t-lateral:#06b6d4;
+  --t-collect:#0ea5e9;--t-c2:#3b82f6;--t-exfil:#6366f1;--t-impact:#dc2626;
+}
+
+/* Print sheet and framed-layout surfaces */
+:root,[data-theme="dark"],[data-theme="light"]{--paper:#ffffff;--paper-ink:#0a0a0a;--paper-mute:#737373;--paper-line:#d4d4d4}
+:root,[data-theme="dark"]{--page:#0a0a0a;--frame:#121212;--elev:#1c1c1c}
+[data-theme="light"]{--page:#e8e8e8;--frame:#f1f1f1;--elev:#ffffff}
+
+/* Aliases for the names the older stylesheets still use. */
+:root,[data-theme]{
+  --blue:var(--info);--red:var(--err);--amber:var(--warn);--green:var(--ok);
+  --bg-elevate:var(--elev);--line-3:var(--ink-faint);
+  --overlay:var(--scrim);
+}
+
+/* Readable text colours for tinted chips, badges and callouts. */
+:root,[data-theme]{
+  --ok-fg:color-mix(in srgb,var(--ok),var(--ink) var(--tx));
+  --warn-fg:color-mix(in srgb,var(--warn),var(--ink) var(--tx));
+  --err-fg:color-mix(in srgb,var(--err),var(--ink) var(--tx));
+  --info-fg:color-mix(in srgb,var(--info),var(--ink) var(--tx));
+  --purple-fg:color-mix(in srgb,var(--purple),var(--ink) var(--tx));
+  --teal-fg:color-mix(in srgb,var(--teal),var(--ink) var(--tx));
+  --pink-fg:color-mix(in srgb,var(--pink),var(--ink) var(--tx));
+  --accent-fg:color-mix(in srgb,var(--accent),var(--ink) var(--tx));
+}
+
+@keyframes lf-pulse{0%{box-shadow:0 0 0 0 color-mix(in srgb,currentColor 55%,transparent)}70%,100%{box-shadow:0 0 0 6px transparent}}
+@keyframes lf-shimmer{to{transform:translateX(100%)}}
+@keyframes lf-fade-up{from{transform:translateY(8px);opacity:0}to{transform:none;opacity:1}}
+@keyframes lf-slide-r{from{transform:translateX(24px);opacity:0}to{transform:none;opacity:1}}

@@ -34,6 +34,8 @@ export interface ImageEntry {
   used_by: string[];
   updated_at?: string | null;
   note?: string;
+  /** Windows version a golden image was made from, when known. */
+  os?: string;
 }
 
 export interface ImagesResponse {

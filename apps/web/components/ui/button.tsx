@@ -4,26 +4,32 @@ import { cva, type VariantProps } from "class-variance-authority";
 
 import { cn } from "@/lib/utils/cn";
 
+/**
+ * Buttons from components.html. Accent is reserved for Launch, Build and
+ * Start scenario. The tinted `destructive` variant is the everyday one; the
+ * solid `dangerSolid` appears only in confirm dialogs.
+ */
 const buttonVariants = cva(
-  "inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-md text-sm font-medium ring-offset-background transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0",
+  "inline-flex shrink-0 cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-md border text-[13px] font-medium leading-none no-underline transition-colors duration-100 disabled:pointer-events-none disabled:opacity-45 data-[loading=true]:opacity-100! aria-disabled:pointer-events-none aria-disabled:opacity-45 [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0",
   {
     variants: {
       variant: {
-        default: "bg-primary text-primary-foreground hover:bg-primary/90",
+        default: "border-primary bg-primary text-primary-ink hover:opacity-90",
+        accent: "border-primary bg-primary text-primary-ink hover:opacity-90",
+        secondary: "border-line bg-bg-2 text-ink hover:border-line-2 hover:bg-bg-3",
+        outline: "border-line bg-bg-2 text-ink hover:border-line-2 hover:bg-bg-3",
+        ghost: "border-transparent bg-transparent text-ink hover:bg-bg-2",
         destructive:
-          "bg-destructive text-destructive-foreground hover:bg-destructive/90",
-        outline:
-          "border border-input bg-background hover:bg-accent hover:text-accent-foreground",
-        secondary:
-          "bg-secondary text-secondary-foreground hover:bg-secondary/80",
-        ghost: "hover:bg-accent hover:text-accent-foreground",
-        link: "text-primary underline-offset-4 hover:underline",
+          "border-transparent bg-err-t text-err hover:bg-[color-mix(in_srgb,var(--err)_20%,transparent)]",
+        dangerSolid: "border-err bg-err text-err-ink hover:opacity-90",
+        link: "h-auto border-transparent bg-transparent p-0 text-info underline-offset-4 hover:underline",
       },
       size: {
-        default: "h-9 px-4 py-2",
-        sm: "h-8 rounded-md px-3 text-xs",
-        lg: "h-10 rounded-md px-8",
-        icon: "h-9 w-9",
+        sm: "h-7 px-2.5 text-xs",
+        default: "h-8 px-3",
+        lg: "h-9 px-4",
+        icon: "h-8 w-8 px-0",
+        iconSm: "h-7 w-7 px-0",
       },
     },
     defaultVariants: {
@@ -37,17 +43,38 @@ export interface ButtonProps
   extends React.ButtonHTMLAttributes<HTMLButtonElement>,
     VariantProps<typeof buttonVariants> {
   asChild?: boolean;
+  /** Swaps the content for a spinner and the given label, and disables the button. */
+  loading?: boolean;
+  loadingLabel?: React.ReactNode;
 }
 
 const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
-  ({ className, variant, size, asChild = false, ...props }, ref) => {
+  (
+    { className, variant, size, asChild = false, loading, loadingLabel, children, disabled, ...props },
+    ref,
+  ) => {
     const Comp = asChild ? Slot : "button";
     return (
       <Comp
-        className={cn(buttonVariants({ variant, size, className }))}
+        className={cn(buttonVariants({ variant, size }), className)}
         ref={ref}
+        disabled={disabled || loading}
+        aria-busy={loading || undefined}
+        data-loading={loading || undefined}
         {...props}
-      />
+      >
+        {loading && !asChild ? (
+          <>
+            <span
+              aria-hidden="true"
+              className="lf-spin inline-block size-3 shrink-0 animate-spin rounded-full border-[1.5px] border-current border-r-transparent"
+            />
+            {loadingLabel ?? children}
+          </>
+        ) : (
+          children
+        )}
+      </Comp>
     );
   },
 );

@@ -78,8 +78,8 @@ export function FloatingPalette(): React.ReactElement {
   const showAllSearch = open !== null && open !== "zones";
 
   return (
-    <div ref={rootRef} className="absolute left-4 top-4 z-20 flex items-start gap-2">
-      <nav aria-label="Add to canvas" className="flex flex-col gap-1 rounded-xl border border-border bg-background/95 p-1 shadow-lg backdrop-blur">
+    <div ref={rootRef} className="absolute left-3 top-3 z-20 flex items-start gap-2">
+      <nav aria-label="Add to canvas" className="flex flex-col gap-1 rounded-[10px] border border-line bg-bg-1 p-1">
         {RAIL.map(({ id, label, Icon }) => (
           <button
             key={id}
@@ -92,8 +92,8 @@ export function FloatingPalette(): React.ReactElement {
               setQuery("");
             }}
             className={cn(
-              "inline-flex h-9 w-9 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-              open === id && "bg-foreground text-background hover:bg-foreground hover:text-background",
+              "inline-flex h-9 w-9 items-center justify-center rounded-lg text-ink-mute transition-colors hover:bg-bg-2 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+              open === id && "border border-line-2 bg-bg-3 text-ink hover:bg-bg-3 hover:text-ink",
             )}
           >
             <Icon className="h-4 w-4" />
@@ -102,10 +102,10 @@ export function FloatingPalette(): React.ReactElement {
       </nav>
 
       {open && (
-        <div role="dialog" aria-label={open === "zones" ? "Zones" : "Machines"} className="w-[248px] rounded-xl border border-border bg-background/95 p-2 shadow-lg backdrop-blur">
+        <div role="dialog" aria-label={open === "zones" ? "Zones" : "Machines"} className="w-[300px] rounded-2xl border border-line bg-elev p-3 shadow-lg">
           {showAllSearch && (
             <div className="relative mb-2">
-              <Search className="pointer-events-none absolute left-2 top-2 h-3.5 w-3.5 text-muted-foreground" />
+              <Search className="pointer-events-none absolute left-2 top-2 h-3.5 w-3.5 text-ink-mute" />
               <Input
                 autoFocus
                 value={query}
@@ -128,7 +128,7 @@ export function FloatingPalette(): React.ReactElement {
                     e.dataTransfer.setData(PALETTE_DROP_KEY, `zone:${z.shape}`);
                   }}
                   onClick={() => pickZone(z.shape)}
-                  className="flex flex-col items-center gap-1 rounded-lg border border-border p-2 text-[11px] hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  className="flex flex-col items-center gap-1 rounded-xl border border-line bg-bg-1 p-2.5 text-xs hover:bg-bg-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
                   <svg viewBox="0 0 40 28" className="h-7 w-10" aria-hidden="true">
                     <ZoneGlyph shape={z.shape} />
@@ -138,7 +138,7 @@ export function FloatingPalette(): React.ReactElement {
               ))}
             </div>
           ) : items.length === 0 ? (
-            <p className="px-1 py-3 text-xs text-muted-foreground">No machine matches &quot;{query}&quot;.</p>
+            <p className="px-1 py-3 text-xs text-ink-mute">No machine matches &quot;{query}&quot;.</p>
           ) : (
             <div className="grid max-h-[60vh] grid-cols-2 gap-1.5 overflow-y-auto">
               {items.map((item) => (
@@ -152,7 +152,7 @@ export function FloatingPalette(): React.ReactElement {
                     e.dataTransfer.setData(PALETTE_DROP_KEY, item.id);
                   }}
                   onClick={() => pickNode(item)}
-                  className="flex flex-col items-center gap-0.5 rounded-lg border border-border p-1.5 text-[11px] hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  className="flex flex-col items-center gap-0.5 rounded-xl border border-line bg-bg-1 p-2.5 text-xs hover:bg-bg-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
                   <IsoIcon name={item.icon} className="h-10 w-10" />
                   <span className="max-w-full truncate">{item.label}</span>
@@ -160,7 +160,7 @@ export function FloatingPalette(): React.ReactElement {
               ))}
             </div>
           )}
-          {open !== null && PALETTE_GROUPS.length > 0 && <p className="mt-2 px-1 text-[10px] text-muted-foreground">Click to add, or drag onto the canvas.</p>}
+          {open !== null && PALETTE_GROUPS.length > 0 && <p className="mt-2 px-1 text-[10px] text-ink-mute">Click to add, or drag onto the canvas.</p>}
         </div>
       )}
     </div>

@@ -1,0 +1,35 @@
+{
+  "realm": {{ params.realm | tojson }},
+  "enabled": true,
+  "bruteForceProtected": {{ params.brute_force_protection | tojson }},
+  "failureFactor": 5,
+  "eventsEnabled": true,
+  "eventsExpiration": 2592000,
+  "adminEventsEnabled": true,
+  "adminEventsDetailsEnabled": true,
+  "clients": [
+    {
+      "clientId": "lab-portal",
+      "name": "Lab staff portal",
+      "enabled": true,
+      "publicClient": true,
+      "standardFlowEnabled": true,
+      "directAccessGrantsEnabled": true,
+      "redirectUris": ["*"],
+      "webOrigins": ["*"]
+    }
+  ],
+  "users": [
+{% for u in params.users %}
+    {
+      "username": {{ u.username | tojson }},
+      "enabled": true,
+      "emailVerified": true,
+      "email": {{ (u.username ~ "@" ~ params.realm ~ ".lab") | tojson }},
+      "firstName": {{ u.first | tojson }},
+      "lastName": {{ u.last | tojson }},
+      "credentials": [{"type": "password", "value": {{ params.user_password | tojson }}, "temporary": false}]
+    }{{ "," if not loop.last }}
+{% endfor %}
+  ]
+}

@@ -1,0 +1,39 @@
+# linux-ir-baseline: auditd rules, timestamped history, persistent journald.
+set -eux
+export DEBIAN_FRONTEND=noninteractive
+apt-get update -y
+apt-get install -y auditd
+
+cat > /etc/audit/rules.d/50-labforge.rules <<'RULES'
+## LabForge IR baseline
+-w /etc/passwd -p wa -k labforge_identity
+-w /etc/shadow -p wa -k labforge_identity
+-w /etc/group -p wa -k labforge_identity
+-w /etc/sudoers -p wa -k labforge_identity
+-w /etc/sudoers.d/ -p wa -k labforge_identity
+-w /root/.ssh/ -p wa -k labforge_ssh
+-w /home/ -p wa -k labforge_ssh
+-w /etc/ssh/sshd_config -p wa -k labforge_ssh
+-w /etc/crontab -p wa -k labforge_persist
+-w /etc/cron.d/ -p wa -k labforge_persist
+-w /var/spool/cron/ -p wa -k labforge_persist
+-w /etc/systemd/system/ -p wa -k labforge_persist
+{% if params.log_execve %}
+-a always,exit -F arch=b64 -S execve -k labforge_exec
+-a always,exit -F arch=b32 -S execve -k labforge_exec
+{% endif %}
+RULES
+augenrules --load || service auditd restart || true
+systemctl enable --now auditd
+
+cat > /etc/profile.d/labforge-history.sh <<'PROFILE'
+# Timestamped, append-only-ish shell history for investigators.
+export HISTTIMEFORMAT='%F %T '
+export HISTSIZE=100000
+export HISTFILESIZE=100000
+shopt -s histappend 2>/dev/null || true
+PROMPT_COMMAND="history -a${PROMPT_COMMAND:+; $PROMPT_COMMAND}"
+PROFILE
+
+mkdir -p /var/log/journal
+systemctl restart systemd-journald || true

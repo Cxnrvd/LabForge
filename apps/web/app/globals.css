@@ -1,129 +1,107 @@
-/* This remote url() import must stay first: @import "tailwindcss" below expands into real rules
-   (not further @import statements), and CSS requires every @import to precede any other rule in
-   the final stylesheet. webpack's CSS loader tolerated this import coming after the expansion;
-   Turbopack correctly rejects it per spec, which is what this ordering fixes. */
-@import url("https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Geist:wght@300;400;500;600;700&family=Geist+Mono:wght@400;500;600&display=swap");
+/* Legacy stylesheets sit in their own layer, below utilities, so the components built from
+   Tailwind classes are never overridden by global element rules in the older CSS. */
+@layer theme, base, legacy, components, utilities;
+
 @import "tailwindcss";
+@import "@fontsource-variable/geist";
+@import "@fontsource-variable/geist-mono";
+@import "@fontsource-variable/inter";
+@import "@fontsource-variable/jetbrains-mono";
 @import "@xyflow/react/dist/style.css";
-@import "../styles/labforge-ds.css";
-@import "../styles/labforge-d10.css";
-@import "../styles/labforge-soft.css";
-@import "../styles/labforge-sidebar.css";
+@import "../styles/labforge-ds.css" layer(legacy);
+@import "../styles/labforge-d10.css" layer(legacy);
+@import "../styles/labforge-soft.css" layer(legacy);
+@import "../styles/labforge-sidebar.css" layer(legacy);
+/* Tokens come last so they win over the older stylesheets. */
+@import "../styles/tokens.css";
 
 @plugin "tailwindcss-animate";
 
-@custom-variant dark (&:where(.dark, .dark *));
+@custom-variant dark (&:where(.dark, .dark *, [data-theme="dark"], [data-theme="dark"] *));
 
-@theme {
-  --color-border: hsl(var(--border));
-  --color-input: hsl(var(--input));
-  --color-ring: hsl(var(--ring));
-  --color-background: hsl(var(--background));
-  --color-foreground: hsl(var(--foreground));
-  --color-primary: hsl(var(--primary));
-  --color-primary-foreground: hsl(var(--primary-foreground));
-  --color-secondary: hsl(var(--secondary));
-  --color-secondary-foreground: hsl(var(--secondary-foreground));
-  --color-destructive: hsl(var(--destructive));
-  --color-destructive-foreground: hsl(var(--destructive-foreground));
-  --color-muted: hsl(var(--muted));
-  --color-muted-foreground: hsl(var(--muted-foreground));
-  --color-accent: hsl(var(--accent));
-  --color-accent-foreground: hsl(var(--accent-foreground));
-  --color-popover: hsl(var(--popover));
-  --color-popover-foreground: hsl(var(--popover-foreground));
-  --color-card: hsl(var(--card));
-  --color-card-foreground: hsl(var(--card-foreground));
+/* Tailwind theme: every colour, font and shadow is a design token.
+   `inline` keeps the utilities pointing at the live variable, so a theme
+   switch re-colours them without rebuilding. */
+@theme inline {
+  --font-sans: var(--font);
+  --font-mono: var(--mono);
 
-  --radius-lg: var(--radius);
-  --radius-md: calc(var(--radius) - 2px);
-  --radius-sm: calc(var(--radius) - 4px);
-}
+  --color-bg: var(--bg);
+  --color-bg-1: var(--bg-1);
+  --color-bg-2: var(--bg-2);
+  --color-bg-3: var(--bg-3);
+  --color-line: var(--line);
+  --color-line-2: var(--line-2);
+  --color-ink: var(--ink);
+  --color-ink-dim: var(--ink-dim);
+  --color-ink-mute: var(--ink-mute);
+  --color-ink-faint: var(--ink-faint);
+  --color-primary-ink: var(--primary-ink);
+  /* `accent` stays the neutral hover surface that shadcn components expect;
+     the design's blue accent is `brand`. */
+  --color-brand: var(--accent);
+  --color-brand-ink: var(--accent-ink);
+  --color-ok: var(--ok);
+  --color-warn: var(--warn);
+  --color-err: var(--err);
+  --color-err-ink: var(--err-ink);
+  --color-info: var(--info);
+  --color-purple: var(--purple);
+  --color-teal: var(--teal);
+  --color-pink: var(--pink);
+  --color-ok-t: var(--ok-t);
+  --color-warn-t: var(--warn-t);
+  --color-err-t: var(--err-t);
+  --color-info-t: var(--info-t);
+  --color-purple-t: var(--purple-t);
+  --color-teal-t: var(--teal-t);
+  --color-pink-t: var(--pink-t);
+  --color-brand-t: var(--accent-t);
+  --color-ok-fg: var(--ok-fg);
+  --color-warn-fg: var(--warn-fg);
+  --color-err-fg: var(--err-fg);
+  --color-info-fg: var(--info-fg);
+  --color-purple-fg: var(--purple-fg);
+  --color-teal-fg: var(--teal-fg);
+  --color-pink-fg: var(--pink-fg);
+  --color-brand-fg: var(--accent-fg);
+  --color-mute-t: var(--mute-t);
+  --color-elev: var(--elev);
+  --color-scrim: var(--scrim);
+  --color-page: var(--page);
+  --color-frame: var(--frame);
 
-/* shadcn HSL tokens, retuned to match the labforge-ds.css palette
-   (Vercel-inspired neutrals — pure black/white, no blue cast). */
-:root {
-  --background: 0 0% 100%;     /* #ffffff */
-  --foreground: 0 0% 4%;       /* #0a0a0a */
-  --card: 0 0% 100%;
-  --card-foreground: 0 0% 4%;
-  --popover: 0 0% 100%;
-  --popover-foreground: 0 0% 4%;
-  --primary: 0 0% 4%;
-  --primary-foreground: 0 0% 98%;
-  --secondary: 0 0% 96%;       /* #f5f5f5 */
-  --secondary-foreground: 0 0% 4%;
-  --muted: 0 0% 96%;
-  --muted-foreground: 0 0% 45%; /* #737373 */
-  --accent: 0 0% 96%;
-  --accent-foreground: 0 0% 4%;
-  --destructive: 0 100% 40%;   /* #cc0000 */
-  --destructive-foreground: 0 0% 98%;
-  --border: 0 0% 90%;          /* #e6e6e6 */
-  --input: 0 0% 90%;
-  --ring: 0 0% 4%;
-  --radius: 0.5rem;
-  --ok: 142 70% 38%;
-  --warn: 38 92% 45%;
+  --shadow-pop: var(--shadow);
 
-  /* Isometric icon theme (see components/icons/IsoSprite.tsx) */
-  --ic-t: 220 12% 95%;
-  --ic-l: 220 9% 80%;
-  --ic-r: 220 9% 63%;
-  --ic-edge: 220 10% 42%;
-  --ic-slot: 220 14% 22%;
-  --ic-l-hi: 220 9% 94%;
-  --ic-r-lo: 220 9% 48%;
-  --ic-screen: 215 28% 13%;
-  --ic-glyph: 0 0% 88%;
-  --ic-ok: 142 70% 48%;
-  --ic-warn: 38 92% 58%;
-  --ic-shadow: 0 0% 0% / 0.14;
-}
+  /* shadcn semantic names, mapped onto the design tokens. */
+  --color-background: var(--bg);
+  --color-foreground: var(--ink);
+  --color-card: var(--bg-1);
+  --color-card-foreground: var(--ink);
+  --color-popover: var(--bg-1);
+  --color-popover-foreground: var(--ink);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-ink);
+  --color-secondary: var(--bg-2);
+  --color-secondary-foreground: var(--ink);
+  --color-muted: var(--bg-2);
+  --color-muted-foreground: var(--ink-mute);
+  --color-accent: var(--bg-2);
+  --color-accent-foreground: var(--ink);
+  --color-destructive: var(--err);
+  --color-destructive-foreground: var(--err-ink);
+  --color-border: var(--line);
+  --color-input: var(--line);
+  --color-ring: var(--info);
 
-.dark {
-  --background: 0 0% 4%;       /* #0a0a0a — TRUE BLACK, no blue cast */
-  --foreground: 0 0% 98%;      /* #fafafa */
-  --card: 0 0% 7%;             /* #111111 */
-  --card-foreground: 0 0% 98%;
-  --popover: 0 0% 9%;
-  --popover-foreground: 0 0% 98%;
-  --primary: 0 0% 98%;
-  --primary-foreground: 0 0% 4%;
-  --secondary: 0 0% 9%;        /* #171717 */
-  --secondary-foreground: 0 0% 98%;
-  --muted: 0 0% 9%;
-  --muted-foreground: 0 0% 64%; /* #a3a3a3 */
-  --accent: 0 0% 12%;
-  --accent-foreground: 0 0% 98%;
-  --destructive: 0 100% 65%;   /* #ff4d4d */
-  --destructive-foreground: 0 0% 98%;
-  --border: 0 0% 15%;          /* #262626 */
-  --input: 0 0% 15%;
-  --ring: 0 0% 84%;
-  --ok: 142 70% 50%;
-  --warn: 38 92% 58%;
-
-  --ic-t: 220 10% 74%;
-  --ic-l: 220 9% 50%;
-  --ic-r: 220 9% 33%;
-  --ic-edge: 220 12% 12%;
-  --ic-slot: 220 14% 10%;
-  --ic-l-hi: 220 9% 66%;
-  --ic-r-lo: 220 9% 22%;
-  --ic-shadow: 0 0% 0% / 0.5;
+  --radius-lg: 8px;
+  --radius-md: 6px;
+  --radius-sm: 4px;
 }
 
 @layer base {
   * {
-    border-color: hsl(var(--border));
-  }
-  body {
-    background-color: hsl(var(--background));
-    color: hsl(var(--foreground));
-    font-feature-settings: "rlig" 1, "calt" 1;
-    font-family: "Inter", "Geist", system-ui, -apple-system, "Segoe UI", sans-serif;
-    letter-spacing: -0.003em;
+    border-color: var(--line);
   }
   html,
   body,
@@ -132,24 +110,43 @@
   }
 }
 
-/* Bridge shadcn's `.dark` class to the design system's [data-theme="dark"]
-   attribute so the same toggle drives both worlds — shadcn primitives keep
-   working, design-system classes (.side, .topbar, .card, etc.) get themed
-   without a duplicate theme-toggle implementation. */
-html.dark {
-  /* The DS picks dark via [data-theme="dark"]; mirror that here so the
-     existing next-themes hook (which flips `.dark`) lights up both. */
-  --ds-theme-mirror: dark;
+/* Typography and focus come straight from the design. Unlayered so they
+   override the older stylesheets above. */
+/* The root stays at 16 px so rem-based utilities keep their usual size; the 13 px
+   body text of the designs is set on the body. */
+html {
+  font-size: 16px;
 }
-html.dark .side,
-html.dark .topbar,
-html.dark .card,
-html.dark .stats,
-html.dark .modal,
-html.dark .drawer,
-html.dark .canvas-area {
-  color-scheme: dark;
+html,
+body {
+  font-family: var(--font);
+  line-height: 1.45;
+  letter-spacing: normal;
+  background: var(--page);
+  color: var(--ink);
 }
+body {
+  font-size: 13px;
+}
+code, kbd, pre, samp, .mono { font-family: var(--mono); }
+:focus-visible,
+.force-focus {
+  outline: 2px solid var(--info);
+  outline-offset: 2px;
+}
+::selection { background: color-mix(in srgb, var(--info) 35%, transparent); }
+* { scrollbar-width: thin; scrollbar-color: var(--line-2) transparent; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+  }
+  .lf-spin { animation: lf-spin 1.8s linear infinite !important; }
+}
+@keyframes lf-spin { to { transform: rotate(360deg); } }
 
 /* React Flow theming */
 .react-flow__attribution {
@@ -157,23 +154,23 @@ html.dark .canvas-area {
 }
 
 .dark .react-flow__background {
-  background-color: hsl(var(--background));
+  background-color: var(--bg);
 }
 
 /* Stronger default edge stroke so connections are visible in light mode */
 .react-flow__edge-path {
-  stroke: hsl(var(--foreground) / 0.85);
+  stroke: color-mix(in srgb, var(--ink) 85%, transparent);
   stroke-width: 2.5;
 }
 .react-flow__edge.selected .react-flow__edge-path,
 .react-flow__edge:focus .react-flow__edge-path,
 .react-flow__edge:focus-visible .react-flow__edge-path,
 .react-flow__edge:hover .react-flow__edge-path {
-  stroke: hsl(var(--primary));
+  stroke: var(--info);
   stroke-width: 3.5;
 }
 .react-flow__connectionline {
-  stroke: hsl(var(--primary));
+  stroke: var(--info);
   stroke-width: 2.5;
 }
 /* Small arrowhead at the target end of each edge */
@@ -193,4 +190,18 @@ html.dark .canvas-area {
 }
 @media (prefers-reduced-motion: reduce) {
   .lf-attack-edge { animation: none; }
+}
+
+/* Pages that are not rebuilt yet still use the older `.lf` stylesheets. This
+   keeps their scope but lets the new shell own the frame and the scrolling. */
+.lf.lf-embed {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  height: auto;
+  max-height: none;
+  min-height: 0;
+  padding: 0;
+  overflow: hidden;
+  background: transparent;
 }

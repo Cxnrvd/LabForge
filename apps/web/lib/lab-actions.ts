@@ -50,7 +50,7 @@ export function useLabActions() {
     },
     onSuccess: (r, l) => {
       if (r === null) return;
-      toast.success(`Starting ${l.name}`, {
+      toast.success(`${l.status === "paused" ? "Resuming" : "Starting"} ${l.name}`, {
         description: "Follow it on the Monitor page.",
       });
       refresh(l.id);

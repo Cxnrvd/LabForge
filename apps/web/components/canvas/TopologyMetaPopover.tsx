@@ -6,6 +6,7 @@ import { AlertCircle, Network, Settings2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Switch } from "@/components/ui/switch";
 import {
   Popover,
   PopoverContent,
@@ -20,7 +21,9 @@ import {
 } from "@/components/ui/select";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useTopologyStore } from "@/lib/store/topology-store";
+import { useUiStore } from "@/lib/store/ui-store";
 import { cn } from "@/lib/utils/cn";
+import { DnsDialog } from "@/components/canvas/DnsDialog";
 
 const CIDR_REGEX =
   /^(?:(?:25[0-5]|2[0-4]\d|[01]?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|[01]?\d?\d)\/(?:3[0-2]|[12]?\d)$/;
@@ -51,6 +54,7 @@ export function TopologyMetaPopover() {
 
   const [cidrDraft, setCidrDraft] = React.useState(meta.network_cidr);
   const [open, setOpen] = React.useState(false);
+  const [dnsOpen, setDnsOpen] = React.useState(false);
 
   // Reset the draft when the popover re-opens — otherwise a user who
   // typed an invalid CIDR, closed without saving, and reopened, would
@@ -73,6 +77,7 @@ export function TopologyMetaPopover() {
   };
 
   return (
+    <>
     <Popover open={open} onOpenChange={setOpen}>
       <Tooltip>
         <TooltipTrigger asChild>
@@ -163,7 +168,44 @@ export function TopologyMetaPopover() {
             )}
           </p>
         </div>
+
+        <div className="space-y-1.5">
+          <Button size="sm" variant="secondary" onClick={() => { setOpen(false); setDnsOpen(true); }}>
+            DNS and certificates…
+          </Button>
+          <p className="text-[10px] text-muted-foreground">{(meta.dns?.zones.length ?? 0) === 0 ? "No lab domains yet." : `${meta.dns?.zones.length} domain${meta.dns?.zones.length === 1 ? "" : "s"}, ${meta.dns?.records.length ?? 0} records.`}</p>
+        </div>
+
+        <div className="space-y-1.5">
+          <div className="flex items-center justify-between gap-2">
+            <Label htmlFor="meta-enforce-edges" className="text-[11px]">
+              Enforce edges as firewall rules
+            </Label>
+            <Switch
+              id="meta-enforce-edges"
+              checked={meta.enforce_edges ?? false}
+              disabled={meta.provider === "docker"}
+              onCheckedChange={(v) => setMeta({ enforce_edges: v })}
+            />
+          </div>
+          <p className="text-[10px] text-muted-foreground">
+            {meta.provider === "docker"
+              ? "Only available for VM labs for now."
+              : "Each machine accepts lab traffic only from machines with an edge to it, on that edge's protocol or port. Deny edges block. Attacker machines stay open so callbacks still land."}
+          </p>
+          {meta.enforce_edges && meta.provider !== "docker" && (
+            <button
+              type="button"
+              className="text-[11px] text-info-fg hover:underline"
+              onClick={() => useUiStore.getState().set({ rules: true })}
+            >
+              Show rules
+            </button>
+          )}
+        </div>
       </PopoverContent>
     </Popover>
+      <DnsDialog open={dnsOpen} onClose={() => setDnsOpen(false)} />
+    </>
   );
 }

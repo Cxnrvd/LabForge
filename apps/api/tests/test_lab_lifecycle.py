@@ -76,6 +76,7 @@ def _build(session, tmp_path) -> Lab:
 
 
 def _finish_build(lab: Lab, code: int = 0) -> None:
+    assert lab.workspace_path is not None
     (Path(lab.workspace_path) / build_runner.BUILD_EXIT).write_text(f"{code}\n1790000000\n", encoding="utf-8")
 
 

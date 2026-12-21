@@ -1,0 +1,33 @@
+id: linux-ir-baseline
+kind: baseline
+title: Linux incident-response telemetry baseline
+description: >
+  Makes a Linux machine leave the evidence an investigator expects: auditd with rules for
+  process execution, account and SSH key changes, cron and sudoers edits; timestamped shell
+  history for every user; and persistent journald.
+fidelity: real
+params:
+  log_execve:
+    type: bool
+    default: true
+    description: Record every execve (noisy but the most useful single rule for IR)
+telemetry:
+  - "/var/log/audit/audit.log (ausearch -k labforge_exec / labforge_identity / labforge_ssh / labforge_persist)"
+  - ~/.bash_history with HISTTIMEFORMAT timestamps
+  - journalctl (persistent across reboots)
+platforms:
+  linux:
+    os: [ubuntu_2204, ubuntu_2404, debian_12, kali_rolling]
+    script: install.sh.j2
+verify:
+  - type: service
+    name: auditd running
+    service: auditd
+  - type: command
+    name: LabForge audit rules loaded
+    command: auditctl -l
+    expect_regex: labforge_identity
+  - type: file
+    name: shell history is timestamped
+    path: /etc/profile.d/labforge-history.sh
+    expect_regex: HISTTIMEFORMAT

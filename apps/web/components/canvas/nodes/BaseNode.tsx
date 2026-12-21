@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import { Handle, Position, useConnection } from "@xyflow/react";
+import { ShieldCheck, ShieldOff } from "lucide-react";
 
 import { useAttackHighlight } from "@/components/canvas/AttackPathOverlay";
 import { IsoIcon, OsChipIcon } from "@/components/icons/IsoIcon";
@@ -23,13 +24,13 @@ interface BaseNodeProps {
 type RuntimeStatus = "running" | "starting" | "stopped";
 
 const STATUS_DOT: Record<RuntimeStatus, string> = {
-  running: "bg-[hsl(var(--ok))]",
-  starting: "bg-[hsl(var(--warn))]",
-  stopped: "bg-muted-foreground",
+  running: "bg-[var(--ok)]",
+  starting: "bg-[var(--warn)]",
+  stopped: "bg-ink-mute",
 };
 
 const HANDLE =
-  "!h-2.5 !w-2.5 !rounded-full !border-2 !border-background !bg-foreground transition-opacity duration-100";
+  "!size-2.5 !rounded-full !border-2 !border-bg !bg-ink-dim transition-opacity duration-100";
 
 /** Two letters for the chip when there is no logo: from the first vendor role, else the OS name. */
 function chipFallback(roles: readonly string[], osLabel: string): string {
@@ -61,9 +62,13 @@ export function BaseNode({ id, data, selected }: BaseNodeProps) {
   const vendorRole = cfg.roles.find((r) => lookupVendor(r));
   const handlesShown = selected || connecting;
 
+  const enforced = useTopologyStore((s) => !!s.meta.enforce_edges && s.meta.provider !== "docker");
+  const isAttacker = node.type === "attacker";
+  const Shield = isAttacker ? ShieldOff : ShieldCheck;
+
   return (
     <div
-      className="group relative flex w-[104px] flex-col items-center"
+      className="group relative flex w-[112px] flex-col items-center"
       onClick={() => setSelectedNode(id)}
       role="button"
       tabIndex={0}
@@ -87,18 +92,35 @@ export function BaseNode({ id, data, selected }: BaseNodeProps) {
 
       <div
         className={cn(
-          "relative h-16 w-16 cursor-pointer rounded-xl border bg-card transition-shadow",
-          selected ? "border-foreground ring-2 ring-foreground/70" : "border-border group-hover:border-foreground/40",
-          onAttackPath && "border-destructive/60 bg-destructive/10",
-          hasError && "border-destructive ring-1 ring-destructive/60",
+          "relative flex w-full cursor-pointer flex-col items-center gap-0.5 rounded-lg border px-1 py-1.5 transition-colors",
+          selected ? "border-info bg-info-t" : "border-transparent group-hover:border-line-2",
+          onAttackPath && "border-err bg-err-t",
+          hasError && !selected && "border-err",
         )}
       >
-        <IsoIcon name={symbol} className="h-full w-full" />
+        {enforced && (
+          <span
+            className={cn("absolute left-1.5 top-0.5", isAttacker ? "text-ink-faint" : "text-ink-mute")}
+            title={isAttacker ? "Attacker machines stay open so callbacks land" : "Edges are enforced as firewall rules on this machine"}
+          >
+            <Shield className="size-3" aria-hidden="true" />
+            <span className="sr-only">{isAttacker ? "Open to the lab" : "Firewall rules apply"}</span>
+          </span>
+        )}
+        <span className="relative block size-[52px]">
+          <IsoIcon name={symbol} className="size-[52px]" />
+          <span
+            className="absolute -left-0.5 bottom-0.5 inline-flex h-[18px] min-w-[18px] items-center justify-center rounded border border-line-2 bg-bg-1 p-px text-[8px] font-semibold uppercase text-ink-mute"
+            title={osLabel}
+          >
+            {chip ? <OsChipIcon name={chip} size={14} /> : chipFallback(cfg.roles, osLabel)}
+          </span>
+        </span>
 
         {cfg.cves.length > 0 && (
           <NodeCvePopover nodeId={id} role={vendorRole ?? cfg.roles[0] ?? ""}>
             <span
-              className="absolute -left-1.5 -top-1.5 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-destructive px-1 text-[10px] font-semibold leading-none text-destructive-foreground ring-2 ring-background"
+              className="absolute -right-1.5 -top-1.5 inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-warn px-1 font-mono text-[10px] font-bold leading-none text-black"
               title={`${cfg.cves.length} pinned CVE${cfg.cves.length === 1 ? "" : "s"}`}
             >
               {cfg.cves.length}
@@ -106,30 +128,11 @@ export function BaseNode({ id, data, selected }: BaseNodeProps) {
           </NodeCvePopover>
         )}
 
-        <span
-          className="absolute -bottom-1.5 -left-1.5 inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full border border-border bg-background px-0.5 text-[8px] font-semibold uppercase text-muted-foreground"
-          title={osLabel}
-        >
-          {chip ? <OsChipIcon name={chip} size={14} /> : chipFallback(cfg.roles, osLabel)}
-        </span>
+        {status && <span className={cn("absolute right-1 top-1 size-2 rounded-full", STATUS_DOT[status])} title={status} />}
 
-        {status && (
-          <span
-            className={cn("absolute -bottom-1 -right-1 h-3 w-3 rounded-full ring-2 ring-background", STATUS_DOT[status])}
-            title={status}
-          />
-        )}
+        <b className="max-w-full truncate font-mono text-xs font-semibold">{cfg.hostname}</b>
+        {cfg.ip && <span className="font-mono text-[11px] text-ink-mute">{cfg.ip}</span>}
       </div>
-
-      <div
-        className={cn(
-          "mt-1.5 max-w-[104px] truncate rounded-full border px-2 py-0.5 text-[11px] font-medium leading-tight",
-          selected ? "border-foreground bg-foreground text-background" : "border-border bg-background text-foreground",
-        )}
-      >
-        {cfg.hostname}
-      </div>
-      {cfg.ip && <div className="mt-0.5 font-mono text-[10px] leading-tight text-muted-foreground">{cfg.ip}</div>}
     </div>
   );
 }

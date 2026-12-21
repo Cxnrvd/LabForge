@@ -1,0 +1,19 @@
+attack_technique: T1053.003
+display_name: Scheduled Task/Job - Cron
+atomic_tests:
+  - name: Add a cron job that runs a command
+    description: Adds a harmless entry to the system cron folder, the way an attacker keeps access. The cleanup removes it.
+    supported_platforms: [linux]
+    executor:
+      name: sh
+      elevation_required: true
+      command: |
+        echo '*/15 * * * * root #{command}' > /etc/cron.d/labforge-atomic
+        cat /etc/cron.d/labforge-atomic
+      cleanup_command: |
+        rm -f /etc/cron.d/labforge-atomic
+    input_arguments:
+      command:
+        description: The command the job runs
+        type: string
+        default: /usr/bin/id

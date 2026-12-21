@@ -13,24 +13,43 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
+from labforge_core.api.audit_middleware import AuditMiddleware
 from labforge_core.api.browser_guard import BrowserGuardMiddleware
 from labforge_core.api.routers import (
+    audit as audit_router,
+)
+from labforge_core.api.routers import (
+    certs,
+    coverage,
     cves,
+    doctor,
     generate,
+    health_checks,
     host,
+    hub,
     images,
+    importer,
     labs,
+    packs,
+    roles,
+    scenarios,
     summary,
+    system,
+    tabletop,
     templates,
     topologies,
     vendors,
 )
+from labforge_core.api.routers import lab_insights as lab_insights_router
 from labforge_core.api.routers import settings as settings_router
 from labforge_core.logging_setup import configure_logging
 from labforge_core.models import create_db_and_tables, get_session
 from labforge_core.provisioners.role_registry import load_plugins as _load_role_plugins
-from labforge_core.services import app_settings
+from labforge_core.services import app_settings, events, role_files
+from labforge_core.services import health_checks as health_checks_service
+from labforge_core.services import lab_insights as lab_insights_service
 from labforge_core.services.build_runner import reattach_daemons, reconcile_orphan_builds
+from labforge_core.services.telemetry import TelemetryMiddleware
 from labforge_core.settings import get_settings
 
 configure_logging()
@@ -39,6 +58,7 @@ _LOGGER = logging.getLogger("labforge.api")
 # Eagerly load any role-installer plugins so the generator sees them on
 # the first request, not the second.
 _load_role_plugins()
+role_files.register_all()
 
 
 _LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "::1", "0.0.0.0"}  # 0.0.0.0 is handled separately
@@ -126,9 +146,25 @@ async def _lifespan(_: FastAPI) -> AsyncIterator[None]:
                 next(session_gen)
     except Exception as exc:
         _LOGGER.warning("reconcile_failed", extra={"error": str(exc)})
+    health_checks_service.reconcile()
+    _health_stop = threading.Event()
+    threading.Thread(
+        target=health_checks_service.scheduler_loop, args=(_health_stop,), name="health-scheduler", daemon=True
+    ).start()
     # Warm the image catalog so the first visit to the Images page or the Launch dialog is fast.
     threading.Thread(target=_warm_images, name="warm-images", daemon=True).start()
+    # Turn lab status changes into events (bell, webhooks) and delete old stopped labs when asked to.
+    events.start_watcher()
+    _idle_stop = threading.Event()
+    threading.Thread(
+        target=lab_insights_service.idle_loop,
+        args=(_idle_stop, lab_insights_router.pause_idle_lab),
+        name="idle-pause",
+        daemon=True,
+    ).start()
     yield
+    _health_stop.set()
+    _idle_stop.set()
 
 
 app = FastAPI(
@@ -150,6 +186,10 @@ app.add_middleware(
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=["Authorization", "Content-Type", "Accept", "Origin"],
 )
+
+
+app.add_middleware(AuditMiddleware)
+app.add_middleware(TelemetryMiddleware)
 
 
 # Added last so it runs first, before CORS and routing.
@@ -205,10 +245,26 @@ def health_v1() -> dict[str, object]:
 app.include_router(topologies.router, prefix=API_PREFIX)
 app.include_router(templates.router, prefix=API_PREFIX)
 app.include_router(vendors.router, prefix=API_PREFIX)
+app.include_router(roles.router, prefix=API_PREFIX)
+app.include_router(importer.router, prefix=API_PREFIX)
+app.include_router(certs.router, prefix=API_PREFIX)
 app.include_router(generate.router, prefix=API_PREFIX)
 app.include_router(cves.router, prefix=API_PREFIX)
+app.include_router(packs.router, prefix=API_PREFIX)
+app.include_router(scenarios.router, prefix=API_PREFIX)
 app.include_router(labs.router, prefix=API_PREFIX)
+app.include_router(lab_insights_router.router, prefix=API_PREFIX)
 app.include_router(host.router, prefix=API_PREFIX)
 app.include_router(images.router, prefix=API_PREFIX)
+app.include_router(audit_router.router, prefix=API_PREFIX)
+app.include_router(coverage.router, prefix=API_PREFIX)
+app.include_router(tabletop.router, prefix=API_PREFIX)
+app.include_router(health_checks.router, prefix=API_PREFIX)
+app.include_router(doctor.router, prefix=API_PREFIX)
 app.include_router(settings_router.router, prefix=API_PREFIX)
 app.include_router(summary.router, prefix=API_PREFIX)
+for _hub_router in (
+    hub.sources_router, hub.tokens_router, hub.events_router, hub.limits_router, hub.storage_router, hub.providers_router,
+):
+    app.include_router(_hub_router, prefix=API_PREFIX)
+app.include_router(system.router, prefix=API_PREFIX)

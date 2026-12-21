@@ -2,7 +2,7 @@
 
 /**
  * Launch and validate: one screen for both /build/validate and /build/generate.
- * Preflight checklist, provider, build progress, validation with Fix actions, zip export.
+ * Preflight checklist, provider, build progress, validation with fixes, zip export.
  * Validation errors block Launch. Warnings do not.
  */
 
@@ -11,23 +11,18 @@ import * as React from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import {
-  AlertOctagon,
-  CheckCircle2,
-  CircleHelp,
-  Download,
-  Loader2,
-  Play,
-  TriangleAlert,
-  XCircle,
-} from "lucide-react";
-import { toast } from "sonner";
+import { AlertOctagon, Check, CircleHelp, Download, Layers, Loader2, Play, RefreshCw, TriangleAlert } from "lucide-react";
+import type { ValidationFix, ValidationIssue } from "@labforge/schema";
 
+import { PageHead } from "@/components/patterns/catalog";
 import { Button } from "@/components/ui/button";
 import { Callout } from "@/components/ui/callout";
+import { EstimateCard } from "@/components/launch/EstimateCard";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Progress } from "@/components/ui/progress";
 import { Segmented } from "@/components/ui/segmented";
 import { Tile } from "@/components/ui/tile";
+import { notify } from "@/components/ui/toaster";
 import { api, type ApiError } from "@/lib/api/client";
 import { formatSize, useRequiredImages } from "@/lib/api/images";
 import { cidrsOverlap } from "@/lib/canvas/subnets";
@@ -36,33 +31,55 @@ import { slugify } from "@/lib/canvas/use-lab-live";
 import { providerProblem } from "@/lib/preflight";
 import { useLaunchStore } from "@/lib/store/launch-store";
 import { isZone, useTopologyStore } from "@/lib/store/topology-store";
+import { gb, issueSummary, machinesHint, orderIssues } from "@/lib/validation";
+import { cn } from "@/lib/utils/cn";
 import { downloadBlob } from "@/lib/utils/download";
 import { useHydrated } from "@/lib/utils/use-hydrated";
-import type { ValidationIssue } from "@labforge/schema";
 
-type Mark = "ok" | "warn" | "fail" | "unknown";
+type Mark = "ok" | "warn" | "fail" | "unknown" | "info";
 
-const ICON: Record<Mark, React.ReactElement> = {
-  ok: (
-    <CheckCircle2
-      className="h-4 w-4 text-[hsl(var(--ok))]"
-      aria-label="passed"
-    />
-  ),
-  warn: (
-    <TriangleAlert
-      className="h-4 w-4 text-[hsl(var(--warn))]"
-      aria-label="warning"
-    />
-  ),
-  fail: <XCircle className="h-4 w-4 text-destructive" aria-label="failed" />,
-  unknown: (
-    <CircleHelp
-      className="h-4 w-4 text-muted-foreground"
-      aria-label="unknown"
-    />
-  ),
+const MARK: Record<Mark, { Icon: React.ComponentType<{ className?: string }>; tone: string; word: string; chip: string }> = {
+  ok: { Icon: Check, tone: "text-ok", word: "Pass", chip: "bg-[color-mix(in_srgb,var(--ok)_14%,transparent)] text-ok-fg" },
+  warn: { Icon: TriangleAlert, tone: "text-warn", word: "Warning", chip: "bg-warn-t text-warn-fg" },
+  fail: { Icon: AlertOctagon, tone: "text-err", word: "Error", chip: "bg-err-t text-err-fg" },
+  info: { Icon: Layers, tone: "text-info", word: "Info", chip: "bg-info-t text-info-fg" },
+  unknown: { Icon: CircleHelp, tone: "text-ink-mute", word: "Unknown", chip: "bg-mute-t text-ink-mute" },
 };
+
+function Chip({ mark }: { mark: Mark }): React.ReactElement {
+  return <span className={cn("inline-flex h-5 items-center rounded px-1.5 text-[11px] font-medium", MARK[mark].chip)}>{MARK[mark].word}</span>;
+}
+
+/** One row of a checklist: mark, title, hint, a chip and an optional action. */
+function CheckRow({ mark, title, hint, action, children }: { mark: Mark; title: React.ReactNode; hint?: React.ReactNode; action?: React.ReactNode; children?: React.ReactNode }): React.ReactElement {
+  const { Icon, tone } = MARK[mark];
+  return (
+    <li className="flex items-start gap-3 py-3">
+      <Icon aria-hidden="true" className={cn("mt-0.5 size-4 shrink-0", tone)} />
+      <div className="min-w-0 flex-1">
+        <div className="text-[13px] font-medium">{title}</div>
+        {hint && <div className="text-xs text-ink-mute">{hint}</div>}
+        {children}
+      </div>
+      <Chip mark={mark} />
+      {action}
+    </li>
+  );
+}
+
+function Card({ title, id, actions, children }: { title: string; id: string; actions?: React.ReactNode; children: React.ReactNode }): React.ReactElement {
+  return (
+    <section aria-labelledby={id} className="rounded-xl border border-line bg-elev p-4">
+      <div className="mb-1 flex items-center gap-3">
+        <h2 id={id} className="text-sm font-semibold">
+          {title}
+        </h2>
+        {actions && <div className="ml-auto flex items-center gap-2">{actions}</div>}
+      </div>
+      {children}
+    </section>
+  );
+}
 
 interface Row {
   id: string;
@@ -184,7 +201,7 @@ export function LaunchValidate({
           : missing.length > 0
             ? {
                 id: "images",
-                mark: "warn",
+                mark: "info",
                 title: "Images ready",
                 detail: `${missing.length} of ${reqs.length} still to download: ${missing.map((m) => m.label).join(", ")}.`,
                 fix: null,
@@ -220,7 +237,7 @@ export function LaunchValidate({
       setIssues(r.issues);
       setValidationIssues(r.issues);
     },
-    onError: (e) => toast.error("Validation failed", { description: e.detail }),
+    onError: (e) => notify.error("Validation failed", { description: e.detail }),
   });
   const zoneCidrs = hosts.length
     ? nodes
@@ -241,6 +258,27 @@ export function LaunchValidate({
   const fixIssue = (i: ValidationIssue): void => {
     if (i.node_id) setSelectedNode(i.node_id);
     router.push("/build");
+  };
+  const connect = useTopologyStore((s) => s.connect);
+  const updateNodeConfig = useTopologyStore((s) => s.updateNodeConfig);
+  const metricsQ = useQuery({ queryKey: ["host-metrics"], queryFn: () => api.hostMetrics(), staleTime: 15_000, retry: 0 });
+  const freeMb = (() => {
+    const m = metricsQ.data?.memory;
+    return m?.total_mb != null && m.used_mb != null ? m.total_mb - m.used_mb : null;
+  })();
+  /** Machines a role can go on: everything but the attacker and the internet. */
+  const roleTargets = hosts
+    .filter((n) => !isZone(n) && n.data.topologyNode.type !== "attacker" && n.data.topologyNode.type !== "internet")
+    .map((n) => ({ id: n.id, name: (n as { data: { topologyNode: { config: { hostname: string } } } }).data.topologyNode.config.hostname }));
+  const applyFix = (fix: ValidationFix, nodeId?: string): void => {
+    if (fix.kind === "add_edge" && fix.source && fix.target) {
+      connect({ source: fix.source, target: fix.target, sourceHandle: null, targetHandle: null }, "tcp", fix.port ?? null);
+      notify.success("Link added", { description: "It is on the canvas now. Validating again." });
+    } else if (fix.kind === "add_role" && fix.role && nodeId) {
+      updateNodeConfig(nodeId, (n) => ({ ...n, config: { ...n.config, roles: Array.from(new Set([...n.config.roles, fix.role as string])) } }));
+      notify.success(`Role ${fix.role} added`, { description: "Validating again." });
+    } else return;
+    window.setTimeout(() => validate.mutate(), 0);
   };
 
   /* ---------- build progress for this topology ---------- */
@@ -279,10 +317,10 @@ export function LaunchValidate({
     onSuccess: (blob) => {
       const name = `labforge-${slug}.zip`;
       downloadBlob(blob, name);
-      toast.success("Package downloaded", { description: name });
+      notify.success("Package downloaded", { description: name });
     },
     onError: (e) =>
-      toast.error("Export failed", {
+      notify.error("Export failed", {
         description: e.detail ?? "Check the API log.",
       }),
   });
@@ -290,245 +328,173 @@ export function LaunchValidate({
   const blockedByHost = problem?.tone === "destructive";
   const canLaunch = !empty && errors.length === 0 && !blockedByHost;
 
+  const unknownLab = hydrated && meta.name ? meta.name : "Untitled lab";
+  const imageMissing = (images.data?.requirements ?? []).filter((r) => r.status === "missing").length;
+  const ordered = orderIssues(shown ?? []);
+
+  const issueAction = (i: ValidationIssue): React.ReactElement => {
+    const fix = i.fix;
+    if (fix?.kind === "add_edge") {
+      return (
+        <Button size="sm" variant="secondary" onClick={() => applyFix(fix)}>
+          {fix.label}
+        </Button>
+      );
+    }
+    if (fix?.kind === "add_role") {
+      return (
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button size="sm" variant="secondary">
+              {fix.label}
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            <DropdownMenuLabel>Add {fix.role} to</DropdownMenuLabel>
+            {roleTargets.map((t) => (
+              <DropdownMenuItem key={t.id} onSelect={() => applyFix(fix, t.id)}>
+                {t.name}
+              </DropdownMenuItem>
+            ))}
+          </DropdownMenuContent>
+        </DropdownMenu>
+      );
+    }
+    return (
+      <Button size="sm" variant="secondary" onClick={() => fixIssue(i)}>
+        Show on canvas
+      </Button>
+    );
+  };
+
   const checklist = (
-    <section
+    <Card
       key="pre"
-      className="rounded-xl border border-border bg-card p-4"
-      aria-labelledby="pre-h"
+      id="pre-h"
+      title="Preflight"
+      actions={
+        <Button
+          variant="secondary"
+          onClick={() => {
+            void buildPre.refetch();
+            void hostPre.refetch();
+            void images.refetch();
+          }}
+        >
+          <RefreshCw aria-hidden="true" /> Re-check
+        </Button>
+      }
     >
-      <h2 id="pre-h" className="mb-3 text-sm font-semibold">
-        Preflight
-      </h2>
-      <ul className="divide-y divide-border">
+      <ul className="m-0 list-none divide-y divide-line p-0">
         {rows.map((r) => (
-          <li key={r.id} className="flex items-start gap-3 py-2.5">
-            <span className="mt-0.5">{ICON[r.mark]}</span>
-            <div className="min-w-0 flex-1">
-              <div className="text-sm font-medium">{r.title}</div>
-              {r.detail && (
-                <div className="text-xs text-muted-foreground">{r.detail}</div>
-              )}
-              {r.fix && r.mark !== "ok" && (
-                <code className="mt-1 block break-all rounded bg-muted px-2 py-1 font-mono text-xs">
-                  {r.fix}
-                </code>
-              )}
-              {r.id === "kvm" && r.mark === "fail" && <EnableKvmButton className="mt-2" />}
-            </div>
-          </li>
+          <CheckRow key={r.id} mark={r.mark} title={r.title} hint={r.detail}>
+            {r.fix && r.mark !== "ok" && <code className="mt-1 block break-all rounded bg-bg-2 px-2 py-1 font-mono text-xs">{r.fix}</code>}
+            {r.id === "kvm" && r.mark === "fail" && <EnableKvmButton className="mt-2" />}
+          </CheckRow>
         ))}
       </ul>
-      <Button
-        variant="ghost"
-        size="sm"
-        className="mt-2"
-        onClick={() => {
-          void buildPre.refetch();
-          void hostPre.refetch();
-          void images.refetch();
-        }}
-      >
-        Re-check
-      </Button>
-    </section>
+    </Card>
   );
 
   const validation = (
-    <section
+    <Card
       key="val"
-      className="rounded-xl border border-border bg-card p-4"
-      aria-labelledby="val-h"
+      id="val-h"
+      title="Validation"
+      actions={
+        <>
+          {shown && <span className="text-xs text-ink-mute">{issueSummary(errors.length, warnings.length)}</span>}
+          <Button variant="secondary" disabled={empty} loading={validate.isPending} loadingLabel="Checking" onClick={() => validate.mutate()}>
+            <RefreshCw aria-hidden="true" /> Run validation
+          </Button>
+        </>
+      }
     >
-      <div className="mb-3 flex items-center gap-3">
-        <h2 id="val-h" className="text-sm font-semibold">
-          Validation
-        </h2>
-        {shown && (
-          <span className="text-xs text-muted-foreground">
-            {errors.length} {errors.length === 1 ? "error" : "errors"},{" "}
-            {warnings.length} {warnings.length === 1 ? "warning" : "warnings"}
-          </span>
-        )}
-        <Button
-          className="ml-auto"
-          size="sm"
-          variant="outline"
-          disabled={empty || validate.isPending}
-          onClick={() => validate.mutate()}
-        >
-          {validate.isPending && (
-            <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
-          )}
-          Run validation
-        </Button>
-      </div>
-      {!empty && (
-        <ul className="mb-2 divide-y divide-border border-b border-border text-sm">
-          <li className="flex items-center gap-3 py-2">
-            {overlaps === 0 ? (
-              <CheckCircle2
-                className="h-4 w-4 text-[hsl(var(--ok))]"
-                aria-label="passed"
-              />
-            ) : (
-              <AlertOctagon
-                className="h-4 w-4 text-destructive"
-                aria-label="error"
-              />
-            )}
-            <span>
-              {overlaps === 0
-                ? "No overlapping subnets"
-                : `${overlaps} overlapping subnet ${overlaps === 1 ? "pair" : "pairs"}`}
-            </span>
-            <span className="text-xs text-muted-foreground">
-              {zoneCidrs.length} CIDR{" "}
-              {zoneCidrs.length === 1 ? "range" : "ranges"} checked
-            </span>
-          </li>
-          <li className="flex items-center gap-3 py-2">
-            <CheckCircle2
-              className="h-4 w-4 text-[hsl(var(--ok))]"
-              aria-label="passed"
-            />
-            <span>All links have a protocol</span>
-            <span className="text-xs text-muted-foreground">
-              {edgeList.length} of {edgeList.length}
-            </span>
-          </li>
-        </ul>
-      )}
-      {!shown ? (
-        <p className="text-sm text-muted-foreground">
-          {empty
-            ? "The canvas is empty."
-            : "Run validation to check the topology before you launch."}
-        </p>
-      ) : shown.length === 0 ? (
-        <p className="flex items-center gap-2 text-sm">
-          <CheckCircle2 className="h-4 w-4 text-[hsl(var(--ok))]" /> No issues
-          found.
-        </p>
+      {empty ? (
+        <p className="py-3 text-[13px] text-ink-mute">The canvas is empty.</p>
       ) : (
-        <ul className="divide-y divide-border">
-          {[...errors, ...warnings].map((i, idx) => (
-            <li
-              key={`${i.node_id ?? "x"}-${i.field ?? "x"}-${idx}`}
-              className="flex items-start gap-3 py-2.5"
-            >
-              {i.severity === "error" ? (
-                <AlertOctagon
-                  className="mt-0.5 h-4 w-4 text-destructive"
-                  aria-label="error"
-                />
-              ) : (
-                <TriangleAlert
-                  className="mt-0.5 h-4 w-4 text-[hsl(var(--warn))]"
-                  aria-label="warning"
-                />
-              )}
-              <div className="min-w-0 flex-1 text-sm">
-                {i.message}
-                {(i.node_id || i.field) && (
-                  <div className="font-mono text-xs text-muted-foreground">
-                    {[i.node_id, i.field].filter(Boolean).join(" . ")}
-                  </div>
-                )}
-              </div>
-              <Button variant="outline" size="sm" onClick={() => fixIssue(i)}>
-                Fix on canvas
-              </Button>
-            </li>
+        <ul className="m-0 list-none divide-y divide-line p-0" aria-busy={validate.isPending}>
+          {ordered.map((i, idx) => (
+            <CheckRow key={`${i.node_id ?? "x"}-${i.field ?? "x"}-${idx}`} mark={i.severity === "error" ? "fail" : "warn"} title={i.message} action={issueAction(i)} />
           ))}
+          {shown && (
+            <>
+              <CheckRow
+                mark={overlaps === 0 ? "ok" : "fail"}
+                title={overlaps === 0 ? "No overlapping subnets" : `${overlaps} overlapping subnet ${overlaps === 1 ? "pair" : "pairs"}`}
+                hint={`${zoneCidrs.length} CIDR ${zoneCidrs.length === 1 ? "range" : "ranges"} checked`}
+              />
+              <CheckRow mark="ok" title="All links have a protocol" hint={`${edgeList.length} of ${edgeList.length}`} />
+            </>
+          )}
         </ul>
       )}
-    </section>
+      {validate.isPending && (
+        <p role="status" className="flex items-center gap-2 pt-2 text-xs text-ink-mute">
+          <Loader2 aria-hidden="true" className="size-3.5 animate-spin" /> Checking the lab
+        </p>
+      )}
+      {!shown && !empty && !validate.isPending && <p className="py-2 text-[13px] text-ink-mute">Run validation to check the lab before you launch.</p>}
+      <p className="mt-3 text-xs text-ink-mute">Validation looks at the lab as drawn. Preflight looks at this computer.</p>
+    </Card>
   );
 
   return (
-    <div className="min-h-0 flex-1 overflow-auto p-6">
-      <div className="mx-auto max-w-3xl space-y-5">
-        <div className="flex flex-wrap items-center gap-3">
-          <div className="min-w-0">
-            <h1 className="truncate text-lg font-semibold">
-              {hydrated && meta.name ? meta.name : "Untitled lab"}
-            </h1>
-            <p className="text-sm text-muted-foreground">
-              Preflight checks run before any container starts, so a bad build
-              fails here and not halfway through.
-            </p>
-          </div>
-          <div className="ml-auto flex items-center gap-2">
-            <Button asChild variant="outline">
-              <Link href="/build">Back to canvas</Link>
-            </Button>
-            {warnings.length > 0 && (
-              <span className="text-xs text-[hsl(var(--warn))]">
-                {warnings.length}{" "}
-                {warnings.length === 1 ? "warning" : "warnings"}
-              </span>
-            )}
-            <Button
-              disabled={!canLaunch}
-              onClick={show}
-              title={
-                !canLaunch && errors.length > 0
-                  ? "Fix the validation errors first"
-                  : undefined
-              }
-            >
-              <Play className="mr-1.5 h-4 w-4" />
-              Launch lab
-            </Button>
-          </div>
-        </div>
+    <div className="min-h-0 flex-1 overflow-auto px-6 pb-6 pt-4">
+      <div className="mx-auto max-w-[960px] space-y-4">
+        <PageHead
+          title={unknownLab}
+          description="Preflight checks run before any container starts. Fix what fails, then launch."
+          actions={
+            <>
+              <Button asChild variant="secondary">
+                <Link href="/build">Back to canvas</Link>
+              </Button>
+              <Button disabled={!canLaunch} onClick={show} title={!canLaunch && errors.length > 0 ? "Fix the validation errors first" : undefined}>
+                <Play aria-hidden="true" /> Launch lab
+              </Button>
+            </>
+          }
+        />
 
-        {empty && (
-          <Callout tone="info">
-            The canvas is empty. Add machines or load a template first.
-          </Callout>
-        )}
+        {empty && <Callout tone="info">The canvas is empty. Add machines or load a template first.</Callout>}
         {errors.length > 0 && (
           <Callout tone="bad" title="Launch is blocked">
-            Fix the {errors.length === 1 ? "error" : `${errors.length} errors`}{" "}
-            below, then launch.
+            Fix the {errors.length === 1 ? "error" : `${errors.length} errors`} below, then launch.
           </Callout>
         )}
 
-        <div className="grid gap-3 [grid-template-columns:repeat(auto-fill,minmax(150px,1fr))]">
-          <Tile label="Machines" value={hosts.length} />
-          <Tile label="Memory" value={formatSize(ramMb)} />
-          <Tile label="CPUs" value={cpus} />
+        <div className="grid gap-3 [grid-template-columns:repeat(auto-fit,minmax(150px,1fr))]">
+          <Tile label="Machines" value={hosts.length} hint={machinesHint(provider, hosts.length)} />
+          <Tile label="Memory" value={formatSize(ramMb)} hint={freeMb != null ? `of ${gb(freeMb)} free` : undefined} tone={freeMb != null && ramMb > freeMb ? "warn" : "default"} />
+          <Tile label="CPUs" value={cpus} hint={metricsQ.data?.cpu.cores != null ? `of ${metricsQ.data.cpu.cores}` : undefined} />
           <Tile
             label="Images needed"
-            value={
-              hydrated && topology
-                ? (images.data?.requirements.length ?? "n/a")
-                : 0
-            }
+            value={hydrated && topology ? (images.data?.requirements.length ?? "n/a") : 0}
+            hint={images.data ? `${imageMissing} to download` : undefined}
           />
         </div>
 
-        <section className="rounded-xl border border-border bg-card p-4">
-          <h2 className="mb-2 text-sm font-semibold">Provider</h2>
-          <Segmented
-            aria-label="Provider"
-            value={provider}
-            onChange={(v) => setMeta({ provider: v })}
-            options={[
-              { value: "docker", label: "Docker" },
-              { value: "virtualbox", label: "VirtualBox" },
-              { value: "vmware", label: "VMware" },
-              { value: "libvirt", label: "libvirt" },
-            ]}
-          />
+        {focus === "launch" && hydrated && topology && hosts.length > 0 && <EstimateCard topology={topology} />}
+
+        <Card title="Provider" id="prov-h">
+          <div className="mt-2">
+            <Segmented
+              aria-label="Provider"
+              value={provider}
+              onChange={(v) => setMeta({ provider: v })}
+              options={[
+                { value: "docker", label: "Docker" },
+                { value: "virtualbox", label: "VirtualBox" },
+                { value: "vmware", label: "VMware" },
+                { value: "libvirt", label: "libvirt" },
+              ]}
+            />
+          </div>
           {provider === defaultProvider && (
-            <p className="mt-2 text-xs text-muted-foreground">
-              {provider === "docker" ? "Docker" : provider} is your workspace
-              default.
-            </p>
+            <p className="mt-2 text-xs text-ink-mute">{provider === "docker" ? "Docker" : provider === "virtualbox" ? "VirtualBox" : provider === "vmware" ? "VMware" : provider} is your workspace default.</p>
           )}
-        </section>
+        </Card>
 
         {focus === "validate" ? (
           <>
@@ -542,73 +508,51 @@ export function LaunchValidate({
           </>
         )}
 
-        <section
-          className="rounded-xl border border-border bg-card p-4"
-          aria-labelledby="prog-h"
-        >
-          <h2 id="prog-h" className="mb-3 text-sm font-semibold">
-            Build progress
-          </h2>
+        <Card title="Build progress" id="prog-h">
           {!buildingLab ? (
-            <p className="text-sm text-muted-foreground">
-              Nothing is building for this lab right now.
-            </p>
+            <p className="py-2 text-[13px] text-ink-mute">Nothing is building for this lab right now.</p>
           ) : perVm.length === 0 ? (
             <>
               <Progress aria-label="Build progress" />
-              <p className="mt-2 text-xs text-muted-foreground">
-                Starting. Stage details appear once the first machine reports.
-              </p>
+              <p className="mt-2 text-xs text-ink-mute">Starting. Stage details appear once the first machine reports.</p>
             </>
           ) : (
             <>
-              <Progress
-                aria-label="Build progress"
-                value={(readyCount / perVm.length) * 100}
-              />
-              <p className="mt-2 text-xs text-muted-foreground">
+              <Progress aria-label="Build progress" value={(readyCount / perVm.length) * 100} />
+              <p className="mt-2 text-xs text-ink-mute">
                 {readyCount} of {perVm.length} machines ready
               </p>
-              <ul className="mt-2 divide-y divide-border text-sm">
+              <ul className="m-0 mt-2 list-none divide-y divide-line p-0">
                 {perVm.map(([host, p]) => (
                   <li key={host} className="flex justify-between py-1.5">
                     <span className="font-mono text-xs">{host}</span>
-                    <span className="text-xs text-muted-foreground">{p}</span>
+                    <span className="text-xs text-ink-mute">{p}</span>
                   </li>
                 ))}
               </ul>
               {lab && (
-                <Button asChild variant="outline" size="sm" className="mt-3">
+                <Button asChild variant="secondary" size="sm" className="mt-3">
                   <Link href={`/monitor/${lab.id}`}>Open monitor</Link>
                 </Button>
               )}
             </>
           )}
-        </section>
+        </Card>
 
-        <section className="rounded-xl border border-border bg-card p-4">
-          <h2 className="mb-1 text-sm font-semibold">Export package</h2>
-          <p className="mb-3 text-xs text-muted-foreground">
-            Only needed to run the lab by hand on another computer. It is a zip
-            with{" "}
-            {provider === "docker"
-              ? "a docker-compose.yml, init scripts and a README"
-              : "a Vagrantfile, provisioners and a README"}
-            .
+        <Card
+          title="Export package"
+          id="exp-h"
+          actions={
+            <Button variant="secondary" disabled={empty} loading={exportZip.isPending} loadingLabel="Exporting" onClick={() => exportZip.mutate()}>
+              <Download aria-hidden="true" /> Download .zip
+            </Button>
+          }
+        >
+          <p className="text-xs text-ink-mute">
+            Download the lab, its images list and a start script as one zip. Only needed to run the lab by hand on another computer: it holds{" "}
+            {provider === "docker" ? "a docker-compose.yml, init scripts and a README" : "a Vagrantfile, provisioners and a README"}.
           </p>
-          <Button
-            variant="outline"
-            disabled={empty || exportZip.isPending}
-            onClick={() => exportZip.mutate()}
-          >
-            {exportZip.isPending ? (
-              <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />
-            ) : (
-              <Download className="mr-1.5 h-4 w-4" />
-            )}
-            Download .zip
-          </Button>
-        </section>
+        </Card>
       </div>
     </div>
   );

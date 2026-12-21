@@ -3,9 +3,14 @@
 from __future__ import annotations
 
 import asyncio
+import base64
+import binascii
+import contextlib
 import json
 import logging
 import os
+import re
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Annotated
@@ -23,11 +28,13 @@ from fastapi import (
 )
 from fastapi import Path as PathParam
 from labforge_schema import LabConfig, Provider
+from pydantic import BaseModel, Field
 from sqlmodel import Session, select
 
 from labforge_core.api.rate_limit import limit, rate_limited
 from labforge_core.api.security import require_agent_token
 from labforge_core.models import Lab, LabHeartbeat, get_engine, get_session
+from labforge_core.packs import PackError
 from labforge_core.schemas.api import (
     ActivityEntry,
     BuildLogChunk,
@@ -39,7 +46,30 @@ from labforge_core.schemas.api import (
     LabCreateRequest,
     LabSummary,
 )
-from labforge_core.services import docker_runtime, hostenv, images
+from labforge_core.services import (
+    atomics,
+    chaos,
+    docker_runtime,
+    evidence,
+    evidence_store,
+    faults,
+    guide,
+    hostenv,
+    images,
+    journal,
+    limits,
+    live_edit,
+    machine_ops,
+    pack_verify,
+    plant,
+    snapshot_diff,
+    snapshots,
+)
+from labforge_core.services import (
+    capture as capture_service,
+)
+from labforge_core.services import console as console_service
+from labforge_core.services import lab_events as lab_events_service
 from labforge_core.services import workspace as workspace_store
 from labforge_core.services.build_runner import (
     ALL_WIFI_SCENARIOS,
@@ -68,6 +98,7 @@ from labforge_core.services.build_runner import (
     stop_node,
 )
 from labforge_core.services.compose_generator import endpoints_from_workspace
+from labforge_core.services.lab_insights import activity as idle_activity
 from labforge_core.services.live_bus import bus
 from labforge_core.services.template_loader import TemplateNotFound, get_template
 
@@ -357,6 +388,47 @@ def wazuh_password_endpoint(lab_id: LabId, hostname: str) -> dict[str, object]:
     return {"ok": password is not None, "password": password, "error": err}
 
 
+@router.get("/{lab_id}/packs")
+def lab_packs_endpoint(lab_id: LabId) -> dict[str, object]:
+    """The Vulnerability Packs each machine runs, and the last check results."""
+    lab = _lookup_lab(lab_id)
+    workspace = _resolve_workspace(lab)
+    topology_file = workspace / "topology.json"
+    packs: dict[str, object] = {}
+    machines: dict[str, object] = {}
+    if topology_file.exists():
+        try:
+            topology = LabConfig.model_validate_json(topology_file.read_text(encoding="utf-8"))
+            packs = dict(pack_verify.pack_summary(topology))
+            machines = dict(pack_verify.machine_info(topology))
+        except (OSError, ValueError, PackError) as exc:
+            _LOGGER.warning("lab_pack_summary_failed lab=%s %s", lab_id, exc)
+    return {"packs": packs, "machines": machines, "verify": pack_verify.read_verify(workspace)}
+
+
+@router.post("/{lab_id}/verify", dependencies=_LIFECYCLE_LIMIT)
+def lab_verify_endpoint(
+    lab_id: LabId,
+    hostname: Annotated[list[str] | None, Query()] = None,
+    pack: Annotated[str | None, Query(max_length=64)] = None,
+    check: Annotated[str | None, Query(max_length=300)] = None,
+) -> dict[str, object]:
+    """Run the pack checks inside the lab's machines now (all, or the hostnames given).
+
+    Read-only checks: each proves a pack's state (version, config, listening port) without
+    exploiting anything. Takes up to a few minutes on a large lab.
+    """
+    lab = _lookup_lab(lab_id)
+    workspace = _resolve_workspace(lab)
+    if lab.status not in ("running", "partial"):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={"detail": f"Lab is {lab.status}; start it before running checks", "code": "lab_not_running"},
+        )
+    only = (pack, check) if pack and check and hostname and len(hostname) == 1 else None
+    return pack_verify.run_verify(workspace, use_docker=lab.provider == "docker", hostnames=hostname, only=only)
+
+
 @router.post("/{lab_id}/wifi-scenario/{hostname}")
 def wifi_scenario_endpoint(
     lab_id: LabId,
@@ -414,6 +486,12 @@ def trigger_build(
     Returns immediately with a lab id the UI can poll
     (``GET /labs/{id}/build/log`` and ``/build/status``).
     """
+    over = limits.check_launch(session, payload.topology, replacing=payload.replace)
+    if over:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={"detail": f"This would go over a limit set in Settings, Limits. {over}", "code": "over_limit"},
+        )
     try:
         lab, workspace = start_build(
             payload.topology,
@@ -443,6 +521,11 @@ def trigger_build(
                 "detail": f"Could not replace the existing lab: {exc}",
                 "code": "destroy_failed",
             },
+        ) from exc
+    except PackError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail={"detail": str(exc), "code": "pack_error"},
         ) from exc
     pid_file = workspace / ".build.pid"
     pid = int(pid_file.read_text().strip()) if pid_file.exists() else None
@@ -772,6 +855,429 @@ def resume_node_route(
     return {"hostname": hostname, "action": "resume"}
 
 
+class FileDrop(BaseModel):
+    directory: str = Field(default="/tmp", max_length=400)
+    name: str = Field(min_length=1, max_length=200)
+    # The file, base64 encoded. Small files only (see machine_ops.MAX_UPLOAD_BYTES).
+    content_base64: str = Field(max_length=800_000)
+
+
+def _machine_op(
+    lab_id: int,
+    hostname: str,
+    work: Callable[[Path, bool], object],
+    states: tuple[str, ...] = ("running", "partial"),
+) -> object:
+    lab = _lookup_lab(lab_id)
+    workspace = _resolve_workspace(lab)
+    if lab.status not in states:
+        raise HTTPException(status.HTTP_409_CONFLICT,
+                            detail={"detail": f"Lab is {lab.status}; start it first", "code": "lab_not_running"})
+    try:
+        return work(workspace, lab.provider == "docker")
+    except machine_ops.MachineOpError as exc:
+        raise HTTPException(status.HTTP_409_CONFLICT, detail={"detail": str(exc), "code": "machine_op_failed"}) from exc
+
+
+@router.post("/{lab_id}/nodes/{hostname}/restart", dependencies=_LIFECYCLE_LIMIT)
+def restart_node_route(lab_id: LabId, hostname: str) -> dict[str, str]:
+    """Restart one machine, leaving the rest of the lab running."""
+    _machine_op(lab_id, hostname, lambda ws, d: machine_ops.restart(ws, hostname, use_docker=d))
+    return {"hostname": hostname, "action": "restart"}
+
+
+@router.post("/{lab_id}/nodes/{hostname}/reprovision", dependencies=_BUILD_LIMIT)
+def reprovision_node_route(lab_id: LabId, hostname: str) -> dict[str, str]:
+    """Run one machine's setup again from the files already in the lab's workspace."""
+    _machine_op(lab_id, hostname, lambda ws, d: machine_ops.reprovision(ws, hostname, use_docker=d), ("running", "partial", "failed"))
+    return {"hostname": hostname, "action": "reprovision"}
+
+
+@router.get("/{lab_id}/nodes/{hostname}/processes", dependencies=_AUTH)
+def processes_route(lab_id: LabId, hostname: str) -> dict[str, object]:
+    """Running processes on one machine, busiest first."""
+    rows = _machine_op(lab_id, hostname, lambda ws, d: evidence.processes(ws, hostname, use_docker=d))
+    return {"hostname": hostname, "processes": rows}
+
+
+@router.get("/{lab_id}/nodes/{hostname}/triage", dependencies=_AUTH)
+def triage_route(lab_id: LabId, hostname: str) -> Response:
+    """A first-look evidence bundle (.tar.gz) from one machine."""
+    data = _machine_op(lab_id, hostname, lambda ws, d: evidence.triage(ws, hostname, use_docker=d))
+    assert isinstance(data, bytes)
+    safe = re.sub(r"[^A-Za-z0-9._-]", "_", hostname)
+    return Response(content=data, media_type="application/gzip",
+                    headers={"Content-Disposition": f'attachment; filename="triage-{safe}.tar.gz"'})
+
+
+def _op_error(exc: machine_ops.MachineOpError) -> HTTPException:
+    return HTTPException(status.HTTP_409_CONFLICT, detail={"detail": str(exc), "code": "machine_op_failed"})
+
+
+class RunCommand(BaseModel):
+    command: str = Field(min_length=1, max_length=2000)
+
+
+@router.post("/{lab_id}/nodes/{hostname}/run", dependencies=_LIFECYCLE_LIMIT)
+def run_command_route(lab_id: LabId, hostname: str, body: RunCommand) -> object:
+    """Run one command on a machine and return its output."""
+    return _machine_op(lab_id, hostname, lambda ws, d: machine_ops.run_command(ws, hostname, body.command, use_docker=d))
+
+
+class CaptureRequest(BaseModel):
+    filter: str = Field(default="", max_length=200)
+    seconds: int = Field(default=10, ge=1, le=60)
+    peer: str | None = Field(default=None, max_length=63)
+
+
+@router.post("/{lab_id}/nodes/{hostname}/capture", dependencies=_BUILD_LIMIT)
+def capture_route(lab_id: LabId, hostname: str, body: CaptureRequest) -> object:
+    """Capture packets on a machine for a few seconds and keep the pcap as evidence."""
+    return _machine_op(lab_id, hostname, lambda ws, d: capture_service.capture(ws, hostname, body.filter, body.seconds, use_docker=d, peer=body.peer))
+
+
+class GuideStep(BaseModel):
+    done: bool = True
+
+
+@router.get("/{lab_id}/guide", dependencies=_AUTH)
+def get_guide_route(lab_id: LabId) -> dict[str, object]:
+    """The lab's guided walkthrough, or ``guide: null`` when it has none."""
+    return {"guide": guide.load(_resolve_workspace(_lookup_lab(lab_id)))}
+
+
+@router.put("/{lab_id}/guide/{step_id}", dependencies=_LIFECYCLE_LIMIT)
+def mark_guide_step_route(lab_id: LabId, step_id: str, body: GuideStep) -> dict[str, object]:
+    done = guide.set_done(_resolve_workspace(_lookup_lab(lab_id)), step_id, body.done)
+    if done is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, detail={"detail": "No such guide step", "code": "not_found"})
+    return {"done": done}
+
+
+class EvidenceRequest(BaseModel):
+    host: str = Field(min_length=1, max_length=63)
+    kind: str = Field(min_length=1, max_length=20)
+
+
+@router.get("/{lab_id}/evidence", dependencies=_AUTH)
+def list_evidence_route(lab_id: LabId, host: str | None = None, kind: str | None = None) -> dict[str, object]:
+    return {"items": evidence_store.list_items(_resolve_workspace(_lookup_lab(lab_id)), host, kind)}
+
+
+@router.post("/{lab_id}/evidence", dependencies=_LIFECYCLE_LIMIT)
+def collect_evidence_route(lab_id: LabId, body: EvidenceRequest) -> object:
+    return _machine_op(lab_id, body.host, lambda ws, d: evidence_store.collect(ws, body.host, body.kind, use_docker=d))
+
+
+@router.get("/{lab_id}/evidence/{eid}/file", dependencies=_AUTH)
+def evidence_file_route(lab_id: LabId, eid: str) -> Response:
+    try:
+        rec, data = evidence_store.read(_resolve_workspace(_lookup_lab(lab_id)), eid)
+    except machine_ops.MachineOpError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, detail={"detail": str(exc), "code": "not_found"}) from exc
+    safe = re.sub(r"[^A-Za-z0-9._-]", "_", rec["file"])
+    return Response(content=data, media_type="application/octet-stream",
+                    headers={"Content-Disposition": f'attachment; filename="{safe}"'})
+
+
+@router.get("/{lab_id}/evidence/{eid}/cast", dependencies=_AUTH)
+def evidence_cast_route(lab_id: LabId, eid: str) -> dict[str, object]:
+    """A terminal recording as header and timed output, for the player."""
+    try:
+        rec, data = evidence_store.read(_resolve_workspace(_lookup_lab(lab_id)), eid)
+        if rec["kind"] != "recording":
+            raise machine_ops.MachineOpError("That item is not a recording")
+        return {"host": rec["host"], "collected": rec["collected"], **console_service.parse_cast(data)}
+    except machine_ops.MachineOpError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, detail={"detail": str(exc), "code": "not_found"}) from exc
+
+
+@router.delete("/{lab_id}/evidence/{eid}", dependencies=_LIFECYCLE_LIMIT)
+def delete_evidence_route(lab_id: LabId, eid: str) -> dict[str, bool]:
+    if not evidence_store.delete(_resolve_workspace(_lookup_lab(lab_id)), eid):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, detail={"detail": "No such evidence item", "code": "not_found"})
+    return {"deleted": True}
+
+
+class JournalEntry(BaseModel):
+    title: str = Field(min_length=1, max_length=120)
+    body: str = Field(default="", max_length=journal.MAX_BODY)
+    machine: str | None = Field(default=None, max_length=63)
+    techniques: list[str] = Field(default_factory=list, max_length=20)
+
+
+@router.get("/{lab_id}/journal", dependencies=_AUTH)
+def list_journal_route(lab_id: LabId) -> dict[str, object]:
+    return {"entries": journal.list_entries(_resolve_workspace(_lookup_lab(lab_id)))}
+
+
+@router.post("/{lab_id}/journal", dependencies=_LIFECYCLE_LIMIT)
+def create_journal_route(lab_id: LabId, body: JournalEntry) -> object:
+    try:
+        return journal.create(_resolve_workspace(_lookup_lab(lab_id)), body.title, body.body, body.machine, body.techniques)
+    except machine_ops.MachineOpError as exc:
+        raise _op_error(exc) from exc
+
+
+@router.put("/{lab_id}/journal/{eid}", dependencies=_LIFECYCLE_LIMIT)
+def update_journal_route(lab_id: LabId, eid: str, body: JournalEntry) -> object:
+    try:
+        entry = journal.update(_resolve_workspace(_lookup_lab(lab_id)), eid, body.title, body.body, body.machine, body.techniques)
+    except machine_ops.MachineOpError as exc:
+        raise _op_error(exc) from exc
+    if entry is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, detail={"detail": "No such entry", "code": "not_found"})
+    return entry
+
+
+@router.delete("/{lab_id}/journal/{eid}", dependencies=_LIFECYCLE_LIMIT)
+def delete_journal_route(lab_id: LabId, eid: str) -> dict[str, bool]:
+    if not journal.delete(_resolve_workspace(_lookup_lab(lab_id)), eid):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, detail={"detail": "No such entry", "code": "not_found"})
+    return {"deleted": True}
+
+
+@router.get("/{lab_id}/journal/export", dependencies=_AUTH)
+def export_journal_route(lab_id: LabId) -> Response:
+    lab = _lookup_lab(lab_id)
+    safe = re.sub(r"[^A-Za-z0-9._-]", "_", lab.name)
+    return Response(content=journal.to_markdown(_resolve_workspace(lab), lab.name), media_type="text/markdown",
+                    headers={"Content-Disposition": f'attachment; filename="{safe}-journal.md"'})
+
+
+class AtomicRun(BaseModel):
+    test_id: str = Field(min_length=1, max_length=40)
+    inputs: dict[str, str] = Field(default_factory=dict, max_length=20)
+    cleanup: bool = True
+
+
+@router.get("/atomics/catalog", dependencies=_AUTH)
+def list_atomics_route(
+    platform: Annotated[str, Query(max_length=20)] = "linux",
+    q: Annotated[str, Query(max_length=80)] = "",
+) -> dict[str, object]:
+    """Atomic tests that run on a platform, optionally filtered by technique id or name."""
+    return {"tests": atomics.search(platform.lower(), q)}
+
+
+@router.post("/{lab_id}/nodes/{hostname}/atomic", dependencies=_LIFECYCLE_LIMIT)
+def run_atomic_route(lab_id: LabId, hostname: str, body: AtomicRun) -> object:
+    """Run one Atomic test on a machine, then (optionally) its cleanup."""
+    return _machine_op(lab_id, hostname, lambda ws, d: atomics.run(ws, hostname, body.test_id, body.inputs, cleanup=body.cleanup, use_docker=d))
+
+
+@router.get("/{lab_id}/nodes/{hostname}/atomic/history", dependencies=_AUTH)
+def atomic_history_route(lab_id: LabId, hostname: str) -> dict[str, object]:
+    """Past Atomic runs on a machine. Runs that are still being watched get their detection result refreshed."""
+    rows = _machine_op(lab_id, hostname, lambda ws, d: atomics.history(ws, hostname, use_docker=d),
+                       ("running", "partial", "stopped", "paused", "failed"))
+    return {"runs": rows}
+
+
+class FaultRequest(BaseModel):
+    kind: str = Field(min_length=1, max_length=40)
+    value: str | None = Field(default=None, max_length=64)
+    seconds: int = Field(default=60, ge=1, le=100_000)
+
+
+@router.get("/{lab_id}/faults", dependencies=_AUTH)
+def list_faults_route(lab_id: LabId) -> dict[str, object]:
+    """The kinds of fault you can inject, and the ones running now, by machine."""
+    lab = _lookup_lab(lab_id)
+    return {"kinds": faults.catalog(), "active": faults.active(_resolve_workspace(lab))}
+
+
+@router.post("/{lab_id}/nodes/{hostname}/faults", dependencies=_LIFECYCLE_LIMIT)
+def inject_fault_route(lab_id: LabId, hostname: str, body: FaultRequest) -> object:
+    return _machine_op(lab_id, hostname, lambda ws, d: faults.inject(ws, hostname, body.kind, body.value, body.seconds, use_docker=d))
+
+
+@router.delete("/{lab_id}/nodes/{hostname}/faults", dependencies=_LIFECYCLE_LIMIT)
+def undo_faults_route(lab_id: LabId, hostname: str) -> dict[str, object]:
+    count = _machine_op(lab_id, hostname, lambda ws, d: faults.undo(ws, hostname, use_docker=d))
+    return {"hostname": hostname, "undone": count}
+
+
+class ChaosStep(BaseModel):
+    id: str | None = Field(default=None, max_length=16)
+    at: int = Field(ge=0, le=86_400)
+    host: str = Field(min_length=1, max_length=63)
+    kind: str = Field(min_length=1, max_length=40)
+    value: str | None = Field(default=None, max_length=64)
+    seconds: int = Field(ge=1, le=100_000)
+
+
+class ChaosPlanBody(BaseModel):
+    steps: list[ChaosStep] = Field(max_length=chaos.MAX_STEPS)
+
+
+def _chaos_call(lab_id: int, work: Callable[[Path, str], object]) -> object:
+    lab = _lookup_lab(lab_id)
+    workspace = _resolve_workspace(lab)
+    try:
+        return work(workspace, lab.status)
+    except machine_ops.MachineOpError as exc:
+        raise HTTPException(status.HTTP_409_CONFLICT, detail={"detail": str(exc), "code": "chaos_failed"}) from exc
+
+
+@router.get("/{lab_id}/chaos", dependencies=_AUTH)
+def chaos_get_route(lab_id: LabId) -> object:
+    """The chaos plan and how far a run has got."""
+    return _chaos_call(lab_id, lambda ws, st: chaos.get(ws))
+
+
+@router.put("/{lab_id}/chaos", dependencies=_LIFECYCLE_LIMIT)
+def chaos_put_route(lab_id: LabId, body: ChaosPlanBody) -> object:
+    def work(ws: Path, st: str) -> object:
+        chaos.set_steps(ws, [s.model_dump() for s in body.steps], chaos.hosts_in(ws))
+        return chaos.get(ws)
+
+    return _chaos_call(lab_id, work)
+
+
+@router.post("/{lab_id}/chaos/start", dependencies=_LIFECYCLE_LIMIT)
+def chaos_start_route(lab_id: LabId) -> object:
+    lab = _lookup_lab(lab_id)
+
+    def work(ws: Path, st: str) -> object:
+        if st not in ("running", "partial"):
+            raise machine_ops.MachineOpError(f"Lab is {st}; start it first")
+        return chaos.start(ws, use_docker=lab.provider == "docker")
+
+    return _chaos_call(lab_id, work)
+
+
+@router.post("/{lab_id}/chaos/stop", dependencies=_LIFECYCLE_LIMIT)
+def chaos_stop_route(lab_id: LabId) -> object:
+    return _chaos_call(lab_id, lambda ws, st: chaos.stop(ws))
+
+
+class SnapshotName(BaseModel):
+    name: str = Field(min_length=1, max_length=41)
+
+
+@router.get("/{lab_id}/nodes/{hostname}/snapshots", dependencies=_AUTH)
+def list_snapshots_route(lab_id: LabId, hostname: str) -> dict[str, object]:
+    """Snapshots saved for one machine."""
+    lab = _lookup_lab(lab_id)
+    try:
+        rows = snapshots.list_snapshots(_resolve_workspace(lab), hostname, use_docker=lab.provider == "docker")
+    except machine_ops.MachineOpError as exc:
+        raise HTTPException(status.HTTP_409_CONFLICT, detail={"detail": str(exc), "code": "machine_op_failed"}) from exc
+    return {"snapshots": rows, "memory": lab.provider != "docker"}
+
+
+@router.get("/{lab_id}/nodes/{hostname}/snapshots/compare", dependencies=_BUILD_LIMIT)
+def compare_snapshots_route(lab_id: LabId, hostname: str, before: str, after: str = "current") -> object:
+    """Files and accounts that differ between two snapshots (or a snapshot and the machine now)."""
+    def work(ws: Path, d: bool) -> dict[str, object]:
+        res = snapshot_diff.compare(ws, hostname, before, after, use_docker=d)
+        return {**res, "ioc": snapshot_diff.ioc_list(res)}
+
+    return _machine_op(lab_id, hostname, work, ("running", "partial", "stopped", "paused", "failed"))
+
+
+@router.post("/{lab_id}/nodes/{hostname}/snapshots", dependencies=_LIFECYCLE_LIMIT)
+def take_snapshot_route(lab_id: LabId, hostname: str, body: SnapshotName) -> dict[str, str]:
+    _machine_op(lab_id, hostname, lambda ws, d: snapshots.take(ws, hostname, body.name, use_docker=d))
+    return {"hostname": hostname, "name": body.name}
+
+
+@router.post("/{lab_id}/nodes/{hostname}/snapshots/restore", dependencies=_BUILD_LIMIT)
+def restore_snapshot_route(lab_id: LabId, hostname: str, body: SnapshotName) -> dict[str, str]:
+    _machine_op(lab_id, hostname, lambda ws, d: snapshots.restore(ws, hostname, body.name, use_docker=d))
+    return {"hostname": hostname, "name": body.name}
+
+
+@router.delete("/{lab_id}/nodes/{hostname}/snapshots/{name}", dependencies=_LIFECYCLE_LIMIT)
+def delete_snapshot_route(lab_id: LabId, hostname: str, name: str) -> dict[str, str]:
+    _machine_op(lab_id, hostname, lambda ws, d: snapshots.delete(ws, hostname, name, use_docker=d), ("running", "partial", "stopped", "paused", "failed"))
+    return {"hostname": hostname, "name": name}
+
+
+@router.delete("/{lab_id}/nodes/{hostname}", dependencies=_LIFECYCLE_LIMIT)
+def remove_node_route(lab_id: LabId, hostname: str) -> dict[str, str]:
+    """Destroy one machine and take it out of the lab's topology."""
+    lab = _lookup_lab(lab_id)
+    ws = _resolve_workspace(lab)
+    if lab.status not in ("running", "partial", "failed"):
+        raise HTTPException(status.HTTP_409_CONFLICT,
+                            detail={"detail": f"Lab is {lab.status}; start it first", "code": "lab_not_running"})
+    try:
+        machine_ops.check_hostname(hostname)
+        if not snapshots.drop_from_topology(ws, hostname, dry_run=True):
+            raise HTTPException(status.HTTP_404_NOT_FOUND,
+                                detail={"detail": f"{hostname} is not in this lab", "code": "not_found"})
+        snapshots.remove_machine(ws, hostname, use_docker=lab.provider == "docker")
+        snapshots.drop_from_topology(ws, hostname)
+    except machine_ops.MachineOpError as exc:
+        raise HTTPException(status.HTTP_409_CONFLICT, detail={"detail": str(exc), "code": "machine_op_failed"}) from exc
+    return {"hostname": hostname, "action": "remove"}
+
+
+@router.post("/{lab_id}/nodes/{hostname}/files", dependencies=_LIFECYCLE_LIMIT)
+def upload_file_route(lab_id: LabId, hostname: str, body: FileDrop) -> dict[str, str]:
+    """Put a small file on a machine (drag a file onto its card)."""
+    try:
+        data = base64.b64decode(body.content_base64, validate=True)
+    except (binascii.Error, ValueError) as exc:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT,
+                            detail={"detail": "The file was not sent correctly", "code": "bad_file"}) from exc
+    path = _machine_op(lab_id, hostname, lambda ws, d: machine_ops.upload(ws, hostname, body.directory, body.name, data, use_docker=d))
+    return {"hostname": hostname, "path": str(path)}
+
+
+@router.get("/{lab_id}/nodes/{hostname}/file", dependencies=_AUTH)
+def download_file_route(lab_id: LabId, hostname: str, path: Annotated[str, Query(min_length=1, max_length=400)]) -> Response:
+    """Read one file out of a machine."""
+    data = _machine_op(lab_id, hostname, lambda ws, d: machine_ops.download(ws, hostname, path, use_docker=d))
+    assert isinstance(data, bytes)
+    name = path.rsplit("/", 1)[-1] or "file"
+    safe = re.sub(r"[^A-Za-z0-9._-]", "_", name)
+    return Response(content=data, media_type="application/octet-stream",
+                    headers={"Content-Disposition": f'attachment; filename="{safe}"'})
+
+
+@router.get("/{lab_id}/load")
+def lab_load(lab_id: LabId) -> dict[str, object]:
+    """CPU and RAM percent per machine. Docker labs use docker stats; VM labs are read over SSH (Linux only)."""
+    lab = _lookup_lab(lab_id)
+    if lab.status not in ("running", "partial"):
+        return {"machines": {}, "available": False}
+    ws = _resolve_workspace(lab)
+    if lab.provider == "docker":
+        return {"machines": machine_ops.docker_load(ws), "available": True}
+    hosts = atomics.topology_hosts(ws)
+    return {"machines": machine_ops.vm_load(ws, hosts), "available": True}
+
+
+@router.get("/{lab_id}/events")
+def lab_events(
+    lab_id: LabId,
+    session: Annotated[Session, Depends(get_session)],
+    limit: Annotated[int, Query(ge=1, le=100)] = 30,
+) -> dict[str, object]:
+    """What changed in this lab lately: machines going down or coming back, restarts, build done."""
+    if session.get(Lab, lab_id) is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, detail={"detail": f"Lab {lab_id} not found", "code": "not_found"})
+    rows = list(session.exec(
+        select(LabHeartbeat).where(LabHeartbeat.lab_id == lab_id).order_by(LabHeartbeat.captured_at.desc()).limit(600)  # type: ignore[attr-defined]
+    ))
+    rows.reverse()
+    result = lab_events_service.events_from_heartbeats([(r.captured_at, r.payload()) for r in rows], limit=limit)
+    lab = session.get(Lab, lab_id)
+    if lab is not None and lab.status in ("running", "partial"):
+        try:
+            found = atomics.detection_events(_resolve_workspace(lab), use_docker=lab.provider == "docker")
+        except (OSError, HTTPException):
+            found = []
+        if found:
+            merged = [*result["events"], *found]  # type: ignore[misc]
+            merged.sort(key=lambda e: str(e["at"]), reverse=True)
+            result["events"] = merged[:limit]
+    return result
+
+
 @router.get("/{lab_id}/endpoints")
 def lab_endpoints(
     lab_id: LabId,
@@ -842,6 +1348,71 @@ def build_preflight(
     return payload
 
 
+@router.websocket("/{lab_id}/nodes/{hostname}/console")
+async def machine_console(websocket: WebSocket, lab_id: LabId, hostname: str) -> None:
+    """A shell in one machine. Binary frames carry the terminal's bytes both ways; a text frame
+    ``{"type": "resize", "rows": 24, "cols": 80}`` changes its size."""
+    await websocket.accept()
+    try:
+        lab = _lookup_lab(lab_id)
+        if lab.status not in ("running", "partial"):
+            raise machine_ops.MachineOpError(f"Lab is {lab.status}; start it first")
+        argv = console_service.console_argv(_resolve_workspace(lab), hostname, use_docker=lab.provider == "docker")
+    except (machine_ops.MachineOpError, HTTPException) as exc:
+        why = exc.detail["detail"] if isinstance(exc, HTTPException) and isinstance(exc.detail, dict) else str(exc)
+        await websocket.send_json({"type": "error", "message": why})
+        await websocket.close(code=1011)
+        return
+    term = console_service.Terminal(argv, cwd=_resolve_workspace(lab))
+    recorder = console_service.Recorder()
+
+    async def pump() -> None:
+        while True:
+            data = await asyncio.to_thread(term.read, 0.1)
+            if data is None:
+                await websocket.send_json({"type": "exit"})
+                return
+            if data:
+                recorder.output(data)
+                await websocket.send_bytes(data)
+
+    reader = asyncio.create_task(pump())
+    idle_activity.opened(lab_id)
+    try:
+        while not reader.done():
+            receive = asyncio.create_task(websocket.receive())
+            done, _ = await asyncio.wait({receive, reader}, return_when=asyncio.FIRST_COMPLETED)
+            if receive not in done:
+                receive.cancel()
+                break
+            message = receive.result()
+            if message["type"] == "websocket.disconnect":
+                break
+            if message.get("bytes"):
+                term.write(message["bytes"])
+            elif message.get("text"):
+                try:
+                    control = json.loads(message["text"])
+                except ValueError:
+                    continue
+                if control.get("type") == "resize":
+                    rows, cols = int(control.get("rows", 24)), int(control.get("cols", 80))
+                    term.resize(rows, cols)
+                    if not recorder:
+                        recorder.rows, recorder.cols = rows, cols
+    except WebSocketDisconnect:
+        pass
+    finally:
+        idle_activity.closed(lab_id)
+        reader.cancel()
+        await asyncio.to_thread(term.close)
+        if recorder and recorder.duration >= 1:
+            with contextlib.suppress(Exception):
+                evidence_store.add(_resolve_workspace(lab), hostname, "recording", "Terminal recording", "session.cast", recorder.to_bytes(), extra={"note": f"{recorder.duration:.0f} s"})
+        with contextlib.suppress(Exception):
+            await websocket.close()
+
+
 @router.websocket("/{lab_id}/ws")
 async def live_stream(websocket: WebSocket, lab_id: LabId) -> None:
     """Live telemetry stream for a single lab.
@@ -857,6 +1428,7 @@ async def live_stream(websocket: WebSocket, lab_id: LabId) -> None:
     """
     await websocket.accept()
     queue = await bus.subscribe(lab_id)
+    idle_activity.opened(lab_id)
     try:
         await websocket.send_json({"type": "hello", "lab_id": lab_id})
         while True:
@@ -885,6 +1457,7 @@ async def live_stream(websocket: WebSocket, lab_id: LabId) -> None:
     except WebSocketDisconnect:
         pass
     finally:
+        idle_activity.closed(lab_id)
         await bus.unsubscribe(lab_id, queue)
 
 
@@ -919,3 +1492,39 @@ def recent_activity(
             )
         )
     return out
+
+
+class PlantCommand(BaseModel):
+    pump: bool | None = None
+    valve: float | None = Field(default=None, ge=0, le=100)
+
+
+@router.post("/{lab_id}/live-edit/plan", dependencies=_AUTH)
+def live_edit_plan_route(lab_id: LabId, edited: LabConfig) -> dict[str, object]:
+    """What an edited topology would change in this lab (nothing is applied)."""
+    ws = _resolve_workspace(_lookup_lab(lab_id))
+    try:
+        current = LabConfig.model_validate_json((ws / "topology.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, detail={"detail": "This lab has no saved topology", "code": "not_found"}) from exc
+    return live_edit.plan(current, edited)
+
+
+@router.get("/{lab_id}/plant", dependencies=_AUTH)
+def plant_state_route(lab_id: LabId) -> dict[str, object]:
+    """Readings of the simulated plant (OT labs)."""
+    return plant.state(_resolve_workspace(_lookup_lab(lab_id)))
+
+
+@router.post("/{lab_id}/plant/command", dependencies=_LIFECYCLE_LIMIT)
+def plant_command_route(lab_id: LabId, body: PlantCommand) -> dict[str, object]:
+    """Take manual control of the plant and force the pump or the valve."""
+    try:
+        return plant.command(_resolve_workspace(_lookup_lab(lab_id)), pump=body.pump, valve=body.valve)
+    except machine_ops.MachineOpError as exc:
+        raise _op_error(exc) from exc
+
+
+@router.post("/{lab_id}/plant/reset", dependencies=_LIFECYCLE_LIMIT)
+def plant_reset_route(lab_id: LabId) -> dict[str, object]:
+    return plant.reset(_resolve_workspace(_lookup_lab(lab_id)))

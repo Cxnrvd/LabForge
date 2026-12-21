@@ -50,7 +50,7 @@ from labforge_schema import LabConfig, Provider
 from sqlmodel import Session, select
 
 from labforge_core.models import Lab
-from labforge_core.services import boxes, docker_runtime, hostenv, images, preflight
+from labforge_core.services import boxes, docker_runtime, hostenv, images, preflight, template_guide
 from labforge_core.services import workspace as workspace_store
 from labforge_core.services.compose_generator import (
     build_bundle,
@@ -217,7 +217,29 @@ def _write_artifacts(
     if artifacts.readme:
         hostenv.write_guest_file(workspace / "README.md", artifacts.readme)
     hostenv.write_guest_file(workspace / "topology.json", topology.model_dump_json(indent=2))
+    template_guide.copy_into(topology.id, workspace)
+    _write_pack_files(workspace, artifacts.verify_scripts, artifacts.artifact_files)
     return artifacts.warnings
+
+
+def _write_pack_files(workspace: Path, verify_scripts: dict[str, str], artifact_files: dict[str, Path]) -> None:
+    """verify/<host>.sh check scripts, and the mirrored pack downloads the Vagrantfile uploads."""
+    verify_dir = workspace / "verify"
+    if verify_dir.exists():
+        for old in verify_dir.glob("*.sh"):
+            old.unlink()
+    for host, script in verify_scripts.items():
+        verify_dir.mkdir(exist_ok=True)
+        hostenv.write_guest_file(verify_dir / f"{host}.sh", script)
+    for rel, src in artifact_files.items():
+        dest = workspace / rel
+        if dest.exists() and dest.stat().st_size == src.stat().st_size:
+            continue
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            os.link(src, dest)  # same drive: no copy, no extra space
+        except OSError:
+            shutil.copy2(src, dest)
 
 
 def _write_docker_bundle(
