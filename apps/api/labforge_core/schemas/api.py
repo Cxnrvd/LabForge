@@ -84,6 +84,7 @@ class TemplateSummary(BaseModel):
     edge_count: int
     category: str | None = None
     difficulty: Literal["beginner", "intermediate", "advanced"] | None = None
+    chips: list[str] = []
 
 
 class VendorInstallers(BaseModel):

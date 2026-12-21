@@ -1,0 +1,26 @@
+id: windows-ir-baseline
+kind: baseline
+title: Windows incident-response telemetry baseline
+description: >
+  Makes a Windows machine leave the evidence an investigator expects, with built-in features
+  only: advanced audit policy (logons, process creation, account and group changes, scheduled
+  tasks, services), command lines in process-creation events, PowerShell script-block, module
+  and transcription logging, and larger event logs so a day of activity is not overwritten.
+fidelity: real
+params:
+  security_log_mb:
+    type: int
+    default: 512
+    description: Maximum size of the Security event log
+  transcripts:
+    type: bool
+    default: true
+    description: Write PowerShell transcripts to C:\ProgramData\LabForge\Transcripts
+telemetry:
+  - "Security log: 4624/4625 logons, 4688 process creation with command line, 4720/4732 account and group changes, 4698 scheduled tasks, 4697 services"
+  - "Microsoft-Windows-PowerShell/Operational: 4104 script blocks, 4103 module logging"
+  - "C:\\ProgramData\\LabForge\\Transcripts (PowerShell transcripts)"
+platforms:
+  windows:
+    script: windows/install.ps1.j2
+tags: [ir, logging, windows]

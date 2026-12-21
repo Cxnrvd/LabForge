@@ -1,0 +1,122 @@
+id: phishing-delivery
+title: Phishing wave to staff mailboxes
+difficulty: intro
+tags: [phishing, mail, initial-access]
+description: >
+  An attacker sends a credential-phishing wave from a lookalike domain to several staff, then a
+  follow-up "reminder" to one of them. The messages land in the lab mail server, where analysts
+  trace the sender, the lure link and who was targeted. Needs a machine running the lab-mail pack.
+slots:
+  sender:
+    description: Machine the mail is sent from (needs curl or python3)
+    types: [attacker]
+  mail:
+    description: Lab mail server
+    pack: lab-mail
+params:
+  brand: {type: choice, values: ["payroll", "it-helpdesk", "hr-portal", "permits"]}
+  lookalike: {type: word, suffix: "-secure.lab"}
+  victim1: {type: first_name}
+  victim2: {type: surname}
+  victim3: {type: word}
+  ticket: {type: int, min: 10000, max: 99999}
+  link_id: {type: hex, length: 10}
+briefing: >
+  Several staff forwarded a suspicious email to the security team. The lab mailbox server is
+  {{ mail.hostname }} (web inbox on port 8025).
+steps:
+  - at: "+0"
+    name: "Lure to {{ victim1 }}"
+    host: sender
+    do: send_mail
+    technique: T1566.002
+    with:
+      server: mail
+      from: "{{ brand }}@{{ lookalike }}"
+      to: "{{ victim1 }}@{{ lab.domain }}"
+      subject: "Action required: confirm your details (ref {{ ticket }})"
+      body: |
+        Dear colleague,
+
+        Your account will be suspended unless you confirm your details today:
+        http://{{ lookalike }}/verify?id={{ link_id }}
+
+        {{ brand }} team
+  - at: "+20s"
+    name: "Lure to {{ victim2 }}"
+    host: sender
+    do: send_mail
+    technique: T1566.002
+    with:
+      server: mail
+      from: "{{ brand }}@{{ lookalike }}"
+      to: "{{ victim2 }}@{{ lab.domain }}"
+      subject: "Action required: confirm your details (ref {{ ticket }})"
+      body: |
+        Dear colleague,
+
+        Your account will be suspended unless you confirm your details today:
+        http://{{ lookalike }}/verify?id={{ link_id }}
+
+        {{ brand }} team
+  - at: "+40s"
+    name: "Lure to {{ victim3 }}"
+    host: sender
+    do: send_mail
+    technique: T1566.002
+    with:
+      server: mail
+      from: "{{ brand }}@{{ lookalike }}"
+      to: "{{ victim3 }}@{{ lab.domain }}"
+      subject: "Action required: confirm your details (ref {{ ticket }})"
+      body: |
+        Dear colleague,
+
+        Your account will be suspended unless you confirm your details today:
+        http://{{ lookalike }}/verify?id={{ link_id }}
+
+        {{ brand }} team
+  - at: "+2m"
+    name: "Reminder to {{ victim1 }}"
+    host: sender
+    do: send_mail
+    technique: T1566.002
+    with:
+      server: mail
+      from: "{{ brand }}@{{ lookalike }}"
+      to: "{{ victim1 }}@{{ lab.domain }}"
+      subject: "FINAL REMINDER: ref {{ ticket }}"
+      body: |
+        This is your last reminder. Confirm now: http://{{ lookalike }}/verify?id={{ link_id }}&r=2
+  - at: "+2m30s"
+    name: Tell the analysts
+    do: inject
+    with:
+      text: "Help desk: {{ victim1 }} says they received two emails about 'confirming details' and clicked one."
+questions:
+  - id: sender
+    text: Which address sent the phishing emails?
+    answer: "{{ brand }}@{{ lookalike }}"
+    points: 1
+  - id: domain
+    text: What lookalike domain does the lure link point to?
+    answer: "{{ lookalike }}"
+    accept: ["(https?://)?{{ lookalike | replace('.', '\\\\.') }}(/.*)?"]
+    points: 1
+  - id: recipients
+    text: How many different people received the lure?
+    answer: "3"
+    accept: ["three"]
+    points: 1
+  - id: repeat
+    text: Who received a second, "final reminder" message? (mailbox name)
+    answer: "{{ victim1 }}"
+    accept: ["{{ victim1 }}(@{{ lab.domain | replace('.', '\\\\.') }})?"]
+    points: 2
+  - id: ticket
+    text: What reference number does the lure use?
+    answer: "{{ ticket }}"
+    points: 1
+debrief: >
+  Three lures from {{ brand }}@{{ lookalike }} (ref {{ ticket }}) to {{ victim1 }}, {{ victim2 }}
+  and {{ victim3 }}, then a reminder to {{ victim1 }}. Every link carries id={{ link_id }}.

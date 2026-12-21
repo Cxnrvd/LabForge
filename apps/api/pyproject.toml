@@ -18,6 +18,7 @@ dependencies = [
     "labforge-schema",
     # The build runner spawns the heartbeat daemon with this interpreter.
     "labforge-agent",
+    "cryptography>=42",
 ]
 
 [project.optional-dependencies]

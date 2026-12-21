@@ -119,3 +119,76 @@ export function useSummary() {
     refetchInterval: 15_000,
   });
 }
+
+/** Every Vulnerability Pack the API has loaded. Changes only when packs are added or reloaded. */
+export function usePacks() {
+  return useQuery({
+    queryKey: ["packs"],
+    queryFn: () => api.listPacks(),
+    staleTime: 5 * 60_000,
+  });
+}
+
+/** Packs that can put a machine into the vulnerable state for this CVE (exact, then NVD CPE). */
+export function usePackSuggestions(cve: string | null) {
+  return useQuery({
+    queryKey: ["pack-suggest", cve],
+    queryFn: () => api.suggestPacks(cve!),
+    enabled: !!cve,
+    staleTime: 60 * 60_000,
+    retry: 0,
+  });
+}
+
+/** Where each pack is used: saved labs and bundled templates. */
+export function usePackUsage() {
+  return useQuery({
+    queryKey: ["pack-usage"],
+    queryFn: () => api.packUsage(),
+    staleTime: 30_000,
+  });
+}
+
+/** One pack with its checks, requirements and artifacts. Loaded when its drawer opens. */
+export function usePackDetail(id: string | null) {
+  return useQuery({
+    queryKey: ["pack", id],
+    queryFn: () => api.getPack(id!),
+    enabled: !!id,
+    staleTime: 5 * 60_000,
+  });
+}
+
+export function usePackFiles(id: string | null, enabled: boolean) {
+  return useQuery({
+    queryKey: ["pack-files", id],
+    queryFn: () => api.packFiles(id!),
+    enabled: !!id && enabled,
+    staleTime: 5 * 60_000,
+  });
+}
+
+export function usePackFile(id: string | null, path: string | null) {
+  return useQuery({
+    queryKey: ["pack-file", id, path],
+    queryFn: () => api.packFile(id!, path!),
+    enabled: !!id && !!path,
+    staleTime: 5 * 60_000,
+  });
+}
+
+/** Firewall rules for the lab on the canvas. Reruns only when something the rules depend on changes. */
+export function useFirewallRules(topology: LabConfig, key: string, enabled = true) {
+  return useQuery({
+    queryKey: ["firewall-rules", key],
+    queryFn: () => api.firewallRules(topology),
+    enabled,
+    placeholderData: (prev) => prev,
+    staleTime: 30_000,
+  });
+}
+
+/** Every CVE LabForge knows, with how far each can be built. Works offline. */
+export function useCveCoverage() {
+  return useQuery({ queryKey: ["cves-coverage"], queryFn: () => api.cveCoverage(), staleTime: 60_000 });
+}

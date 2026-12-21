@@ -9,9 +9,9 @@ from __future__ import annotations
 import re
 import uuid
 from enum import Enum
-from typing import Literal, Optional
+from typing import Any, Literal, Optional
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, field_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, field_validator, model_validator
 
 
 class NodeType(str, Enum):
@@ -174,6 +174,20 @@ _TOPOLOGY_NAME_RE = re.compile(r"^[A-Za-z0-9 \-_.,!?():]+$")
 _ROLE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*(@[A-Za-z0-9][A-Za-z0-9._ -]*)?$")
 
 
+class NodeInterface(BaseModel):
+    """An extra network leg: this machine also sits in a separate-network zone at this address."""
+    model_config = ConfigDict(extra="forbid")
+    zone_id: str = Field(min_length=1)
+    ip: str = Field(pattern=r"^(?:(?:25[0-5]|2[0-4]\d|[01]?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|[01]?\d?\d)$")
+
+    @field_validator("ip")
+    @classmethod
+    def _validate_ip(cls, v: str) -> str:
+        if not _IPV4_RE.match(v):
+            raise ValueError(f"Invalid IPv4 address: {v}")
+        return v
+
+
 class Credentials(BaseModel):
     model_config = ConfigDict(extra="forbid")
     username: str = Field(min_length=1, max_length=64)
@@ -201,6 +215,28 @@ class Size(BaseModel):
     height: float = Field(ge=40)
 
 
+_PACK_ID_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,63}$")
+
+
+class PackRef(BaseModel):
+    """A Vulnerability Pack attached to a node (see apps/api/labforge_core/packs).
+
+    ``params`` are checked against the pack's own parameter spec when the lab is
+    generated; the schema only bounds their shape.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+    id: str = Field(min_length=1, max_length=64, pattern=r"^[a-z0-9][a-z0-9._-]{0,63}$")
+    params: dict[str, Any] = Field(default_factory=dict)
+
+    @field_validator("id")
+    @classmethod
+    def _validate_id(cls, v: str) -> str:
+        if not _PACK_ID_RE.match(v):
+            raise ValueError(f"Invalid pack id {v!r}: lowercase letters, digits, '.', '_', '-'")
+        return v
+
+
 class NodeConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
     os: OsType
@@ -208,11 +244,23 @@ class NodeConfig(BaseModel):
     hostname: str = Field(min_length=1, max_length=63, pattern=r"^[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$")
     cves: list[str] = Field(default_factory=list)
     roles: list[str] = Field(default_factory=list)
+    # Vulnerability Packs: pinned, parameterised software states (a product at a
+    # version, a misconfiguration, a CVE). ``cves`` stays as shorthand and is
+    # resolved to packs by the generator.
+    packs: list[PackRef] = Field(default_factory=list, max_length=32)
     memory_mb: int = Field(default=2048, ge=256, le=65536)
     cpus: int = Field(default=2, ge=1, le=32)
     credentials: Credentials
     vlan: Optional[int] = Field(default=None, ge=1, le=4094)
     gateway: Optional[str] = None
+    # Extra legs, one per separate-network zone this machine routes for (a router has several).
+    interfaces: list[NodeInterface] = Field(default_factory=list, max_length=16)
+    # The address was chosen by LabForge (from the zone or the lab network) and is kept up to date for you.
+    ip_auto: bool = False
+    # Start order: machines this one waits for, and what it waits for (up, healthy, or a fixed delay).
+    start_after: list[str] = Field(default_factory=list, max_length=16)
+    start_wait: Literal["up", "healthy", "delay"] = "up"
+    start_delay_seconds: int = Field(default=30, ge=0, le=600)
     # Optional Docker image hint used by the docker-compose generator.
     # When set, the compose target runs the node as a container instead
     # of a VM (where the OS/role mix allows it).
@@ -319,7 +367,8 @@ class TopologyEdge(BaseModel):
     port: Optional[int] = Field(default=None, ge=1, le=65535)
     label: Optional[str] = Field(default=None, max_length=64)
     attack_tags: list[AttackTag] = Field(default_factory=list)
-    # Canvas annotations, optional so older files load unchanged. ``rule`` documents intent only.
+    # Canvas annotations, optional so older files load unchanged. ``rule`` documents intent,
+    # and becomes a real firewall rule on VMs when the lab sets ``enforce_edges``.
     source_port: Optional[int] = Field(default=None, ge=1, le=65535)
     rule: Optional[Literal["allow", "deny"]] = None
     bidirectional: bool = False
@@ -349,6 +398,91 @@ class Zone(BaseModel):
     # Optional. ``kind`` picks the tint, ``cidr`` is the subnet this zone owns.
     kind: Optional[ZoneKind] = None
     cidr: Optional[str] = Field(default=None, pattern=r"^(?:(?:25[0-5]|2[0-4]\d|[01]?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|[01]?\d?\d)\/(3[0-2]|[12]?\d)$")
+    # A real subnet: machines inside get addresses from ``cidr`` and reach other real zones via a router.
+    separate_network: bool = False
+    gateway: Optional[str] = None
+    # The router machine for this zone (it needs an interface here). None: no router yet.
+    router_id: Optional[str] = Field(default=None, min_length=1)
+
+    @field_validator("gateway")
+    @classmethod
+    def _validate_gateway(cls, v: Optional[str]) -> Optional[str]:
+        if v is not None and not _IPV4_RE.match(v):
+            raise ValueError(f"Invalid IPv4 gateway: {v}")
+        return v
+
+
+_DOMAIN_RE = re.compile(r"^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,24}$")
+
+
+class DnsZoneKind(str, Enum):
+    INTERNAL = "internal"
+    LOOKALIKE = "lookalike"
+    FAKE_INTERNET = "fake-internet"
+
+
+class DnsRecordType(str, Enum):
+    A = "A"
+    CNAME = "CNAME"
+    MX = "MX"
+    TXT = "TXT"
+
+
+class DnsZone(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    id: str = Field(min_length=1)
+    domain: str = Field(max_length=253, pattern=r"^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,24}$")
+    kind: DnsZoneKind = DnsZoneKind.INTERNAL
+    # Hostname of the machine that answers for this zone. None: the lab DNS machine.
+    server: Optional[str] = Field(default=None, min_length=1, max_length=63)
+
+
+class DnsRecord(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    id: str = Field(min_length=1)
+    zone_id: str = Field(min_length=1)
+    # Name inside the zone: "@" for the zone itself, otherwise labels such as "www" or "mail".
+    name: str = Field(min_length=1, max_length=63, pattern=r"^(@|[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)$")
+    type: DnsRecordType = DnsRecordType.A
+    value: str = Field(min_length=1, max_length=255)
+    # When set, ``value`` was filled from this machine's address.
+    node_id: Optional[str] = Field(default=None, min_length=1)
+
+    @model_validator(mode="after")
+    def _check_value(self) -> "DnsRecord":
+        if self.type == DnsRecordType.A and not _IPV4_RE.match(self.value):
+            raise ValueError(f"An A record needs an IPv4 address, not {self.value!r}")
+        if self.type in (DnsRecordType.CNAME, DnsRecordType.MX) and not _DOMAIN_RE.match(self.value.rstrip(".")):
+            raise ValueError(f"A {self.type.value} record needs a domain name, not {self.value!r}")
+        if any(ch in self.value for ch in '"\\\n\r\x00'):
+            raise ValueError("The value has characters that are not allowed")
+        return self
+
+
+class DnsConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    zones: list[DnsZone] = Field(default_factory=list, max_length=50)
+    records: list[DnsRecord] = Field(default_factory=list, max_length=500)
+    # Every machine asks the lab DNS machine first.
+    point_all_at_lab_dns: bool = True
+
+    @model_validator(mode="after")
+    def _check_links(self) -> "DnsConfig":
+        zone_ids = {z.id for z in self.zones}
+        if len(zone_ids) != len(self.zones):
+            raise ValueError("Zone ids must be unique")
+        domains = [z.domain for z in self.zones]
+        if len(set(domains)) != len(domains):
+            raise ValueError("Each domain can appear only once")
+        seen: set[tuple[str, str, str]] = set()
+        for r in self.records:
+            if r.zone_id not in zone_ids:
+                raise ValueError(f"Record {r.id} points at a zone that does not exist")
+            key = (r.zone_id, r.name, r.type.value if r.type == DnsRecordType.CNAME else f"{r.type.value}:{r.value}")
+            if key in seen:
+                raise ValueError(f"Record {r.name} {r.type.value} is listed twice")
+            seen.add(key)
+        return self
 
 
 class LabConfig(BaseModel):
@@ -363,6 +497,12 @@ class LabConfig(BaseModel):
     nodes: list[TopologyNode] = Field(min_length=1, max_length=500)
     edges: list[TopologyEdge] = Field(default_factory=list)
     zones: list[Zone] = Field(default_factory=list)
+    # Lab domains, records and the DNS options (see DnsConfig).
+    dns: DnsConfig = Field(default_factory=DnsConfig)
+    # Turn edges into real firewall rules on each VM: lab traffic a machine receives is allowed
+    # only from peers with an edge to it (and denied for ``rule: deny`` edges). Off by default,
+    # so existing labs keep their flat network.
+    enforce_edges: bool = False
     version: str = "1.0"
     # Optional catalog metadata used by the Templates gallery. Old files without
     # these fields still load unchanged.
@@ -389,6 +529,18 @@ class LabConfig(BaseModel):
 TopologySchema = LabConfig
 
 
+class ValidationFix(BaseModel):
+    """A change the page can make for you: add a link, or add a role to a machine."""
+
+    model_config = ConfigDict(extra="forbid")
+    kind: str = Field(pattern="^(add_edge|add_role)$")
+    label: str = Field(min_length=1)
+    source: Optional[str] = Field(default=None, min_length=1)
+    target: Optional[str] = Field(default=None, min_length=1)
+    port: Optional[int] = Field(default=None, ge=1, le=65535)
+    role: Optional[str] = Field(default=None, min_length=1)
+
+
 class ValidationIssue(BaseModel):
     model_config = ConfigDict(extra="forbid")
     node_id: Optional[str] = None
@@ -396,6 +548,7 @@ class ValidationIssue(BaseModel):
     field: Optional[str] = None
     message: str
     severity: str = "error"
+    fix: Optional[ValidationFix] = None
 
 
 class ValidationResult(BaseModel):

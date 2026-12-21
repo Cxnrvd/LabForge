@@ -552,8 +552,8 @@ export default function WifiLabPage(): React.ReactElement {
                         className={cn(
                           "mt-0.5 grid h-5 w-5 flex-none place-items-center rounded-full",
                           c.state === "ok"
-                            ? "bg-[hsl(var(--ok))] text-white"
-                            : "bg-[hsl(var(--warn))] text-white",
+                            ? "bg-[var(--ok)] text-white"
+                            : "bg-[var(--warn)] text-white",
                         )}
                       >
                         {c.state === "ok" ? (

@@ -1,0 +1,99 @@
+{
+  "artifacts": {
+    "apache-log4j-2.14.1-bin.zip": {
+      "url": "https://archive.apache.org/dist/logging/log4j/2.14.1/apache-log4j-2.14.1-bin.zip",
+      "sha256": "dc0d6d74b8fb95ffe754f39e98f84a6f59ff67633f2ac94dacfc4c924df848c9",
+      "size": 15069616
+    },
+    "apache-tomcat-7.0.99.tar.gz": {
+      "url": "https://archive.apache.org/dist/tomcat/tomcat-7/v7.0.99/bin/apache-tomcat-7.0.99.tar.gz",
+      "sha256": "2485f0d74fc1ce8ffa83a6d1e52125dae9341fbb36c31f03c94fdb15625a4725",
+      "size": 9587605
+    },
+    "apache-tomcat-9.0.62.tar.gz": {
+      "url": "https://archive.apache.org/dist/tomcat/tomcat-9/v9.0.62/bin/apache-tomcat-9.0.62.tar.gz",
+      "sha256": "03157728a832cf9c83048cdc28d09600cbb3e4fa087f8b97d74c8b4f34cd89bb",
+      "size": 11560971
+    },
+    "bash-4.2.tar.gz": {
+      "url": "https://ftp.gnu.org/gnu/bash/bash-4.2.tar.gz",
+      "sha256": "a27a1179ec9c0830c65c6aa5d7dab60f7ce1a2a608618570f96bfa72e95ab3d8",
+      "size": 7009201
+    },
+    "jdk8u181-linux-x64.tar.gz": {
+      "url": "https://github.com/AdoptOpenJDK/openjdk8-binaries/releases/download/jdk8u181-b13/OpenJDK8U-jdk_x64_linux_hotspot_8u181b13.tar.gz",
+      "sha256": "7cac51df1a976a376e9acd6d053c96ce0fe54db24e5d7079c303d09c416270a2",
+      "size": 78377941
+    },
+    "openssl-1.0.1f.tar.gz": {
+      "url": "https://www.openssl.org/source/old/1.0.1/openssl-1.0.1f.tar.gz",
+      "sha256": "6cc2a80b17d64de6b7bac985745fdaba971d54ffd7d38d3556f998d7c0c9cb5a",
+      "size": 4509212
+    },
+    "spring-aop-5.3.17.jar": {
+      "url": "https://repo1.maven.org/maven2/org/springframework/spring-aop/5.3.17/spring-aop-5.3.17.jar",
+      "sha256": "46ef4b2ed796f597803945374b296a883d8ae7b50a90d71c26002763248db173",
+      "size": 383091
+    },
+    "spring-beans-5.3.17.jar": {
+      "url": "https://repo1.maven.org/maven2/org/springframework/spring-beans/5.3.17/spring-beans-5.3.17.jar",
+      "sha256": "23ba3216644c33f10716dc158d33080a5e3f7457e660ec72bdccb26e777f2c74",
+      "size": 698470
+    },
+    "spring-context-5.3.17.jar": {
+      "url": "https://repo1.maven.org/maven2/org/springframework/spring-context/5.3.17/spring-context-5.3.17.jar",
+      "sha256": "125839dff3dc1e70ea3aaa4e9854b8351bcd6e97255879de52fafb5dba6b7134",
+      "size": 1274023
+    },
+    "spring-core-5.3.17.jar": {
+      "url": "https://repo1.maven.org/maven2/org/springframework/spring-core/5.3.17/spring-core-5.3.17.jar",
+      "sha256": "a9a39bc84a91ab6489df07df027dd5520c037e617c9f69e21c422a6d3a77d28a",
+      "size": 1482316
+    },
+    "spring-expression-5.3.17.jar": {
+      "url": "https://repo1.maven.org/maven2/org/springframework/spring-expression/5.3.17/spring-expression-5.3.17.jar",
+      "sha256": "ed6a91a8b138d88ecfde9d17dcb9dc2484ceaa281602f2c3b40b8141258e2b44",
+      "size": 289394
+    },
+    "spring-jcl-5.3.17.jar": {
+      "url": "https://repo1.maven.org/maven2/org/springframework/spring-jcl/5.3.17/spring-jcl-5.3.17.jar",
+      "sha256": "d2d7bbb3c15201f077de8875a35a2b1f038b0910006d7905527b313eca97707e",
+      "size": 24439
+    },
+    "spring-web-5.3.17.jar": {
+      "url": "https://repo1.maven.org/maven2/org/springframework/spring-web/5.3.17/spring-web-5.3.17.jar",
+      "sha256": "181ac4575b80faef8c52b44388e725ba130df74deaadacd31d708852a8b8531a",
+      "size": 1639557
+    },
+    "spring-webmvc-5.3.17.jar": {
+      "url": "https://repo1.maven.org/maven2/org/springframework/spring-webmvc/5.3.17/spring-webmvc-5.3.17.jar",
+      "sha256": "6cf77c887c3a683659466c6b33f41e296f3e4ed79e091cc214eba247fc1fcaec",
+      "size": 1028503
+    },
+    "struts2-showcase-2.3.31.war": {
+      "url": "https://repo1.maven.org/maven2/org/apache/struts/struts2-showcase/2.3.31/struts2-showcase-2.3.31.war",
+      "sha256": "2ff2b0d8302d8f323909628f46edbb9c7c96228bbb3911cc9758fae9a9be7edd",
+      "size": 13571974
+    },
+    "wordpress-5.5.1.tar.gz": {
+      "url": "https://wordpress.org/wordpress-5.5.1.tar.gz",
+      "sha256": "66a2ced5f3e240d0612dd3668fbd50308f9649ecb4a6e17d46dc0d8111b99295",
+      "size": 12983648
+    },
+    "wordpress-5.8.1.tar.gz": {
+      "url": "https://wordpress.org/wordpress-5.8.1.tar.gz",
+      "sha256": "90ca90c4afa37dadc8a4743b5cb111b20cda5f983ce073c2c0bebdce64fa822a",
+      "size": 15087630
+    },
+    "wp-cli-2.8.1.phar": {
+      "url": "https://github.com/wp-cli/wp-cli/releases/download/v2.8.1/wp-cli-2.8.1.phar",
+      "sha256": "8503cd579480d0cb237b4bef35e0c3da11c2ab872a1bc8f26d2da0ca0729b6a7",
+      "size": 6928461
+    },
+    "wp-plugin-wp-file-manager-6.0.zip": {
+      "url": "https://downloads.wordpress.org/plugin/wp-file-manager.6.0.zip",
+      "sha256": "f70dd0e72d030795639e3c59e4a0c73005cabf07e1c91efaa34d0808a5995c9d",
+      "size": 3675292
+    }
+  }
+}

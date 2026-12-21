@@ -1,0 +1,15 @@
+attack_technique: T1083
+display_name: File and Directory Discovery
+atomic_tests:
+  - name: Search for files that may hold secrets
+    description: Looks through a folder for file names that suggest passwords or keys.
+    supported_platforms: [linux]
+    executor:
+      name: sh
+      command: |
+        find #{folder} -maxdepth 4 \( -iname '*pass*' -o -iname '*.pem' -o -iname 'id_rsa*' -o -iname '*.kdbx' \) 2>/dev/null | head -n 50
+    input_arguments:
+      folder:
+        description: Folder to search
+        type: path
+        default: /home

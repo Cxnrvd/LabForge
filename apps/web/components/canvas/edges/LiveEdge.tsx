@@ -40,7 +40,7 @@ export function LiveEdge({
       ? "#ef4444"
       : severity === "warn"
         ? "#f59e0b"
-        : "hsl(var(--foreground) / 0.55)";
+        : "color-mix(in srgb, var(--ink) 55%, transparent)";
   const flowColor =
     severity === "alert"
       ? "#fca5a5"

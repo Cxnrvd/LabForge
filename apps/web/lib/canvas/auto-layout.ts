@@ -144,7 +144,7 @@ export function layoutTopology(
 
 /* ------------------------------------------------------------------ zones */
 
-export const LAYOUT_NODE_W = 104;
+export const LAYOUT_NODE_W = 112;
 export const LAYOUT_NODE_H = 100;
 
 export interface LayoutBox {

@@ -100,7 +100,7 @@ export function WorkspaceLocation(): React.JSX.Element {
 
       {ws && (
         <div className="rows" style={{ marginBottom: 8 }}>
-          <div className="r"><span className="k">Current folder</span><span className="v mono" data-testid="workspace-path">{ws.path}</span></div>
+          <div className="r"><span className="k">Current folder</span><span className="v mono min-w-0 break-all" data-testid="workspace-path">{ws.path}</span></div>
           <div className="r"><span className="k">Set by</span><span className="v">{sourceLabel(ws.source)}</span></div>
           <div className="r"><span className="k">Free space</span>
             <span className="v">{ws.free_gb != null ? `${ws.free_gb.toFixed(0)} GB of ${ws.total_gb?.toFixed(0) ?? "?"} GB` : "n/a"}</span></div>

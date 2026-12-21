@@ -2,17 +2,20 @@
 
 import * as React from "react";
 import { useShallow } from "zustand/react/shallow";
-import { ArrowLeftRight, ArrowRight, Trash2 } from "lucide-react";
+import { Link2, Trash2, X } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
-import { Callout } from "@/components/ui/callout";
 import { Chip } from "@/components/ui/chip";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Segmented } from "@/components/ui/segmented";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { SwitchRow } from "@/components/ui/switch";
 import { InspectorShell } from "./InspectorShell";
 import { isZone, useTopologyStore, type FlowNode } from "@/lib/store/topology-store";
 import { edgeProtocols, protocolsLabel, toggleProtocol } from "@/lib/canvas/edge-protocols";
+import { rulesKey, useCurrentTopology } from "@/lib/canvas/current-topology";
+import { useFirewallRules } from "@/lib/api/hooks";
 import type { Protocol, TopologyEdge } from "@labforge/schema";
 
 const CHIPS: { value: Protocol; label: string; port: number | null }[] = [
@@ -76,93 +79,102 @@ export function EdgeEditorPanel(): React.ReactElement | null {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [edgeId]);
 
+  const topology = useCurrentTopology();
+  const preview = useFirewallRules(topology, rulesKey(topology), !!edgeId);
+
   if (!edgeId || !edge) return null;
   const patch = (p: Partial<TopologyEdge>): void => updateEdge(edgeId, (e) => ({ ...e, ...p }));
   const protocolSet = new Set(edgeProtocols(edge));
   const from = names[edge.source] ?? edge.source;
   const to = names[edge.target] ?? edge.target;
 
+  const labelOf = (p: Protocol): string => CHIPS.find((c) => c.value === p)?.label ?? p.toUpperCase();
+  const setMain = (p: Protocol): void => {
+    const mainPort = CHIPS.find((x) => x.value === p)?.port ?? null;
+    const extras = (edge.extra_protocols ?? []).filter((x) => x !== p);
+    patch({ protocol: p, extra_protocols: extras, port: mainPort ?? edge.port, label: null });
+    if (mainPort != null) setDst(String(mainPort));
+  };
+  const addable = CHIPS.filter((c) => !protocolSet.has(c.value));
+
   return (
     <InspectorShell
       label="Connection inspector"
-      icon={edge.bidirectional ? <ArrowLeftRight className="h-5 w-5" /> : <ArrowRight className="h-5 w-5" />}
-      title="Connection"
-      subtitle={`${from} to ${to}`}
+      icon={<Link2 className="size-5" aria-hidden="true" />}
+      title={`${from} → ${to}`}
+      subtitle="Edge"
       onClose={() => setSelectedEdge(null)}
       footer={
-        <Button variant="outline" className="text-destructive hover:bg-destructive/10" onClick={() => removeEdge(edgeId)}>
-          <Trash2 className="mr-2 h-4 w-4" />
+        <Button variant="outline" className="text-err hover:bg-err-t" onClick={() => removeEdge(edgeId)}>
+          <Trash2 className="mr-2 size-4" aria-hidden="true" />
           Delete connection
         </Button>
       }
     >
-      <div className="space-y-5">
-        <div className="grid gap-2">
-          <Label>Protocols</Label>
-          <p className="-mt-1 text-xs text-muted-foreground">Pick every protocol this connection carries. The first one picked sets the port.</p>
-          <div className="flex flex-wrap gap-1.5" role="group" aria-label="Protocols">
-            {CHIPS.map((c) => (
-              <Chip
-                key={c.value}
-                active={protocolSet.has(c.value)}
-                onClick={() => {
-                  const next = toggleProtocol(edge, c.value);
-                  // A different main protocol (the first pick, or the next one after removing the main) sets the port.
-                  const mainChanged = next.protocol !== edge.protocol;
-                  const mainPort = CHIPS.find((x) => x.value === next.protocol)?.port ?? null;
-                  const port = mainChanged ? (mainPort ?? edge.port) : edge.port;
-                  patch({ ...next, port, label: null });
-                  if (mainChanged && mainPort != null) setDst(String(mainPort));
-                }}
-              >
-                {c.label}
+      <div className="space-y-4">
+        <div className="grid gap-1.5">
+          <Label htmlFor="edge-protocol">Protocol</Label>
+          <Select value={edge.protocol} onValueChange={(v) => setMain(v as Protocol)}>
+            <SelectTrigger id="edge-protocol">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {CHIPS.map((c) => (
+                <SelectItem key={c.value} value={c.value}>
+                  {c.value === "tcp" || c.value === "udp" || c.value === "icmp" ? c.value : c.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+
+        <div className="grid gap-1.5">
+          <Label>Extra protocols</Label>
+          <div className="flex flex-wrap items-center gap-1.5 rounded-md border border-line bg-bg-2 p-1.5">
+            {(edge.extra_protocols ?? []).map((p) => (
+              <Chip key={p} className="font-mono">
+                {p}
+                {CHIPS.find((c) => c.value === p)?.port ? `/${CHIPS.find((c) => c.value === p)?.port}` : ""}
+                <button
+                  type="button"
+                  aria-label={`Remove ${labelOf(p)}`}
+                  className="ml-1 text-ink-mute hover:text-ink"
+                  onClick={() => patch(toggleProtocol(edge, p))}
+                >
+                  <X className="size-3" aria-hidden="true" />
+                </button>
               </Chip>
             ))}
+            <Select value="" onValueChange={(v) => patch(toggleProtocol(edge, v as Protocol))}>
+              <SelectTrigger aria-label="Add a protocol" className="h-6 w-auto min-w-[8rem] border-0 bg-transparent px-1 text-xs text-ink-mute shadow-none">
+                <SelectValue placeholder="Add a protocol" />
+              </SelectTrigger>
+              <SelectContent>
+                {addable.map((c) => (
+                  <SelectItem key={c.value} value={c.value}>
+                    {c.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </div>
         </div>
 
-        <div className="grid grid-cols-2 gap-3">
-          <div className="grid gap-2">
-            <Label htmlFor="edge-src-port">Source port</Label>
-            <Input
-              id="edge-src-port"
-              inputMode="numeric"
-              placeholder="any"
-              className="font-mono"
-              value={src}
-              onChange={(e) => setSrc(e.target.value)}
-              onBlur={() => patch({ source_port: parsePort(src) })}
-            />
-          </div>
-          <div className="grid gap-2">
-            <Label htmlFor="edge-dst-port">Destination port</Label>
-            <Input
-              id="edge-dst-port"
-              inputMode="numeric"
-              placeholder="any"
-              className="font-mono"
-              value={dst}
-              onChange={(e) => setDst(e.target.value)}
-              onBlur={() => patch({ port: parsePort(dst) })}
-            />
-          </div>
-        </div>
-
-        <div className="grid gap-2">
-          <Label>Direction</Label>
-          <Segmented
-            aria-label="Direction"
-            value={edge.bidirectional ? "both" : "one"}
-            onChange={(v) => patch({ bidirectional: v === "both" })}
-            options={[
-              { value: "one", label: "One way" },
-              { value: "both", label: "Both ways" },
-            ]}
+        <div className="grid gap-1.5">
+          <Label htmlFor="edge-dst-port">Port</Label>
+          <Input
+            id="edge-dst-port"
+            inputMode="numeric"
+            placeholder="any"
+            className="font-mono"
+            value={dst}
+            onChange={(e) => setDst(e.target.value)}
+            onBlur={() => patch({ port: parsePort(dst) })}
           />
         </div>
 
-        <div className="grid gap-2">
-          <Label>Firewall rule</Label>
+        <div className="grid gap-1.5">
+          <Label>Rule</Label>
           <Segmented
             aria-label="Firewall rule"
             value={edge.rule === "deny" ? "deny" : "allow"}
@@ -174,37 +186,57 @@ export function EdgeEditorPanel(): React.ReactElement | null {
           />
         </div>
 
-        <div className="grid gap-2">
-          <Label htmlFor="edge-label">Label</Label>
-          <Input
-            id="edge-label"
-            maxLength={64}
-            value={edge.label ?? ""}
-            onChange={(e) => patch({ label: e.target.value === "" ? null : e.target.value })}
-          />
+        <SwitchRow label="Both directions" checked={edge.bidirectional} onCheckedChange={(v) => patch({ bidirectional: v })} />
+
+        <div className="grid gap-1.5">
+          <code className="block rounded-md border border-line bg-bg-2 px-3 py-2 font-mono text-xs">{preview.data?.edges[edgeId] ?? "…"}</code>
+          <p className="text-xs text-ink-mute">
+            {topology.enforce_edges
+              ? topology.provider === "docker"
+                ? "Docker labs can't enforce edges yet, so this is a note."
+                : "What the firewall will do on the target machine when enforcement is on."
+              : "Edges aren't enforced in this lab, so this is a note. Turn on enforcement in the lab settings."}
+          </p>
         </div>
 
-        <div className="grid gap-2">
-          <Label>Line style</Label>
-          <Segmented
-            aria-label="Line style"
-            value={edge.dashed ? "dashed" : "solid"}
-            onChange={(v) => patch({ dashed: v === "dashed" })}
-            options={[
-              { value: "solid", label: "Solid" },
-              { value: "dashed", label: "Dashed" },
-            ]}
-          />
-        </div>
-
-        <div className="grid gap-2">
-          <Label>Rule</Label>
-          <code className="block rounded-md border border-border bg-muted/50 px-3 py-2 font-mono text-xs">{ruleLine(edge, from, to)}</code>
-        </div>
-
-        <Callout tone="info">
-          The rule is saved with the topology as a note. It is not applied to the generated firewall or Compose network yet.
-        </Callout>
+        <details className="rounded-md border border-line px-3 py-2 text-xs">
+          <summary className="cursor-pointer text-ink-dim">More options</summary>
+          <div className="mt-3 grid gap-3">
+            <div className="grid gap-1.5">
+              <Label htmlFor="edge-src-port">Source port</Label>
+              <Input
+                id="edge-src-port"
+                inputMode="numeric"
+                placeholder="any"
+                className="font-mono"
+                value={src}
+                onChange={(e) => setSrc(e.target.value)}
+                onBlur={() => patch({ source_port: parsePort(src) })}
+              />
+            </div>
+            <div className="grid gap-1.5">
+              <Label htmlFor="edge-label">Label</Label>
+              <Input
+                id="edge-label"
+                maxLength={64}
+                value={edge.label ?? ""}
+                onChange={(e) => patch({ label: e.target.value === "" ? null : e.target.value })}
+              />
+            </div>
+            <div className="grid gap-1.5">
+              <Label>Line style</Label>
+              <Segmented
+                aria-label="Line style"
+                value={edge.dashed ? "dashed" : "solid"}
+                onChange={(v) => patch({ dashed: v === "dashed" })}
+                options={[
+                  { value: "solid", label: "Solid" },
+                  { value: "dashed", label: "Dashed" },
+                ]}
+              />
+            </div>
+          </div>
+        </details>
       </div>
     </InspectorShell>
   );

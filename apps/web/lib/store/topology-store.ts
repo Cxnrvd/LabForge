@@ -28,6 +28,9 @@ import {
   type ZoneShape,
 } from "@labforge/schema";
 
+import type { PlannedMachine } from "@/lib/import-plan";
+import { stampOrigin, stampPosition, type StampLayout } from "@/lib/stamp";
+import type { Pasted } from "@/lib/canvas/paste";
 import {
   allocateSubnet,
   nextHostIn,
@@ -41,7 +44,7 @@ import {
 
 const HISTORY_LIMIT = 100;
 /** Node footprint on the canvas, used to find the zone a dropped node sits in. */
-export const NODE_W = 104;
+export const NODE_W = 112;
 export const NODE_H = 100;
 
 export interface FlowNodeData extends Record<string, unknown> {
@@ -83,6 +86,9 @@ export interface LabMeta {
   description: string;
   network_cidr: string;
   provider: "virtualbox" | "vmware" | "libvirt" | "docker";
+  /** Edges become real firewall rules on each VM. */
+  enforce_edges?: boolean;
+  dns?: LabConfig["dns"];
 }
 
 interface TopologyState {
@@ -141,6 +147,13 @@ interface TopologyState {
     updater: (edge: TopologyEdge) => TopologyEdge,
   ) => void;
   duplicateNode: (id: string) => string | null;
+  /** Add machines read from a file, as one undo step. */
+  importMachines: (planned: PlannedMachine[]) => string[];
+  /** Many copies of one machine in a single undo step. Returns the new ids. */
+  /** `zoneId`: put the copies inside that zone and give them addresses from its subnet. Omit to keep the original's place. */
+  stampNode: (id: string, names: string[], layout: StampLayout, zoneId?: string | null) => string[];
+  /** Paste copied machines (and the links between them) as one undo step. Returns the new ids. */
+  pasteMachines: (clip: { nodes: TopologyNode[]; edges: TopologyEdge[] }, items: Pasted[]) => string[];
   selectedEdgeId: string | null;
   removeEdge: (id: string) => void;
   setSelectedNode: (id: string | null) => void;
@@ -229,6 +242,12 @@ function defaultNodeFor(
       ip,
       hostname,
       cves: [],
+      packs: [],
+      interfaces: [],
+      ip_auto: false,
+      start_after: [],
+      start_wait: "up",
+      start_delay_seconds: 30,
       roles: DEFAULT_ROLES_PER_TYPE[type] ?? [],
       memory_mb:
         type === "domain_controller" ? 4096 : type === "ics_plc" ? 1024 : 2048,
@@ -240,6 +259,11 @@ function defaultNodeFor(
     },
     attack_tags: [],
   };
+}
+
+/** The next free address in the lab network, for pasting. */
+export function freeIpFor(network: string, used: Set<string>): string {
+  return nextIp(network, used);
 }
 
 function toFlowNode(node: TopologyNode): FlowNode {
@@ -726,6 +750,7 @@ export const useTopologyStore = create<TopologyState>()(
               hostname,
               ip: nextIp(state.meta.network_cidr, usedIps),
               cves: [...top.config.cves],
+              packs: (top.config.packs ?? []).map((p) => ({ ...p, params: { ...(p.params ?? {}) } })),
               roles: [...top.config.roles],
             },
             attack_tags: top.attack_tags.map((t) => ({ ...t })),
@@ -739,6 +764,120 @@ export const useTopologyStore = create<TopologyState>()(
           };
         });
         return newId;
+      },
+      importMachines: (planned) => {
+        const made: string[] = [];
+        set((state) => {
+          const flow = state.nodes.filter((n): n is FlowNode => !isZone(n));
+          const usedIps = new Set(flow.map((n) => n.data.topologyNode.config.ip));
+          const usedHosts = new Set(flow.map((n) => n.data.topologyNode.config.hostname.toLowerCase()));
+          const baseY = flow.length ? Math.max(...flow.map((n) => n.position.y)) + 180 : 0;
+          const cols = Math.max(1, Math.ceil(Math.sqrt(planned.length)));
+          const added = planned.map((p, i) => {
+            const node = defaultNodeFor(p.type as NodeType, { x: (i % cols) * 220, y: baseY + Math.floor(i / cols) * 150 }, state.meta.network_cidr, usedIps, usedHosts);
+            node.label = p.finalHost;
+            node.config.hostname = p.finalHost;
+            node.config.ip = p.finalIp;
+            if (p.os) node.config.os = p.os as TopologyNode["config"]["os"];
+            node.config.roles = [...p.roles];
+            made.push(node.id);
+            return toFlowNode(node);
+          });
+          return { ...pushHistory(state), nodes: [...state.nodes, ...added] };
+        });
+        return made;
+      },
+      stampNode: (id, names, layout, zoneId) => {
+        const made: string[] = [];
+        set((state) => {
+          const src = state.nodes.find((n): n is FlowNode => !isZone(n) && n.id === id);
+          if (!src || names.length === 0) return state;
+          const usedIps = new Set(state.nodes.filter((n): n is FlowNode => !isZone(n)).map((n) => n.data.topologyNode.config.ip));
+          const top = src.data.topologyNode;
+          let nodes = state.nodes;
+          const zoneNode = zoneId ? state.nodes.find((n): n is FlowZone => isZone(n) && n.id === zoneId) : undefined;
+          let zoneCidr = zoneNode?.data.zone.cidr ?? null;
+          if (zoneNode && !zoneCidr) {
+            const net = getWorkspaceDefaults()?.network_defaults ?? BUILTIN_NETWORK;
+            zoneCidr = allocateSubnet(
+              state.meta.network_cidr,
+              net.subnet_size,
+              state.nodes.filter(isZone).map((z) => z.data.zone.cidr).filter((c): c is string => !!c),
+            );
+            if (zoneCidr) {
+              const cidr = zoneCidr;
+              nodes = nodes.map((n) => (n.id === zoneNode.id && isZone(n) ? { ...n, data: { ...n.data, zone: { ...n.data.zone, cidr } } } : n));
+            }
+          }
+          const origin = zoneNode
+            ? stampOrigin(layout, { x: zoneNode.position.x, y: zoneNode.position.y, width: zoneNode.data.zone.size.width, height: zoneNode.data.zone.size.height })
+            : src.position;
+          const copies = names.map((hostname, i) => {
+            const ip =
+              (zoneCidr ? nextHostIn(zoneCidr, usedIps, getWorkspaceDefaults()?.network_defaults.first_host ?? 10) : null) ??
+              nextIp(state.meta.network_cidr, usedIps);
+            usedIps.add(ip);
+            const copy: TopologyNode = {
+              ...top,
+              id: uid("n"),
+              position: stampPosition(layout, i, names.length, origin.x, origin.y),
+              config: {
+                ...top.config,
+                hostname,
+                ip,
+                cves: [...top.config.cves],
+                packs: (top.config.packs ?? []).map((p) => ({ ...p, params: { ...(p.params ?? {}) } })),
+                roles: [...top.config.roles],
+              },
+              attack_tags: top.attack_tags.map((t) => ({ ...t })),
+            };
+            made.push(copy.id);
+            return toFlowNode(copy);
+          });
+          return { ...pushHistory(state), nodes: [...nodes, ...copies], selectedNodeId: made[0] ?? null, selectedEdgeId: null };
+        });
+        return made;
+      },
+      pasteMachines: (clip, items) => {
+        const made: string[] = [];
+        set((state) => {
+          if (items.length === 0) return state;
+          const idMap = new Map<string, string>();
+          const copies = items.flatMap((it) => {
+            const top = clip.nodes.find((n) => n.id === it.sourceId);
+            if (!top) return [];
+            const copy: TopologyNode = {
+              ...top,
+              id: uid("n"),
+              position: { x: top.position.x + 60, y: top.position.y + 60 },
+              config: {
+                ...top.config,
+                hostname: it.hostname,
+                ip: it.ip,
+                cves: [...top.config.cves],
+                packs: (top.config.packs ?? []).map((p) => ({ ...p, params: { ...(p.params ?? {}) } })),
+                roles: [...top.config.roles],
+              },
+              attack_tags: top.attack_tags.map((t) => ({ ...t })),
+            };
+            idMap.set(top.id, copy.id);
+            made.push(copy.id);
+            return [toFlowNode(copy)];
+          });
+          const links = clip.edges.flatMap((e) => {
+            const source = idMap.get(e.source);
+            const target = idMap.get(e.target);
+            return source && target ? [toFlowEdge({ ...e, id: uid("e"), source, target })] : [];
+          });
+          return {
+            ...pushHistory(state),
+            nodes: [...state.nodes, ...copies],
+            edges: [...state.edges, ...links],
+            selectedNodeId: made[0] ?? null,
+            selectedEdgeId: null,
+          };
+        });
+        return made;
       },
       removeEdge: (id) => {
         set((state) => ({
@@ -774,6 +913,8 @@ export const useTopologyStore = create<TopologyState>()(
             description: topology.description,
             network_cidr: topology.network_cidr,
             provider: topology.provider,
+            enforce_edges: topology.enforce_edges ?? false,
+            dns: topology.dns,
           },
           selectedNodeId: null,
           selectedEdgeId: null,
@@ -819,6 +960,8 @@ export const useTopologyStore = create<TopologyState>()(
           description: meta.description,
           network_cidr: meta.network_cidr,
           provider: meta.provider,
+          enforce_edges: meta.enforce_edges ?? false,
+          dns: meta.dns ?? { zones: [], records: [], point_all_at_lab_dns: true },
           version: "1.0" as const,
           nodes: topologyNodes,
           edges: edges.map((e) => e.data!.topologyEdge),
@@ -840,6 +983,7 @@ export const useTopologyStore = create<TopologyState>()(
           size: { width: 320, height: 220 },
           color: ZONE_PALETTE[shape],
           opacity: 0.15,
+          separate_network: false,
         };
         set((state) => ({
           ...pushHistory(state),
@@ -946,9 +1090,23 @@ export const useTopologyStore = create<TopologyState>()(
       merge: (persisted, current) => {
         if (!persisted || typeof persisted !== "object") return current;
         const p = persisted as Partial<PersistedSlice>;
+        // A copy saved before a field existed lacks it: fill the defaults the schema would.
+        const nodes = (p.nodes ?? current.nodes).map((n): AnyFlowNode => {
+          if (isZone(n)) {
+            return n.data.zone.separate_network === undefined
+              ? { ...n, data: { ...n.data, zone: { ...n.data.zone, separate_network: false } } }
+              : n;
+          }
+          const c = n.data.topologyNode.config;
+          if (c.interfaces && c.ip_auto !== undefined && c.start_after) return n;
+          return {
+            ...n,
+            data: { ...n.data, topologyNode: { ...n.data.topologyNode, config: { ...c, interfaces: c.interfaces ?? [], ip_auto: c.ip_auto ?? false, start_after: c.start_after ?? [], start_wait: c.start_wait ?? "up", start_delay_seconds: c.start_delay_seconds ?? 30 } } },
+          };
+        });
         return {
           ...current,
-          nodes: p.nodes ?? current.nodes,
+          nodes,
           edges: p.edges ?? current.edges,
           meta: p.meta ?? current.meta,
         };

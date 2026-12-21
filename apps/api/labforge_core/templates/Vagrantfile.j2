@@ -55,11 +55,23 @@ Vagrant.configure("2") do |config|
     m.vm.box_architecture = box_architecture
 {% endif %}
     m.vm.hostname = {{ n.hostname | tojson }}
+{% if n.start_delay_seconds %}
+    # Start order: wait {{ n.start_delay_seconds }} seconds after the machines it follows before booting this one.
+    m.trigger.before :up do |t|
+      t.info = "Waiting {{ n.start_delay_seconds }} seconds before starting {{ n.hostname }}"
+      t.ruby do |env, machine|
+        sleep {{ n.start_delay_seconds }}
+      end
+    end
+{% endif %}
     # Provisioners are uploaded over SSH/WinRM, so the shared folder is not
     # needed. Disabling it avoids SMB (needs admin on Windows hosts) and
     # guest-additions failures, and speeds up boot.
     m.vm.synced_folder ".", "/vagrant", disabled: true
-    m.vm.network "private_network", ip: {{ n.ip | tojson }}
+    m.vm.network "private_network", ip: {{ n.ip | tojson }}{% if n.netmask %}, netmask: {{ n.netmask | tojson }}{% endif %}
+{% for leg in n.legs %}
+    m.vm.network "private_network", ip: {{ leg.ip | tojson }}, netmask: {{ leg.netmask | tojson }}
+{% endfor %}
 
     m.vm.provider :{{ vagrant_provider }} do |v|
 {% if vagrant_provider == "vmware_desktop" %}
@@ -137,6 +149,10 @@ Vagrant.configure("2") do |config|
 {% endif %}
     end
 
+{% for a in n.artifacts %}
+    # Pinned pack download from the LabForge mirror (sha256-checked again inside the machine).
+    m.vm.provision "file", source: {{ ("artifacts/" ~ a) | tojson }}, destination: {{ ((n.is_windows and "C:/labforge-artifacts/" or "/tmp/labforge-artifacts/") ~ a) | tojson }}
+{% endfor %}
 {% if n.is_windows %}
     # Windows boxes spend a long time on first boot (sysprep, updates); the
     # 5 minute default fails with "Timed out while waiting for the machine to boot".

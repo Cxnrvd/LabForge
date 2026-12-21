@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import "./globals.css";
 import { Providers } from "@/components/providers";
-import { AppShell } from "@/components/dashboard/AppShell";
+import { AppShell } from "@/components/shell/AppShell";
 import { IsoSprite } from "@/components/icons/IsoSprite";
 import { RootErrorBoundary } from "@/components/RootErrorBoundary";
 

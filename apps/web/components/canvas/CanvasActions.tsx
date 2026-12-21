@@ -22,6 +22,9 @@ import {
 } from "lucide-react";
 
 import { useCanvasActions } from "@/components/canvas/use-canvas-actions";
+import { CanvasClipboard } from "@/components/canvas/use-canvas-clipboard";
+import { ExportDiagramDialog } from "@/components/canvas/ExportDiagramDialog";
+import { ImportDialog } from "@/components/canvas/ImportDialog";
 import { TopologyMetaPopover } from "@/components/canvas/TopologyMetaPopover";
 import { Button } from "@/components/ui/button";
 import {
@@ -43,6 +46,8 @@ export function CanvasActions(): React.ReactElement {
   const setMeta = useTopologyStore((s) => s.setMeta);
   const issueCount = useTopologyStore((s) => s.validationIssues.length);
   const fileRef = React.useRef<HTMLInputElement>(null);
+  const [importing, setImporting] = React.useState(false);
+  const [exportingDiagram, setExportingDiagram] = React.useState(false);
 
   // Shortcuts are rebindable in Settings. Undo and redo stay out of text fields.
   const paletteCombo = useComboLabel("palette");
@@ -111,6 +116,10 @@ export function CanvasActions(): React.ReactElement {
               <Upload className="h-4 w-4" />
               Import JSON
             </DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => setImporting(true)}>
+              <Upload className="h-4 w-4" />
+              Import from Vagrantfile, Compose or nmap…
+            </DropdownMenuItem>
             <DropdownMenuSeparator />
             <DropdownMenuLabel>Export</DropdownMenuLabel>
             <DropdownMenuSeparator />
@@ -124,6 +133,10 @@ export function CanvasActions(): React.ReactElement {
                 <Download className="h-4 w-4" />
               )}
               Generate Lab (.zip)
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => setExportingDiagram(true)}>
+              <Download className="h-4 w-4" />
+              Export diagram…
             </DropdownMenuItem>
             <DropdownMenuItem onSelect={a.exportJson}>
               <FileJson className="h-4 w-4" />
@@ -172,6 +185,9 @@ export function CanvasActions(): React.ReactElement {
           Generate lab
         </Button>
       </div>
+      <ImportDialog open={importing} onClose={() => setImporting(false)} />
+      <ExportDiagramDialog open={exportingDiagram} onClose={() => setExportingDiagram(false)} />
+      <CanvasClipboard />
     </div>
   );
 }

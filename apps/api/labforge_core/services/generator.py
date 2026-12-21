@@ -7,17 +7,27 @@ import re
 import shlex
 import zipfile
 from dataclasses import dataclass, field
+from pathlib import Path
 
 from jinja2 import Environment, FileSystemLoader, StrictUndefined, select_autoescape
 from labforge_schema import LabConfig, NodeType, OsType, Provider, TopologyNode
 
+from labforge_core.packs import PackError
+from labforge_core.packs.artifacts import load_lock, mirror_path
+from labforge_core.packs.render import (
+    NodePlan,
+    install_block,
+    plan_topology,
+    verify_script,
+    vm_artifact_files,
+)
 from labforge_core.provisioners.cve_lookup import resolve_cve_payload
 from labforge_core.provisioners.role_installers import (
     RoleSnippet,
     linux_snippet,
     windows_snippet,
 )
-from labforge_core.services import hostenv
+from labforge_core.services import hostenv, segmentation, startup_order, subnets
 from labforge_core.services.compose_generator import build_bundle as build_compose_bundle
 from labforge_core.services.provenance import build_manifest
 from labforge_core.services.validator import is_windows
@@ -143,6 +153,11 @@ class GeneratedArtifacts:
     # for. Also written into build.log and the README, the same way the Docker generator's
     # warnings are.
     warnings: list[str] = field(default_factory=list)
+    # Vulnerability Packs: per-host post-build check scripts (verify/<host>.sh) ...
+    verify_scripts: dict[str, str] = field(default_factory=dict)
+    # ... and mirrored pinned downloads to ship with the lab (artifacts/<name> -> mirror path),
+    # uploaded into each machine before its provisioner runs.
+    artifact_files: dict[str, Path] = field(default_factory=dict)
 
 
 def _safe_slug(value: str) -> str:
@@ -275,7 +290,7 @@ def _render_role_block(
     }
 
 
-def _coverage_warnings(topology: LabConfig) -> list[str]:
+def _coverage_warnings(topology: LabConfig, plans: dict[str, NodePlan] | None = None) -> list[str]:
     """Roles with no curated installer, and CVEs that are a stub or notes-only — the things a
     build will produce no error for but also won't actually set up. Mirrors the Docker
     generator's warnings, which the Launch dialog and README already show for that provider."""
@@ -290,13 +305,19 @@ def _coverage_warnings(topology: LabConfig) -> list[str]:
             snippet = windows_snippet(bare) if windows else linux_snippet(bare)
             if snippet is None:
                 warnings.append(f"{host}: role '{bare}' has no curated installer, nothing was installed for it")
-        for cve in node.config.cves:
+        plan = (plans or {}).get(node.id)
+        if plan is not None:
+            warnings.extend(plan.warnings)
+            unresolved = plan.unresolved_cves
+        else:
+            unresolved = list(node.config.cves)
+        for cve in unresolved:
             payload = resolve_cve_payload(cve)
             if not payload.known:
                 warnings.append(f"{host}: {cve} has no curated provisioner, only a stub comment was added")
             elif not payload.fully_provisioned:
                 warnings.append(f"{host}: {cve} is notes only ({payload.description}) — nothing vulnerable was set up")
-    return warnings
+    return list(dict.fromkeys(warnings))
 
 
 def _render_node(
@@ -305,9 +326,11 @@ def _render_node(
     *,
     topology: LabConfig,
     endpoints: dict[str, str],
+    plan: NodePlan | None = None,
 ) -> tuple[str, str]:
     """Return (script_filename, script_contents) for a node."""
-    cve_blocks = [resolve_cve_payload(cve) for cve in node.config.cves]
+    unresolved = plan.unresolved_cves if plan is not None else list(node.config.cves)
+    cve_blocks = [resolve_cve_payload(cve) for cve in unresolved]
     extension = "ps1" if is_windows(node) else "sh"
     filename = f"provision_{_safe_slug(node.config.hostname)}.{extension}"
     template_name = (
@@ -324,6 +347,16 @@ def _render_node(
         )
         for role in node.config.roles
     ]
+    if plan is not None and plan.uses:
+        lock = load_lock()
+        install_blocks += [
+            install_block(use, node, topology, endpoints, lock) for use in plan.uses
+        ]
+    if subnets.applies_to(topology, node):
+        install_blocks.append(subnets.install_block(topology, node))
+    if segmentation.applies_to(topology, node):
+        # Last, so roles and packs install with the network still open; it filters inbound only.
+        install_blocks.append(segmentation.install_block(topology, node))
     contents = env.get_template(template_name).render(
         node=node,
         is_dc=node.type == NodeType.DOMAIN_CONTROLLER,
@@ -358,14 +391,27 @@ def generate_artifacts(
     provisionable_nodes = [n for n in topology.nodes if _is_provisionable(n)]
     external_nodes = [n for n in topology.nodes if not _is_provisionable(n)]
     endpoints = _compute_endpoints(topology)
-    warnings = _coverage_warnings(topology)
+    plans = plan_topology(topology)
+    pack_errors = [e for plan in plans.values() for e in plan.errors]
+    if pack_errors:
+        raise PackError("; ".join(pack_errors))
+    warnings = _coverage_warnings(topology, plans)
+    upload = vm_artifact_files(plans)
 
     provisioners: dict[str, tuple[str, TopologyNode]] = {}
     for node in provisionable_nodes:
-        filename, contents = _render_node(env, node, topology=topology, endpoints=endpoints)
+        filename, contents = _render_node(
+            env, node, topology=topology, endpoints=endpoints, plan=plans.get(node.id)
+        )
         provisioners[node.id] = (filename, node)
         provisioners[f"__contents__:{filename}"] = (contents, node)  # type: ignore[assignment]
 
+    # Vagrant brings machines up one at a time in the order they are defined, so
+    # start order is the order of the definitions: waves first, then a delay
+    # trigger for machines set to wait a fixed time.
+    order, _loop = startup_order.waves(topology)
+    rank = {h: i for i, h in enumerate(h for wave in order for h in wave)}
+    provisionable_nodes = sorted(provisionable_nodes, key=lambda n: rank.get(n.config.hostname, 0))
     vagrant_nodes = []
     for node in provisionable_nodes:
         filename = provisioners[node.id][0]
@@ -390,13 +436,22 @@ def generate_artifacts(
                 "is_emulated": is_emulated_os(node.config.os),
                 "os_label": node.config.os.value,
                 "ip": node.config.ip,
+                "netmask": next((leg.netmask for leg in subnets.legs(topology, node) if leg.ip == node.config.ip), None),
+                "legs": [{"ip": leg.ip, "netmask": leg.netmask} for leg in subnets.legs(topology, node) if leg.ip != node.config.ip],
                 "memory_mb": node.config.memory_mb,
                 "cpus": node.config.cpus,
                 "provision_script": f"provision/{filename}",
+                "artifacts": upload.get(node.id, []),
                 "node_type": node.type.value,
                 "usb_vendor_id": node.config.usb_vendor_id,
                 "usb_product_id": node.config.usb_product_id,
                 "gui": node.config.gui,
+                "start_delay_seconds": (
+                    node.config.start_delay_seconds
+                    if node.config.start_wait == "delay"
+                    and any(d != node.config.hostname for d in node.config.start_after)
+                    else 0
+                ),
                 # Out-of-tree kernel modules need headers for the running kernel;
                 # the box's own kernel is usually gone from the apt archive, so
                 # these nodes get a kernel upgrade + reboot before provisioning.
@@ -449,7 +504,22 @@ def generate_artifacts(
             external_nodes=external_nodes,
             warnings=warnings,
             cve_status=lambda cve: resolve_cve_payload(cve),
+            segmentation=(
+                {h: r for h, r in segmentation.summary(topology).items()
+                 if any(n.config.hostname == h and segmentation.applies_to(topology, n) for n in topology.nodes)}
+                if topology.enforce_edges and topology.provider.value != "docker" else None
+            ),
         )
+
+    verify_scripts: dict[str, str] = {}
+    for node in provisionable_nodes:
+        plan = plans.get(node.id)
+        script = verify_script(node, topology, plan.uses) if plan is not None else None
+        if script:
+            verify_scripts[node.config.hostname] = script
+    artifact_files = {
+        f"artifacts/{name}": mirror_path(name) for names in upload.values() for name in names
+    }
 
     flat_scripts: dict[str, str] = {}
     for key, value in provisioners.items():
@@ -463,6 +533,8 @@ def generate_artifacts(
         hosts_file=hosts_file,
         readme=readme,
         warnings=warnings,
+        verify_scripts=verify_scripts,
+        artifact_files=artifact_files,
     )
 
 
@@ -500,6 +572,10 @@ def generate_zip(
             file_contents["hosts"] = artifacts.hosts_file
         if artifacts.readme:
             file_contents["README.md"] = artifacts.readme
+        for host, script in artifacts.verify_scripts.items():
+            file_contents[f"verify/{host}.sh"] = script
+        for rel, src in artifacts.artifact_files.items():
+            file_contents[rel] = src.read_bytes()
     elif target == "docker-compose":
         files, _artifacts = build_compose_bundle(
             topology,

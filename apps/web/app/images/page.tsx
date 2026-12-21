@@ -19,6 +19,7 @@ import { Progress } from "@/components/ui/progress";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { DataTable, Td, Th } from "@/components/ui/table";
 import { Tile } from "@/components/ui/tile";
+import { GoldenTab } from "@/components/images/GoldenTab";
 import { api } from "@/lib/api/client";
 import { useTemplates } from "@/lib/api/hooks";
 import {
@@ -89,6 +90,33 @@ export default function ImagesPage(): React.ReactElement {
 
   const fail = (e: Error): void =>
     void toast.error("That did not work", { description: e.message });
+  const [tab, setTab] = React.useState<"images" | "golden">("images");
+  const [building, setBuilding] = React.useState(false);
+  const tabBar = (
+    <div role="tablist" aria-label="Images" className="mb-4 flex gap-1">
+      {([["images", "Images"], ["golden", "Golden images"]] as const).map(([k, l]) => (
+        <Button key={k} role="tab" aria-selected={tab === k} size="sm" variant={tab === k ? "default" : "secondary"} onClick={() => setTab(k)}>{l}</Button>
+      ))}
+    </div>
+  );
+  if (tab === "golden") {
+    return (
+      <>
+        <PageToolbars noTabs noActions />
+        <div className="min-h-0 flex-1 overflow-auto p-6">
+          <div className="mb-5 flex flex-wrap items-center gap-3">
+            <div className="mr-2">
+              <h1 className="text-lg font-semibold">Images</h1>
+              <p className="text-xs text-muted-foreground">Operating system images and ready-to-use golden images.</p>
+            </div>
+            <Button className="ml-auto" onClick={() => setBuilding(true)}>Build image…</Button>
+          </div>
+          {tabBar}
+          <GoldenTab images={all} building={building} onBuildOpen={() => setBuilding(true)} onBuildClose={() => setBuilding(false)} />
+        </div>
+      </>
+    );
+  }
 
   return (
     <>
@@ -112,6 +140,7 @@ export default function ImagesPage(): React.ReactElement {
           </Button>
         </div>
 
+        {tabBar}
         {data?.unavailable && (
           <Callout
             tone="warn"

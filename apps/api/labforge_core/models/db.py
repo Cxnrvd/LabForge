@@ -129,3 +129,160 @@ def create_db_and_tables() -> None:
 def get_session() -> Iterator[Session]:
     with Session(get_engine()) as session:
         yield session
+
+
+class TopologyVersion(SQLModel, table=True):
+    """One saved state of a topology, kept so an earlier one can be compared and restored."""
+
+    __tablename__ = "topology_versions"
+
+    id: int | None = Field(default=None, primary_key=True)
+    slug: str = Field(index=True)
+    payload_json: str = Field(sa_column=Column(Text, nullable=False))
+    summary: str = ""
+    label: str = ""
+    created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+
+
+class AuditEvent(SQLModel, table=True):
+    """One thing someone did through the API: launched a lab, took a snapshot, injected a fault."""
+
+    __tablename__ = "audit_events"
+
+    id: int | None = Field(default=None, primary_key=True)
+    at: datetime = Field(default_factory=lambda: datetime.now(UTC), index=True)
+    action: str = Field(index=True)
+    target: str = ""
+    details: str = ""
+    lab_id: int | None = Field(default=None, index=True)
+    source_ip: str = ""
+    extra_json: str = Field(default="{}", sa_column=Column(Text, nullable=False))
+
+
+class HealthRun(SQLModel, table=True):
+    """One health check of one template: its checks, how long they took and why they failed."""
+
+    __tablename__ = "health_runs"
+
+    id: int | None = Field(default=None, primary_key=True)
+    template_id: str = Field(index=True)
+    template_name: str = ""
+    trigger: str = "manual"
+    started_at: datetime = Field(default_factory=lambda: datetime.now(UTC), index=True)
+    finished_at: datetime | None = None
+    duration_s: float = 0.0
+    status: str = "running"
+    passed: int = 0
+    total: int = 0
+    reason: str = ""
+    steps_json: str = Field(default="[]", sa_column=Column(Text, nullable=False))
+    log: str = Field(default="", sa_column=Column(Text, nullable=False))
+
+
+class HealthConfig(SQLModel, table=True):
+    """When the nightly health check runs. One row."""
+
+    __tablename__ = "health_config"
+
+    id: int = Field(default=1, primary_key=True)
+    run_at: str = "02:00"
+    enabled: bool = True
+    last_batch_date: str = ""
+
+
+class LocalSource(SQLModel, table=True):
+    """A folder on this computer that holds templates, roles, scenarios or packs.
+
+    Only folders are supported: nothing is cloned or downloaded. ``counts_json`` is what the last
+    scan found, ``signature`` what ``git`` said about the folder's last commit (when it is a repo).
+    """
+
+    __tablename__ = "local_sources"
+
+    id: int | None = Field(default=None, primary_key=True)
+    name: str = Field(max_length=120)
+    path: str = Field(index=True, unique=True, max_length=4096)
+    enabled: bool = True
+    require_signed: bool = False
+    # none (not a git folder or no commit) | unsigned | signed | bad
+    signature: str = "none"
+    signer: str = ""
+    branch: str = ""
+    counts_json: str = Field(default="{}", sa_column=Column(Text, nullable=False))
+    problem: str = ""
+    last_sync_at: datetime | None = None
+    created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+
+
+class ApiToken(SQLModel, table=True):
+    """A token for the local API. Only a hash is kept; the token itself is shown once."""
+
+    __tablename__ = "api_tokens"
+
+    id: int | None = Field(default=None, primary_key=True)
+    name: str = Field(max_length=120)
+    token_hash: str = Field(index=True, unique=True, max_length=64)
+    hint: str = Field(default="", max_length=16)
+    scopes_json: str = Field(default="[]", sa_column=Column(Text, nullable=False))
+    created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+    last_used_at: datetime | None = None
+    expires_at: datetime | None = None
+    revoked_at: datetime | None = None
+
+
+class Webhook(SQLModel, table=True):
+    """A local URL that gets a POST when one of its events happens."""
+
+    __tablename__ = "webhooks"
+
+    id: int | None = Field(default=None, primary_key=True)
+    url: str = Field(max_length=2048)
+    events_json: str = Field(default="[]", sa_column=Column(Text, nullable=False))
+    enabled: bool = True
+    created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+
+
+class WebhookDelivery(SQLModel, table=True):
+    """One attempt to deliver an event to a webhook: what was sent and what came back."""
+
+    __tablename__ = "webhook_deliveries"
+
+    id: int | None = Field(default=None, primary_key=True)
+    webhook_id: int = Field(index=True)
+    at: datetime = Field(default_factory=lambda: datetime.now(UTC), index=True)
+    event: str = ""
+    status: int | None = None
+    ok: bool = False
+    error: str = ""
+    duration_ms: int = 0
+    request_body: str = Field(default="", sa_column=Column(Text, nullable=False))
+    response_body: str = Field(default="", sa_column=Column(Text, nullable=False))
+
+
+class HubSetting(SQLModel, table=True):
+    """Small settings kept as JSON by key: limits, the notification matrix, provider details."""
+
+    __tablename__ = "hub_settings"
+
+    key: str = Field(primary_key=True, max_length=64)
+    value_json: str = Field(default="{}", sa_column=Column(Text, nullable=False))
+    updated_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+
+
+class EventRecord(SQLModel, table=True):
+    """Something that happened in LabForge: a build finished, a machine went down.
+
+    ``notify`` is true when the in-app channel was on for the event, so it shows in the bell.
+    """
+
+    __tablename__ = "event_records"
+
+    id: int | None = Field(default=None, primary_key=True)
+    at: datetime = Field(default_factory=lambda: datetime.now(UTC), index=True)
+    event: str = Field(index=True, max_length=40)
+    title: str = ""
+    detail: str = ""
+    lab_id: int | None = None
+    link: str = ""
+    notify: bool = True
+    read: bool = False

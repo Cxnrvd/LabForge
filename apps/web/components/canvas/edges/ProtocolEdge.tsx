@@ -3,7 +3,7 @@
 import { protocolsLabel } from "@/lib/canvas/edge-protocols";
 import * as React from "react";
 import { BaseEdge, EdgeLabelRenderer, Position, getSmoothStepPath, type EdgeProps } from "@xyflow/react";
-import { X } from "lucide-react";
+import { Ban } from "lucide-react";
 
 import { useAttackHighlight } from "@/components/canvas/AttackPathOverlay";
 import { useTopologyStore, type FlowEdgeData } from "@/lib/store/topology-store";
@@ -73,7 +73,7 @@ export function ProtocolEdge({
   placed.set(id, { x: cx, y: cy });
   React.useEffect(() => () => void placed.delete(id), [id]);
 
-  const stroke = deny || onAttack ? "hsl(var(--destructive))" : isSelected || hovered ? "hsl(var(--foreground))" : "hsl(var(--foreground) / 0.55)";
+  const stroke = deny || onAttack ? "var(--err)" : isSelected ? "var(--info)" : hovered ? "var(--ink-dim)" : "var(--ink-faint)";
   const dashed = deny || !!edge?.dashed;
   const open = () => setSelectedEdge(id);
 
@@ -85,7 +85,7 @@ export function ProtocolEdge({
         className={onAttack ? "lf-attack-edge" : undefined}
         style={{
           stroke,
-          strokeWidth: isSelected || hovered ? 3 : 2,
+          strokeWidth: isSelected ? 2.5 : 1.5,
           strokeDasharray: dashed ? "6 4" : undefined,
         }}
         markerEnd={arrowheads ? "url(#labforge-arrow)" : undefined}
@@ -111,20 +111,13 @@ export function ProtocolEdge({
             onMouseLeave={() => setHovered(false)}
             style={{ position: "absolute", transform: `translate(-50%, -50%) translate(${cx}px, ${cy}px)`, pointerEvents: "all" }}
             className={cn(
-              "nodrag nopan inline-flex h-[22px] items-center gap-1 whitespace-nowrap rounded-full border bg-background px-2 text-[10px] shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-              deny ? "border-destructive/60 text-destructive" : isSelected ? "border-foreground" : "border-border",
+              "nodrag nopan inline-flex items-center gap-1 whitespace-nowrap rounded border bg-bg px-1.5 py-px font-mono text-[11px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+              deny ? "border-err text-err" : isSelected ? "border-info text-info" : "border-transparent text-ink-dim",
             )}
             aria-label={`Edit connection ${protocol}${edge?.port ? ` ${edge.port}` : ""}`}
           >
-            {deny && <X className="h-3 w-3" aria-hidden="true" />}
-            {customLabel ? (
-              <span className="font-semibold">{customLabel}</span>
-            ) : (
-              <>
-                <span className="font-semibold">{protocol}</span>
-                {edge?.port ? <span className="font-mono text-muted-foreground">{edge.port}</span> : null}
-              </>
-            )}
+            {deny && <Ban className="size-3" aria-hidden="true" />}
+            {customLabel ?? `${protocol.toLowerCase()}${edge?.port ? `/${edge.port}` : ""}`}
           </button>
         </EdgeLabelRenderer>
       )}

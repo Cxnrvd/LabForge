@@ -9,12 +9,13 @@
 import { EnableKvmButton } from "@/components/preflight/EnableKvmButton";
 import * as React from "react";
 import Link from "next/link";
-import { useQuery } from "@tanstack/react-query";
+import { useQueries, useQuery } from "@tanstack/react-query";
 import { FileStack, LayoutTemplate, Plus } from "lucide-react";
 
 import { PageToolbars } from "@/components/dashboard/AppShell";
 import { useSaveToServer } from "@/components/dashboard/SaveStateChip";
 import { Button } from "@/components/ui/button";
+import { Callout } from "@/components/ui/callout";
 import { Chip } from "@/components/ui/chip";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { Tile } from "@/components/ui/tile";
@@ -44,6 +45,13 @@ function greeting(hour: number): string {
   if (hour < 18) return "Good afternoon";
   return "Good evening";
 }
+
+const PROVIDER_NAME: Record<string, string> = {
+  virtualbox: "VirtualBox",
+  vmware: "VMware",
+  docker: "Docker",
+  libvirt: "libvirt",
+};
 
 function pinnedCount(): number {
   try {
@@ -76,6 +84,12 @@ export default function Home(): React.ReactElement {
     queryKey: ["labs"],
     queryFn: () => fetch("/api/v1/labs").then((r) => r.json()),
     refetchInterval: 8000,
+  });
+  const metricsQ = useQuery({
+    queryKey: ["host-metrics-home"],
+    queryFn: () => api.hostMetrics(),
+    retry: 0,
+    refetchInterval: 60_000,
   });
   const hostQ = useQuery({
     queryKey: ["host-preflight-home"],
@@ -126,6 +140,24 @@ export default function Home(): React.ReactElement {
   const zones = mounted ? nodes.filter((n) => isZone(n)).length : 0;
   const summary = summaryQ.data;
   const labs = (Array.isArray(labsQ.data) ? labsQ.data : []).slice(0, 4);
+  // How many machines each lab has, and for a failed one which machine failed (from its build log).
+  const labInfo = useQueries({
+    queries: labs.map((l) => ({
+      queryKey: ["home-lab-info", l.id, l.status],
+      queryFn: async () => {
+        const topo = await api.getLabTopology(l.id).catch(() => null);
+        const machines = topo ? topo.nodes.filter((n) => n.type !== "internet").length : null;
+        let failedAt: string | null = null;
+        if (l.status === "failed" || l.status === "partial") {
+          const ph = await api.buildPhases(l.id).catch(() => null);
+          failedAt = Object.entries(ph?.per_vm ?? {}).find(([, v]) => v === "failed")?.[0] ?? null;
+        }
+        return { machines, failedAt };
+      },
+      retry: 0,
+      staleTime: 30_000,
+    })),
+  });
   const starters = [...(templatesQ.data ?? [])]
     .sort(
       (a, b) =>
@@ -154,6 +186,15 @@ export default function Home(): React.ReactElement {
   const check = (id: string) => hostQ.data?.checks.find((c) => c.id === id);
   const docker = check("docker");
   const disk = check("disk");
+  const vbox = metricsQ.data?.engine.virtualbox_version;
+  if (vbox) {
+    sysRows.push({
+      id: "virtualbox",
+      label: "VirtualBox",
+      state: "ok",
+      text: `Version ${vbox.replace(/r\d+$/, "")}, ready`,
+    });
+  }
   sysRows.push(
     {
       id: "docker",
@@ -186,7 +227,7 @@ export default function Home(): React.ReactElement {
     {
       id: "windows",
       label: "Windows guests",
-      state: !windowsQ.data
+      state: !windowsQ.data || (docker && docker.status !== "ok")
         ? "unknown"
         : windowsQ.data.checks.some(isWindowsCheck)
           ? onMac
@@ -197,7 +238,9 @@ export default function Home(): React.ReactElement {
               ? "failed"
               : "warn"
           : "ok",
-      text: windowsQ.data
+      text: docker && docker.status !== "ok"
+        ? "Needs Docker"
+        : windowsQ.data
         ? windowsQ.data.checks.some(isWindowsCheck)
           ? onMac
             ? "Use VMware Fusion or UTM"
@@ -259,7 +302,9 @@ export default function Home(): React.ReactElement {
               hint={
                 imagesQ.data?.unavailable
                   ? "image status not available"
-                  : `${formatSize(diskUsedMb)} on disk`
+                  : diskUsedMb === 0
+                    ? "nothing downloaded yet"
+                    : `${formatSize(diskUsedMb)} on disk`
               }
             />
             <Tile label="Pinned CVEs" value={pinned} hint="in this browser" />
@@ -279,17 +324,24 @@ export default function Home(): React.ReactElement {
                 )}
               </div>
               {!mounted || saveState === "empty" ? (
-                <p className="text-sm text-muted-foreground">
-                  Nothing on the canvas yet. Start from a template or a blank
-                  canvas.
-                </p>
+                <>
+                  <div className="text-base font-medium">Untitled lab</div>
+                  <p className="mt-1 text-sm text-muted-foreground">
+                    Nothing on the canvas yet.
+                  </p>
+                  <div className="mt-4">
+                    <Button asChild>
+                      <Link href="/build">Open canvas</Link>
+                    </Button>
+                  </div>
+                </>
               ) : (
                 <>
                   <div className="text-base font-medium">
                     {name || "Untitled lab"}
                   </div>
                   <p className="mt-1 text-sm text-muted-foreground">
-                    {hosts} {hosts === 1 ? "node" : "nodes"}, {zones}{" "}
+                    {hosts} {hosts === 1 ? "machine" : "machines"}, {zones}{" "}
                     {zones === 1 ? "zone" : "zones"}.{" "}
                     {saveState === "server" && savedAt
                       ? `Saved ${relativeTime(savedAt)}. `
@@ -386,7 +438,19 @@ export default function Home(): React.ReactElement {
                 </p>
               ) : (
                 <ul className="divide-y divide-border">
-                  {labs.map((l) => (
+                  {labs.map((l, i) => {
+                    const info = labInfo[i]?.data;
+                    const detail =
+                      l.status === "failed" || l.status === "partial"
+                        ? info?.failedAt
+                          ? `Failed at ${info.failedAt}`
+                          : `Changed ${timeAgo(l.updated_at)}`
+                        : `${PROVIDER_NAME[l.provider] ?? l.provider}${
+                            info?.machines != null
+                              ? ` · ${info.machines} ${info.machines === 1 ? "machine" : "machines"}`
+                              : ""
+                          }`;
+                    return (
                     <li key={l.id} className="flex items-center gap-3 py-2.5">
                       <div className="min-w-0 flex-1">
                         <Link
@@ -395,16 +459,15 @@ export default function Home(): React.ReactElement {
                         >
                           {l.name}
                         </Link>
-                        <div className="text-xs text-muted-foreground">
-                          {l.provider}, changed {timeAgo(l.updated_at)}
-                        </div>
+                        <div className="text-xs text-muted-foreground">{detail}</div>
                       </div>
                       <StatusBadge state={l.status} size="sm" />
                       <Button asChild variant="outline" size="sm">
                         <Link href={`/monitor/${l.id}`}>Monitor</Link>
                       </Button>
                     </li>
-                  ))}
+                    );
+                  })}
                 </ul>
               )}
             </section>
@@ -448,6 +511,15 @@ export default function Home(): React.ReactElement {
                   </li>
                 ))}
               </ul>
+              {disk && disk.status !== "ok" && (
+                <Callout
+                  tone={disk.status === "warn" ? "warn" : "bad"}
+                  title="Disk space is tight"
+                  className="mt-3"
+                >
+                  {disk.detail}.{disk.fix ? ` ${disk.fix}` : ""}
+                </Callout>
+              )}
               {windowsProblems.map((c) => (
                 <div key={c.id} className="mt-3 text-xs">
                   <div className="font-medium">{c.title}</div>

@@ -1,0 +1,25 @@
+attack_technique: T1033
+display_name: System Owner/User Discovery
+atomic_tests:
+  - name: Show the current user and groups
+    description: Prints who you are logged in as, the user id and the groups. Attackers do this first on a new machine.
+    supported_platforms: [linux]
+    executor:
+      name: sh
+      command: |
+        id
+        whoami
+        groups
+  - name: List who is logged in
+    description: Lists the users that are logged in now and recent logins.
+    supported_platforms: [linux]
+    executor:
+      name: sh
+      command: |
+        who
+        last -n #{count} 2>/dev/null || true
+    input_arguments:
+      count:
+        description: How many recent logins to list
+        type: integer
+        default: "10"

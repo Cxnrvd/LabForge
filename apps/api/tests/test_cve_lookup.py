@@ -12,7 +12,7 @@ from labforge_core.provisioners import cve_lookup
 def test_every_curated_cve_has_a_description():
     known = set(cve_lookup.list_known_cves())
     described = set(cve_lookup.known_cve_descriptions())
-    assert known, "no .sh files found under provisioner_scripts_dir"
+    assert known, "no Vulnerability Pack declares a CVE"
     missing = known - described
     assert not missing, f"curated script(s) with no entry in _DESCRIPTIONS: {missing}"
 

@@ -64,9 +64,11 @@ export function AttackPathOverlay() {
       name: meta.name,
       description: meta.description,
       network_cidr: meta.network_cidr,
+      enforce_edges: meta.enforce_edges ?? false,
       provider: meta.provider,
       version: "1.0",
       zones: [],
+      dns: meta.dns ?? { zones: [], records: [], point_all_at_lab_dns: true },
       edges: edges.map((e) => e.data!.topologyEdge),
       nodes: nodes
         .filter((n) => !isZone(n))

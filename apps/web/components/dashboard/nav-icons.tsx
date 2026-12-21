@@ -10,6 +10,7 @@ export type IconName =
   | "templates"
   | "vendors"
   | "cves"
+  | "packs"
   | "images"
   | "check"
   | "download"
@@ -38,6 +39,7 @@ export const ICON_PATHS: Record<IconName, string> = {
   templates: "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z",
   vendors: "M12 2l8 4.5v9L12 20l-8-4.5v-9zM12 11v9M4 6.5l8 4.5 8-4.5",
   cves: "M12 3l10 18H2zM12 10v5M12 18v.01",
+  packs: "M4 7l8-4 8 4v10l-8 4-8-4zM4 7l8 4 8-4M12 11v10M8 5l8 4",
   images: "M12 3l9 4.5-9 4.5-9-4.5zM3 12l9 4.5 9-4.5M3 16.5L12 21l9-4.5",
   check: "M5 12.5l4.5 4.5L19 7",
   download: "M12 4v11M7 11l5 5 5-5M5 20h14",

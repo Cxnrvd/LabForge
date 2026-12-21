@@ -1,0 +1,3 @@
+# Keycloak 24.0.5 for a LabForge lab, with the realm imported at start (start-dev --import-realm).
+FROM quay.io/keycloak/keycloak:24.0.5@sha256:f8ade94c1d0ad2f2fa7734a455fee5392764f402c43ca35e9af6bf63a2541dc9
+COPY realm.json /opt/keycloak/data/import/realm.json

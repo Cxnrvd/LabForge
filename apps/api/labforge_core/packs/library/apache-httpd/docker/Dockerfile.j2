@@ -1,0 +1,14 @@
+{% set digests = {
+  "2.4.49": "sha256:dcba0d12e2362fb0c50ec524ae8aa1cca4a4ba7216617a57e7bbca20767e79cc",
+  "2.4.50": "sha256:b73a8591d3f1f170568b501ce645dc900f8f1c4c697fbc2420cae3502ab5e02c",
+} %}
+# Apache httpd {{ params.version }} for a LabForge lab. Intentionally old software: lab networks only.
+FROM httpd:{{ params.version }}@{{ digests[params.version] }}
+{% if params.grant_root_access %}
+# Vulnerable condition: the filesystem root is no longer denied.
+RUN sed -i '/<Directory \/>/,/<\/Directory>/ s/Require all denied/Require all granted/' /usr/local/apache2/conf/httpd.conf
+{% endif %}
+{% if params.enable_cgi %}
+# Vulnerable condition: CGI is executed, turning path traversal into command execution.
+RUN sed -i -e 's|^#\(LoadModule cgid_module .*\)|\1|' -e 's|^#\(LoadModule cgi_module .*\)|\1|' /usr/local/apache2/conf/httpd.conf
+{% endif %}

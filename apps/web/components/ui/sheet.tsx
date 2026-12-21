@@ -16,68 +16,61 @@ const SheetOverlay = React.forwardRef<
   React.ComponentRef<typeof SheetPrimitive.Overlay>,
   React.ComponentPropsWithoutRef<typeof SheetPrimitive.Overlay>
 >(({ className, ...props }, ref) => (
-  <SheetPrimitive.Overlay
-    className={cn(
-      "fixed inset-0 z-50 bg-black/70 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0",
-      className,
-    )}
-    {...props}
-    ref={ref}
-  />
+  <SheetPrimitive.Overlay className={cn("fixed inset-0 z-50 bg-scrim", className)} {...props} ref={ref} />
 ));
 SheetOverlay.displayName = SheetPrimitive.Overlay.displayName;
 
-const sheetVariants = cva(
-  "fixed z-50 gap-4 bg-background p-6 shadow-[0_18px_44px_rgba(20,20,20,0.18)] transition ease-in-out data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:duration-300 data-[state=open]:duration-500",
-  {
-    variants: {
-      side: {
-        top: "inset-x-0 top-0 border-b data-[state=closed]:slide-out-to-top data-[state=open]:slide-in-from-top",
-        bottom:
-          "inset-x-0 bottom-0 border-t data-[state=closed]:slide-out-to-bottom data-[state=open]:slide-in-from-bottom",
-        left: "inset-y-3 left-3 h-[calc(100%-1.5rem)] w-3/4 rounded-2xl border data-[state=closed]:slide-out-to-left data-[state=open]:slide-in-from-left sm:max-w-md",
-        right:
-          "inset-y-3 right-3 h-[calc(100%-1.5rem)] w-3/4 rounded-2xl border data-[state=closed]:slide-out-to-right data-[state=open]:slide-in-from-right sm:max-w-md",
-      },
+/** Drawer: 480 px, or 720 px with `wide`. Floating layers are the only things with shadows. */
+const sheetVariants = cva("fixed z-50 flex flex-col gap-4 bg-bg-1 p-4 shadow-pop", {
+  variants: {
+    side: {
+      top: "inset-x-0 top-0 border-b border-line",
+      bottom: "inset-x-0 bottom-0 border-t border-line",
+      left: "inset-y-0 left-0 w-[480px] max-w-full border-r border-line",
+      right: "inset-y-0 right-0 w-[480px] max-w-full border-l border-line animate-[lf-slide-r_.16s_ease-out]",
     },
-    defaultVariants: {
-      side: "right",
-    },
+    wide: { true: "w-[720px]", false: "" },
   },
-);
+  defaultVariants: { side: "right", wide: false },
+});
 
 interface SheetContentProps
   extends React.ComponentPropsWithoutRef<typeof SheetPrimitive.Content>,
     VariantProps<typeof sheetVariants> {}
 
-const SheetContent = React.forwardRef<
-  React.ComponentRef<typeof SheetPrimitive.Content>,
-  SheetContentProps
->(({ side = "right", className, children, ...props }, ref) => (
-  <SheetPortal>
-    <SheetOverlay />
-    <SheetPrimitive.Content
-      ref={ref}
-      className={cn(sheetVariants({ side }), "flex flex-col", className)}
-      {...props}
-    >
-      {children}
-      <SheetPrimitive.Close className="absolute right-4 top-4 rounded-sm opacity-70 ring-offset-background transition-opacity hover:opacity-100 focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 disabled:pointer-events-none">
-        <X className="h-4 w-4" />
-        <span className="sr-only">Close</span>
-      </SheetPrimitive.Close>
-    </SheetPrimitive.Content>
-  </SheetPortal>
-));
+const SheetContent = React.forwardRef<React.ComponentRef<typeof SheetPrimitive.Content>, SheetContentProps>(
+  ({ side = "right", wide, className, children, ...props }, ref) => (
+    <SheetPortal>
+      <SheetOverlay />
+      <SheetPrimitive.Content ref={ref} className={cn(sheetVariants({ side, wide }), className)} {...props}>
+        {children}
+        <SheetPrimitive.Close
+          aria-label="Close"
+          className="absolute right-3 top-3 grid size-7 cursor-pointer place-items-center rounded-md text-ink-mute hover:bg-bg-2 hover:text-ink"
+        >
+          <X aria-hidden="true" className="size-4" />
+        </SheetPrimitive.Close>
+      </SheetPrimitive.Content>
+    </SheetPortal>
+  ),
+);
 SheetContent.displayName = SheetPrimitive.Content.displayName;
 
+/** Title and close at the top, with a rule under them. */
 const SheetHeader = ({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) => (
-  <div className={cn("flex flex-col space-y-2 text-center sm:text-left", className)} {...props} />
+  <div className={cn("-mx-4 -mt-4 flex min-h-14 flex-col justify-center gap-0.5 border-b border-line px-4 py-3 pr-12", className)} {...props} />
 );
 SheetHeader.displayName = "SheetHeader";
 
+/** The body scrolls; the header and footer stay put. */
+const SheetBody = ({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) => (
+  <div className={cn("min-h-0 flex-1 overflow-auto", className)} {...props} />
+);
+SheetBody.displayName = "SheetBody";
+
+/** Sticky footer for the actions. */
 const SheetFooter = ({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) => (
-  <div className={cn("flex flex-col-reverse sm:flex-row sm:justify-end sm:space-x-2", className)} {...props} />
+  <div className={cn("-mx-4 -mb-4 flex items-center justify-end gap-2 border-t border-line bg-bg-1 px-4 py-3", className)} {...props} />
 );
 SheetFooter.displayName = "SheetFooter";
 
@@ -85,11 +78,7 @@ const SheetTitle = React.forwardRef<
   React.ComponentRef<typeof SheetPrimitive.Title>,
   React.ComponentPropsWithoutRef<typeof SheetPrimitive.Title>
 >(({ className, ...props }, ref) => (
-  <SheetPrimitive.Title
-    ref={ref}
-    className={cn("text-lg font-semibold text-foreground", className)}
-    {...props}
-  />
+  <SheetPrimitive.Title ref={ref} className={cn("text-sm font-semibold text-ink", className)} {...props} />
 ));
 SheetTitle.displayName = SheetPrimitive.Title.displayName;
 
@@ -97,11 +86,7 @@ const SheetDescription = React.forwardRef<
   React.ComponentRef<typeof SheetPrimitive.Description>,
   React.ComponentPropsWithoutRef<typeof SheetPrimitive.Description>
 >(({ className, ...props }, ref) => (
-  <SheetPrimitive.Description
-    ref={ref}
-    className={cn("text-sm text-muted-foreground", className)}
-    {...props}
-  />
+  <SheetPrimitive.Description ref={ref} className={cn("text-xs text-ink-mute", className)} {...props} />
 ));
 SheetDescription.displayName = SheetPrimitive.Description.displayName;
 
@@ -113,6 +98,7 @@ export {
   SheetClose,
   SheetContent,
   SheetHeader,
+  SheetBody,
   SheetFooter,
   SheetTitle,
   SheetDescription,

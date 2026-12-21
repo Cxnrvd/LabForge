@@ -8,6 +8,9 @@ import { toast } from "sonner";
 
 import type { LabConfig } from "@labforge/schema";
 import { cn } from "@/lib/utils/cn";
+import { NetworkTab } from "@/components/monitor/network-tab";
+import { LiveEditDialog } from "@/components/monitor/live/live-edit-dialog";
+import { ProcessTab } from "@/components/monitor/process-tab";
 import {
   api,
   type ApiError,
@@ -24,6 +27,15 @@ import { Tile } from "@/components/ui/tile";
 import { Segmented } from "@/components/ui/segmented";
 import { effectiveNodeState, stateWord } from "@/lib/node-actions";
 import { FailedBuildCard } from "@/components/monitor/FailedBuildCard";
+import { PackChecks } from "@/components/monitor/PackChecks";
+import { ScenarioPanel } from "@/components/monitor/ScenarioPanel";
+import { LabHeader } from "@/components/monitor/live/lab-header";
+import { GuidePanel } from "@/components/monitor/live/guide-panel";
+import { LabSnapshotDialog } from "@/components/monitor/live/lab-snapshot-dialog";
+import { EvidenceTab } from "@/components/monitor/live/evidence-tab";
+import { JournalTab } from "@/components/monitor/live/journal-tab";
+import { LiveTab } from "@/components/monitor/live/live-tab";
+import { builtAgo } from "@/lib/live";
 import { LiveTopologyView } from "@/components/monitor/LiveTopologyView";
 import {
   TimeScrubber,
@@ -38,6 +50,7 @@ interface Lab {
   status: string;
   workspace_path?: string | null;
   updated_at: string;
+  created_at?: string;
 }
 
 interface HeartbeatVm {
@@ -72,7 +85,7 @@ interface FeedRow {
   message: string;
 }
 
-type ViewTab = "live" | "topology" | "events" | "timeline" | "network" | "logs";
+type ViewTab = "live" | "topology" | "events" | "timeline" | "network" | "checks" | "scenario" | "evidence" | "journal" | "process" | "logs";
 
 const TABS: { id: ViewTab; label: string }[] = [
   { id: "live", label: "Live" },
@@ -80,6 +93,11 @@ const TABS: { id: ViewTab; label: string }[] = [
   { id: "events", label: "Events" },
   { id: "timeline", label: "Timeline" },
   { id: "network", label: "Network" },
+  { id: "checks", label: "Checks" },
+  { id: "scenario", label: "Scenario" },
+  { id: "evidence", label: "Evidence" },
+  { id: "journal", label: "Journal" },
+  { id: "process", label: "Process" },
   { id: "logs", label: "Logs" },
 ];
 
@@ -113,6 +131,11 @@ function parseViewParam(raw: string | null): ViewTab {
     case "events":
     case "timeline":
     case "network":
+    case "checks":
+    case "scenario":
+    case "evidence":
+    case "journal":
+    case "process":
     case "logs":
       return raw;
     default:
@@ -164,6 +187,9 @@ export default function BuildMonitorPage() {
 
   // SSH modal + Events filter local state.
   const [sshOpen, setSshOpen] = React.useState(false);
+  const [guideOpen, setGuideOpen] = React.useState(false);
+  const [labSnap, setLabSnap] = React.useState<"take" | "restore" | null>(null);
+  const guideQ = useQuery({ queryKey: ["guide", id], queryFn: () => api.labGuide(id), retry: 0 });
   const [sshFocusHost, setSshFocusHost] = React.useState<string | null>(null);
   const handleSshFocus = React.useCallback((hostname: string) => {
     setSshFocusHost(hostname);
@@ -212,6 +238,8 @@ export default function BuildMonitorPage() {
     enabled,
     staleTime: Infinity,
   });
+  const [reviewEdits, setReviewEdits] = React.useState(false);
+  const hasPlant = (topologyQ.data?.nodes ?? []).some((n) => n.type === "ics_plc" || n.type === "ics_hmi");
 
   const endpointsQ = useQuery<LabEndpoint[]>({
     queryKey: ["lab-endpoints", id],
@@ -292,6 +320,14 @@ export default function BuildMonitorPage() {
     onEvent: onLiveEvent,
   });
 
+  // Until a live update arrives (or when the feed is down), read the newest stored update instead.
+  const storedHb = useQuery({
+    queryKey: ["lab-heartbeat", id],
+    queryFn: () => api.getLabHeartbeat(id),
+    enabled,
+    refetchInterval: wsStatus === "open" ? false : 6000,
+    retry: 0,
+  });
   const qc = useQueryClient();
   const { golden: goldenMut } = useImageActions();
   const stopMut = useMutation<BuildStatusPayload, ApiError>({
@@ -522,19 +558,22 @@ export default function BuildMonitorPage() {
   // stay resident in memory) — a different mechanism, but available for
   // every lab either way.
   const canPause = lab?.status === "running" && phase !== "running";
-  const heartbeatVms: HeartbeatVm[] = latestHb?.vms ?? [];
+  const heartbeatVms: HeartbeatVm[] = latestHb?.vms ?? storedHb.data?.vms ?? [];
   // The agent stops with the lab, so a stopped or paused lab may have no heartbeat at all:
   // list the machines the topology defines instead of an empty "No VMs reported yet".
   const fromTopology: HeartbeatVm[] =
-    heartbeatVms.length === 0 && (lab?.status === "stopped" || lab?.status === "paused")
+    heartbeatVms.length === 0 && ["stopped", "paused", "building", "failed"].includes(lab?.status ?? "")
       ? (topologyQ.data?.nodes ?? []).map((n) => ({
           hostname: n.config.hostname,
-          state: lab.status,
+          state: lab?.status ?? "unknown",
           ip: n.config.ip,
         }))
       : [];
   const vms = [...heartbeatVms, ...fromTopology].map((v) => ({
     ...v,
+    // The agent sends no OS, so read it from the lab's own topology.
+    os: v.os ?? topologyQ.data?.nodes.find((n) => n.config.hostname === v.hostname)?.config.os ?? null,
+    ip: v.ip ?? topologyQ.data?.nodes.find((n) => n.config.hostname === v.hostname)?.config.ip ?? null,
     state: effectiveNodeState(v.state, lab?.status),
   }));
   const runningVms = vms.filter((v) => v.state === "running").length;
@@ -555,144 +594,40 @@ export default function BuildMonitorPage() {
 
   return (
     <main className="page">
-      {/* ---- header: title, state chips, actions ---- */}
-      <div className="mb-5 flex flex-wrap items-center gap-3 border-b border-border pb-4">
-        <Link
-          href="/monitor"
-          className="text-xs text-muted-foreground hover:text-foreground"
-        >
-          Monitor
-        </Link>
-        <span className="text-muted-foreground" aria-hidden="true">
-          /
-        </span>
-        <h1 className="text-base font-semibold">{lab?.name ?? `lab #${id}`}</h1>
-        {lab?.status && <StatusBadge state={lab.status} size="sm" />}
-        {lab?.provider && <Chip>{lab.provider}</Chip>}
-        <Chip
-          className={
-            wsHealthy
-              ? "border-[hsl(var(--ok)/0.5)] text-[hsl(var(--ok))]"
-              : "border-[hsl(var(--warn)/0.5)] text-[hsl(var(--warn))]"
-          }
-        >
-          {wsHealthy ? "Live" : `Live feed ${wsStatus}`}
-        </Chip>
-
-        <div className="ml-auto flex flex-wrap items-center gap-2">
-          {(endpointsQ.data ?? []).map((ep) =>
-            ep.url ? (
-              <Button key={`${ep.host}-${ep.host_port}`} asChild size="sm">
-                <a
-                  href={ep.url}
-                  target="_blank"
-                  rel="noreferrer"
-                  title={ep.url}
-                >
-                  Open {ep.label}
-                </a>
-              </Button>
-            ) : (
-              <Chip
-                key={`${ep.host}-${ep.host_port}`}
-                mono
-                title={`${ep.label} on ${ep.host}`}
-              >
-                {ep.label} {ep.address}
-              </Chip>
-            ),
-          )}
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => {
-              setSshFocusHost(null);
-              setSshOpen(true);
-            }}
-            aria-label={
-              lab?.provider === "docker"
-                ? "Show container shell commands"
-                : "Show SSH commands"
-            }
-          >
-            {lab?.provider === "docker" ? "Shell" : "SSH"}
-          </Button>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={handleReload}
-            aria-label="Reload lab data"
-          >
-            Reload
-          </Button>
-          {windowsHosts.length > 0 &&
-            lab?.provider === "docker" &&
-            lab.status === "running" && (
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={handleGolden}
-                disabled={goldenMut.isPending}
-              >
-                Save Windows disk
-              </Button>
-            )}
-          {canResume && (
-            <Button
-              size="sm"
-              onClick={() => resumeMut.mutate()}
-              disabled={resumeMut.isPending}
-              aria-label="Start lab"
-            >
-              {resumeMut.isPending
-                ? "Starting"
-                : lab?.status === "stopped"
-                  ? "Start"
-                  : lab?.status === "paused"
-                    ? "Resume"
-                    : "Retry start"}
-            </Button>
-          )}
-          {canPause && (
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={handlePause}
-              disabled={pauseMut.isPending}
-              aria-label="Pause lab"
-            >
-              {pauseMut.isPending ? "Pausing" : "Pause"}
-            </Button>
-          )}
-          {lab?.status !== "stopped" && lab?.status !== "paused" && (
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={phase === "running" ? handleStop : handleHalt}
-              disabled={stopMut.isPending || haltMut.isPending}
-              aria-label={phase === "running" ? "Cancel build" : "Stop lab"}
-            >
-              {phase === "running"
-                ? stopMut.isPending
-                  ? "Cancelling"
-                  : "Cancel build"
-                : haltMut.isPending || stopMut.isPending
-                  ? "Stopping"
-                  : "Stop lab"}
-            </Button>
-          )}
-          <Button
-            variant="outline"
-            size="sm"
-            className="text-destructive hover:bg-destructive/10"
-            onClick={handleDestroy}
-            disabled={destroyMut.isPending}
-            aria-label="Destroy lab"
-          >
-            {destroyMut.isPending ? "Destroying" : "Destroy"}
-          </Button>
-        </div>
-      </div>
+      <LabHeader
+        name={lab?.name ?? `lab #${id}`}
+        status={lab?.status}
+        provider={lab?.provider}
+        network={topologyQ.data?.network_cidr}
+        built={builtAgo(lab?.created_at, Date.now())}
+        live={wsHealthy}
+        tabs={TABS.filter((t) => t.id !== "process" || hasPlant)}
+        view={view}
+        onView={(v) => setViewPersist(v as ViewTab)}
+        editHref="/build"
+        canResume={canResume}
+        resumeLabel={lab?.status === "stopped" ? "Start" : lab?.status === "paused" ? "Resume" : "Retry start"}
+        canPause={canPause}
+        canStop={lab?.status !== "stopped" && lab?.status !== "paused"}
+        stopLabel={phase === "running" ? "Cancel build" : "Stop"}
+        busy={resumeMut.isPending || pauseMut.isPending || haltMut.isPending || stopMut.isPending}
+        onResume={() => resumeMut.mutate()}
+        onPause={handlePause}
+        onStop={phase === "running" ? handleStop : handleHalt}
+        onReload={handleReload}
+        onShell={() => {
+          setSshFocusHost(null);
+          setSshOpen(true);
+        }}
+        shellLabel={lab?.provider === "docker" ? "Container shell commands" : "SSH commands"}
+        onReviewEdits={() => setReviewEdits(true)}
+        onGolden={windowsHosts.length > 0 && lab?.provider === "docker" && lab.status === "running" ? handleGolden : undefined}
+        onDestroy={handleDestroy}
+        onSnapshot={lab?.status === "running" || lab?.status === "partial" ? () => setLabSnap("take") : undefined}
+        onRestoreSnapshot={() => setLabSnap("restore")}
+        guideOpen={guideOpen}
+        onGuide={guideQ.data?.guide ? () => setGuideOpen((o) => !o) : undefined}
+      />
 
       {sshOpen && (
         <SshModal
@@ -706,7 +641,7 @@ export default function BuildMonitorPage() {
         />
       )}
 
-      {buildFailed && (
+      {buildFailed && view !== "live" && (
         <FailedBuildCard
           labId={id}
           labName={lab?.name ?? `lab #${id}`}
@@ -726,197 +661,42 @@ export default function BuildMonitorPage() {
         </div>
       )}
 
-      {/* ---- sub line and view switch ---- */}
-      <div className="mb-4 flex flex-wrap items-center gap-3">
-        <p className="text-xs text-muted-foreground">
-          {latestHb?.captured_at
-            ? `Last heartbeat ${shortTime(latestHb.captured_at)}. `
-            : ""}
-          {runningVms}/{totalVms || "?"} healthy
-          {neverBuilt.length > 0 && (
-            <span className="text-[hsl(var(--warn))]">
-              {" "}
-              ({neverBuilt.length} never built:{" "}
-              {neverBuilt.map((n) => n.hostname).join(", ")})
-            </span>
-          )}
-          {lab?.topology_slug ? `. Template ${lab.topology_slug}` : ""}
-        </p>
-        <Segmented
-          className="ml-auto"
-          aria-label="Monitor view"
-          value={view}
-          onChange={(v) => setViewPersist(v)}
-          options={TABS.map((t) => ({ value: t.id, label: t.label }))}
-        />
-      </div>
-
-      {/* ---- KPI strip (Live view only) ---- */}
       {view === "live" && (
-        <div className="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
-          <Tile
-            label="Nodes up"
-            value={
-              <>
-                {runningVms}
-                <span className="text-base text-muted-foreground">
-                  /{totalVms || 0}
-                </span>
-              </>
-            }
-            hint={
-              neverBuilt.length > 0
-                ? `${neverBuilt.length} never built`
-                : latestHb?.captured_at
-                  ? `Heartbeat ${shortTime(latestHb.captured_at)}`
-                  : "No heartbeat yet"
-            }
-          />
-          <Tile
-            label="Errors"
-            value={feed.filter((r) => r.level === "err").length}
-            hint="In the event log"
-            tone={feed.some((r) => r.level === "err") ? "bad" : "default"}
-          />
-          <Tile
-            label="Warnings"
-            value={feed.filter((r) => r.level === "warn").length}
-            hint="In the event log"
-            tone={feed.some((r) => r.level === "warn") ? "warn" : "default"}
-          />
-          <Tile
-            label="Build phase"
-            value={<span className="text-lg">{overall}</span>}
-            hint={phase}
-          />
+        <div className={guideOpen && guideQ.data?.guide ? "grid xl:grid-cols-[minmax(0,1fr)_380px]" : undefined}>
+        <div className="min-w-0">
+        <LiveTab
+          labId={id}
+          labStatus={lab?.status}
+          provider={lab?.provider}
+          createdAt={lab?.created_at}
+          vms={vms}
+          endpoints={endpointsQ.data ?? []}
+          phases={phasesQ.data}
+          buildPhase={phase}
+          failedBuild={buildFailed}
+          onSsh={handleSshFocus}
+          onCancelBuild={handleStop}
+          onOpenTimeline={() => setViewPersist("timeline")}
+          onOpenLogs={() => setViewPersist("logs")}
+          onResume={() => resumeMut.mutate()}
+          logTail={lines}
+        />
+        </div>
+        {guideOpen && guideQ.data?.guide && (
+          <div className="border-t border-line xl:border-l xl:border-t-0">
+            <GuidePanel labId={id} running={lab?.status === "running" || lab?.status === "partial"} />
+          </div>
+        )}
         </div>
       )}
 
-      {/* ---- main content row (per tab) ---- */}
-      {view === "live" && (
-        <>
-          <div className="grid12">
-            <div className="card s8">
-              <div className="card-h">
-                <h3>Live topology</h3>
-                <div className="sub mono">
-                  {latestHb?.captured_at
-                    ? `last ${shortTime(latestHb.captured_at)}`
-                    : "awaiting heartbeat"}
-                </div>
-                <div className="grow" />
-                <span className={cn("badge", wsHealthy ? "live" : "warn")}>
-                  <span className="d" />
-                  {wsStatus}
-                </span>
-              </div>
-              <div style={{ height: 540, position: "relative" }}>
-                <LiveTopologyView labId={id} />
-              </div>
-            </div>
-
-            <div className="card s4">
-              <div className="card-h">
-                <h3>Event log</h3>
-                <div className="sub mono">
-                  heartbeat tail · {feed.length} rows
-                </div>
-                <div className="grow" />
-                <span className={cn("badge", wsHealthy ? "live" : "warn")}>
-                  <span className="d" />
-                  {wsHealthy ? "live" : "idle"}
-                </span>
-              </div>
-              <div className="feed" style={{ maxHeight: 540 }}>
-                {feed.length === 0 ? (
-                  <div className="ev">
-                    <span className="t">—</span>
-                    <span className="src">waiting</span>
-                    <span className="m" style={{ color: "var(--ink-mute)" }}>
-                      No heartbeats received yet.
-                    </span>
-                  </div>
-                ) : (
-                  feed.map((row) => (
-                    <div key={row.id} className="ev">
-                      <span className="t">{row.t}</span>
-                      <span className={cn("src", row.level && row.level)}>
-                        {row.src}
-                      </span>
-                      <span className="m">{row.message}</span>
-                    </div>
-                  ))
-                )}
-              </div>
-            </div>
-          </div>
-
-          <div className="card s12" style={{ marginTop: 18 }}>
-            <div className="card-h">
-              <h3>VMs · {totalVms}</h3>
-              <div className="sub">click to SSH / RDP</div>
-              <div className="grow" />
-              <button className="btn sm" type="button" disabled>
-                Compact
-              </button>
-            </div>
-            {vms.length === 0 ? (
-              <div
-                className="card-b"
-                style={{ color: "var(--ink-mute)", fontSize: 13 }}
-              >
-                No VMs reported yet. They will appear here once the agent sends
-                a heartbeat.
-              </div>
-            ) : (
-              <div
-                style={{
-                  display: "grid",
-                  gridTemplateColumns: "repeat(3, 1fr)",
-                  gap: 1,
-                  background: "var(--line)",
-                }}
-              >
-                {vms.map((vm) => (
-                  <VmCard
-                    key={vm.hostname}
-                    vm={vm}
-                    labId={id}
-                    onSsh={handleSshFocus}
-                  />
-                ))}
-              </div>
-            )}
-            {neverBuilt.length > 0 && (
-              <div
-                className="card-b"
-                style={{ borderTop: "1px solid var(--line)" }}
-              >
-                <div
-                  className="sub"
-                  style={{ marginBottom: 6, color: "var(--amber, #f59e0b)" }}
-                >
-                  Never built — these nodes do not exist in this lab at all
-                </div>
-                {neverBuilt.map((n) => (
-                  <div
-                    key={n.hostname}
-                    className="mono"
-                    style={{
-                      fontSize: 12.5,
-                      color: "var(--ink-mute)",
-                      padding: "2px 0",
-                    }}
-                  >
-                    <span style={{ color: "var(--ink)" }}>{n.hostname}</span> —{" "}
-                    {n.reason}
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-        </>
-      )}
+      <LiveEditDialog labId={id} open={reviewEdits} onClose={() => setReviewEdits(false)} />
+      <LabSnapshotDialog
+        labId={id}
+        mode={labSnap}
+        hosts={(topologyQ.data?.nodes ?? []).map((n) => n.config.hostname)}
+        onClose={() => setLabSnap(null)}
+      />
 
       {view === "topology" && (
         <div className="card s12">
@@ -1060,8 +840,29 @@ export default function BuildMonitorPage() {
       )}
 
       {view === "network" && (
-        <NetworkView topology={topologyQ.data} vms={vms} />
+        <NetworkTab topology={topologyQ.data} machines={<NetworkView topology={topologyQ.data} vms={vms} />} />
       )}
+
+      {view === "checks" && (
+        <PackChecks labId={id} labStatus={labQ.data?.status} stoppedHosts={vms.filter((v) => v.state !== "running").map((v) => v.hostname)} />
+      )}
+
+      {view === "scenario" && (
+        <ScenarioPanel
+          labId={id}
+          labStatus={labQ.data?.status}
+          provider={labQ.data?.provider}
+          initialScenario={searchParams?.get("scenario") ?? undefined}
+          hostnames={(topologyQ.data?.nodes ?? []).map((n) => n.config.hostname).sort()}
+        />
+      )}
+
+      {view === "evidence" && (
+        <EvidenceTab labId={id} hosts={(topologyQ.data?.nodes ?? []).map((n) => n.config.hostname).sort()} running={labQ.data?.status === "running" || labQ.data?.status === "partial"} />
+      )}
+
+      {view === "process" && hasPlant && <ProcessTab labId={id} />}
+      {view === "journal" && <JournalTab labId={id} hosts={(topologyQ.data?.nodes ?? []).map((n) => n.config.hostname).sort()} />}
 
       {view === "logs" && (
         <div className="grid12">

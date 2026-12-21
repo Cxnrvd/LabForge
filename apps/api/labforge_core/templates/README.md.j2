@@ -102,6 +102,19 @@ _None — this is a clean topology._
 _No edges defined._
 {% endif %}
 
+{% if segmentation is not none %}
+## Segmentation
+
+Edges are enforced as firewall rules (`enforce_edges`). Each machine below accepts lab traffic
+only as listed; other traffic from the lab network is dropped. Attacker machines are left open.
+To lift the rules on a Linux machine run `sudo iptables -F LABFORGE-IN`; on Windows run
+`Get-NetFirewallRule -Group 'LabForge segmentation' | Remove-NetFirewallRule`.
+
+{% for host, rules in segmentation.items() %}
+- **{{ host }}**: {{ rules | join('; ') if rules else 'nothing (no edge leads here)' }}
+{% endfor %}
+
+{% endif %}
 {% if warnings %}
 ## Warnings
 

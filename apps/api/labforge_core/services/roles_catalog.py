@@ -1,0 +1,83 @@
+"""The roles catalog: every built-in and folder role with a category, supported systems and where it is used."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from labforge_core.provisioners import role_installers
+from labforge_core.services import docker_roles, role_files
+from labforge_core.services.template_loader import list_templates
+
+_CATEGORY_IDS = {
+    "SIEM": "wazuh wazuh-manager wazuh-dashboard wazuh-indexer wazuh-certgen wazuh-secadmin elastic kibana splunk splunk-enterprise grafana prometheus winlogbeat log-replay",
+    "EDR": "suricata snort zeek sysmon powershell-transcripts malware-analysis-tools malware-analysis fakenet wireshark analyst-workstation",
+    "Web": "apache nginx log4shell-target captive-portal",
+    "Database": "mysql postgresql mongodb redis",
+    "Attack": "kali-attack-tooling metasploit bloodhound crackmapexec impacket nmap wifi-pentest-env burpsuite ssh-victim",
+    "OT": "openplc modbus-tcp modbus-master rapidscada mqtt siemens-simatic schneider-modicon rockwell-allenbradley mediamtx rtsp-server motion hikvision dahua",
+    "Identity": "AD-Domain-Services domain-joined keycloak vault freeradius samba office rdp",
+    "Network": "pfsense opnsense pfsense-emulator frr iptables openwrt hostapd hostapd-second wifi-client DNS external",
+    "AI": "ollama openai anthropic huggingface langchain pytorch vllm ai-jailbreak-detector",
+}
+_CATEGORY = {rid: cat for cat, ids in _CATEGORY_IDS.items() for rid in ids.split()}
+
+
+def _used_in() -> dict[str, list[str]]:
+    used: dict[str, list[str]] = {}
+    for t in list_templates():
+        for n in t.nodes:
+            for raw in n.config.roles:
+                used.setdefault(docker_roles.parse_role(raw)[0], [])
+                if t.name not in used[docker_roles.parse_role(raw)[0]]:
+                    used[docker_roles.parse_role(raw)[0]].append(t.name)
+    return used
+
+
+def list_roles() -> dict[str, Any]:
+    folder_roles, problems = role_files.scan()
+    folder_ids = {r["id"] for r in folder_roles}
+    used = _used_in()
+    ids = set(role_installers.LINUX_INSTALLERS) | set(role_installers.WINDOWS_INSTALLERS) | set(docker_roles.DOCKER_ROLES) | folder_ids
+    by_id = {r["id"]: r for r in folder_roles}
+    out = []
+    for rid in sorted(ids, key=str.lower):
+        systems = [s for s, has in (("linux", rid in role_installers.LINUX_INSTALLERS), ("windows", rid in role_installers.WINDOWS_INSTALLERS), ("docker", rid in docker_roles.DOCKER_ROLES)) if has]
+        snippet = role_installers.LINUX_INSTALLERS.get(rid) or role_installers.WINDOWS_INSTALLERS.get(rid)
+        custom = by_id.get(rid)
+        out.append({
+            "id": rid,
+            "name": custom["name"] if custom else rid,
+            "category": custom["category"] if custom else _CATEGORY.get(rid, "Other"),
+            "systems": systems,
+            "source": "Folder" if custom else "Built-in",
+            "description": (custom["description"] if custom else (snippet.description if snippet else "")),
+            "templates": len(used.get(rid, [])),
+        })
+    return {"roles": out, "categories": role_files.CATEGORIES, "problems": problems, "folder": str(role_files.roles_dirs()[0])}
+
+
+def detail(rid: str) -> dict[str, Any] | None:
+    cat = {r["id"]: r for r in list_roles()["roles"]}.get(rid)
+    if cat is None:
+        return None
+    files: list[dict[str, str]] = []
+    params: list[str] = []
+    folder = next((r for r in role_files.scan()[0] if r["id"] == rid), None)
+    if folder:
+        params = folder["parameters"]
+        files.append({"name": "role.yaml", "content": (role_files.Path(folder["path"]) / "role.yaml").read_text(encoding="utf-8")})
+    for label, table in (("install.sh", role_installers.LINUX_INSTALLERS), ("install.ps1", role_installers.WINDOWS_INSTALLERS)):
+        if rid in table:
+            files.append({"name": label, "content": table[rid].script})
+    d = docker_roles.DOCKER_ROLES.get(rid)
+    if d is not None:
+        params = params or sorted(d.environment)
+        lines = [f"image: {d.image or ('build:' + str(d.build_dir))}"]
+        if d.ports:
+            lines.append("ports: " + ", ".join(str(p) for p in d.ports))
+        if d.command:
+            lines.append("command: " + " ".join(d.command))
+        if d.depends_on:
+            lines.append("needs: " + ", ".join(d.depends_on))
+        files.append({"name": "container", "content": "\n".join(lines) + "\n"})
+    return {**cat, "parameters": params, "files": files, "used_in": _used_in().get(rid, []), "path": folder["path"] if folder else None}

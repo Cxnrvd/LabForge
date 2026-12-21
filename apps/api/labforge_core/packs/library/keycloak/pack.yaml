@@ -1,0 +1,66 @@
+id: keycloak
+kind: product
+title: Lab identity provider (Keycloak, pinned by digest)
+description: >
+  A single sign-on server with one realm, a set of user accounts and an OpenID Connect client,
+  imported at start from the params. Sign-in and admin events are recorded, so password
+  spraying, consent abuse and token theft leave events to investigate. Brute-force protection
+  is off by default so spraying works; switch it on for the defensive version.
+fidelity: real
+params:
+  realm:
+    type: str
+    default: lab
+    description: Realm name (also the issuer path /realms/<name>)
+  admin_pass:
+    type: secret
+    default_from: credentials.password
+    description: Password of the master-realm "admin" account
+  user_password:
+    type: secret
+    default_from: credentials.password
+    description: Password every realm user starts with
+  users:
+    type: list
+    items: {username: str, first: str, last: str}
+    max_items: 64
+    default:
+      - {username: alice, first: Alice, last: Mensah}
+      - {username: bob, first: Bob, last: Otieno}
+      - {username: carol, first: Carol, last: Wanjiru}
+  brute_force_protection:
+    type: bool
+    default: false
+    description: Lock accounts after repeated failed sign-ins
+exposes:
+  - {port: 8080, proto: http, label: Keycloak}
+attack_tags:
+  - {tactic: credential_access, technique: T1110.003, note: password spraying against the realm}
+telemetry:
+  - "admin console: Realm settings > Events (LOGIN, LOGIN_ERROR, CODE_TO_TOKEN, ...)"
+  - "container stdout: docker compose logs <host>"
+platforms:
+  docker:
+    build: docker
+    ports: [8080]
+    command: ["start-dev", "--import-realm", "--http-port=8080"]
+    environment:
+      KEYCLOAK_ADMIN: admin
+      KEYCLOAK_ADMIN_PASSWORD: "{{ params.admin_pass }}"
+    healthcheck:
+      test: "bash -c 'exec 3<>/dev/tcp/127.0.0.1/8080'"
+      start: 60
+verify:
+  - type: tcp
+    name: port 8080 open
+    port: 8080
+    timeout: 30
+  - type: command
+    name: "realm {{ params.realm }} publishes its OpenID configuration"
+    command: >-
+      bash -c 'exec 3<>/dev/tcp/127.0.0.1/8080;
+      printf "GET /realms/{{ params.realm }}/.well-known/openid-configuration HTTP/1.0\r\nHost: localhost\r\n\r\n" >&3;
+      cat <&3'
+    expect_regex: '"issuer"'
+    timeout: 30
+tags: [identity, sso, lab-internet]

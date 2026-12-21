@@ -19,9 +19,7 @@ from labforge_core.services.cve_client import CVEClientError, CVENotFound, get_c
 
 router = APIRouter(prefix="/cves", tags=["cves"])
 
-# A well-formed CVE id, nothing else — resolve_cve_payload reads a file named after this input
-# (provisioner_scripts_dir / f"{cve_id}.sh"), so this also keeps that lookup to the curated
-# scripts directory instead of taking arbitrary path segments from the URL.
+# A well-formed CVE id, nothing else, so a URL segment can never be more than a pack lookup key.
 _CVE_ID_RE = re.compile(r"^CVE-\d{4}-\d{4,7}$")
 
 
@@ -64,6 +62,67 @@ def curated() -> list[CuratedCve]:
         )
         for cve in known
     ]
+
+
+_COVERAGE = {"real": "real", "equivalent": "equivalent", "artifacts-only": "evidence", "notes-only": "notes"}
+
+
+class CoveragePack(BaseModel):
+    id: str
+    title: str
+    version: str
+    fidelity: str
+    description: str
+    checks: int
+    telemetry: list[str]
+
+
+class CveCoverage(BaseModel):
+    cve_id: str
+    title: str
+    # real | equivalent | evidence | notes | none
+    coverage: str
+    packs: list[CoveragePack]
+    templates: list[str]
+
+
+@router.get("/coverage", response_model=list[CveCoverage])
+def coverage() -> list[CveCoverage]:
+    """Every CVE LabForge knows, and how far it can be built: the best pack decides.
+
+    Works offline. A CVE with no pack is listed as ``none`` (its build leaves a note in the README
+    only). Scores come from the NVD record, so the page reads them separately.
+    """
+    from labforge_core.packs import get_registry
+    from labforge_core.provisioners.cve_lookup import _UNPACKED_DESCRIPTIONS
+    from labforge_core.services.pack_usage import pack_usage
+
+    registry = get_registry()
+    usage = pack_usage()
+    rows: list[CveCoverage] = []
+    for cve in sorted(set(registry.known_cves()) | set(_UNPACKED_DESCRIPTIONS)):
+        packs = registry.for_cve(cve)
+        rows.append(
+            CveCoverage(
+                cve_id=cve,
+                title=packs[0].spec.title if packs else _UNPACKED_DESCRIPTIONS.get(cve, cve),
+                coverage=_COVERAGE[packs[0].spec.fidelity] if packs else "none",
+                packs=[
+                    CoveragePack(
+                        id=p.id,
+                        title=p.spec.title,
+                        version=p.spec.version,
+                        fidelity=p.spec.fidelity,
+                        description=" ".join(p.spec.description.split()),
+                        checks=len(p.spec.verify),
+                        telemetry=p.spec.telemetry,
+                    )
+                    for p in packs
+                ],
+                templates=sorted({t["name"] for p in packs for t in usage.get(p.id, {}).get("templates", [])}),
+            )
+        )
+    return rows
 
 
 class ScriptResponse(BaseModel):

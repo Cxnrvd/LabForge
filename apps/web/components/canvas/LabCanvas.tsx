@@ -18,9 +18,12 @@ import { StatusStrip } from "./StatusStrip";
 import { edgeTypes } from "./edges";
 import { nodeTypes } from "./nodes";
 import { AttackPathOverlay, useAttackHighlight } from "./AttackPathOverlay";
+import { RulesOverlay } from "./RulesOverlay";
 import { OnboardingTour } from "./OnboardingTour";
 import { NodeConfigPanel } from "@/components/panels/NodeConfigPanel";
 import { EdgeEditorPanel } from "@/components/panels/EdgeEditorPanel";
+import { ZoneInspector } from "@/components/panels/ZoneInspector";
+import { rememberZone, settleMove } from "@/lib/canvas/zone-move";
 import { useUiStore } from "@/lib/store/ui-store";
 import {
   type AnyFlowNode,
@@ -45,7 +48,7 @@ function InnerCanvas() {
   const addNode = useTopologyStore((s) => s.addNode);
   const addZone = useTopologyStore((s) => s.addZone);
   const setSelectedEdge = useTopologyStore((s) => s.setSelectedEdge);
-  const inspectorOpen = useTopologyStore((s) => (s.selectedEdgeId !== null && s.edges.some((e) => e.id === s.selectedEdgeId)) || (s.selectedNodeId !== null && s.nodes.some((n) => n.id === s.selectedNodeId && n.type !== "zone")));
+  const inspectorOpen = useTopologyStore((s) => (s.selectedEdgeId !== null && s.edges.some((e) => e.id === s.selectedEdgeId)) || (s.selectedNodeId !== null && s.nodes.some((n) => n.id === s.selectedNodeId)));
   const snapToGrid = useUiStore((s) => s.snapToGrid);
   const tool = useUiStore((s) => s.tool);
 
@@ -154,7 +157,7 @@ function InnerCanvas() {
   return (
     <div className="flex h-full w-full">
       <div
-        className="relative h-full min-w-0 flex-1 text-foreground/85"
+        className="relative h-full min-w-0 flex-1 bg-bg text-ink-dim"
         onDragOver={handleDragOver}
         onDrop={handleDrop}
       >
@@ -183,11 +186,16 @@ function InnerCanvas() {
           snapToGrid={snapToGrid}
           snapGrid={[8, 8]}
           onPaneClick={() => setSelectedNode(null)}
+          onNodeClick={(_, n) => {
+            if (n.type === "zone") setSelectedNode(n.id);
+          }}
+          onNodeDragStart={(_, n) => void rememberZone(n.id)}
+          onNodeDragStop={(_, n) => void settleMove(n.id)}
           onEdgeClick={(_, edge) => setSelectedEdge(edge.id)}
           proOptions={{ hideAttribution: true }}
           defaultEdgeOptions={{ type: "protocol" }}
         >
-          <Background variant={BackgroundVariant.Dots} gap={20} size={1} />
+          <Background variant={BackgroundVariant.Dots} gap={20} size={1} color="var(--line-2)" />
         </ReactFlow>
 
         {/*
@@ -201,10 +209,12 @@ function InnerCanvas() {
         <FloatingPalette />
         <StatusStrip />
         <AttackPathOverlay />
+        <RulesOverlay />
         <OnboardingTour />
       </div>
       <NodeConfigPanel />
       <EdgeEditorPanel />
+      <ZoneInspector />
     </div>
   );
 }

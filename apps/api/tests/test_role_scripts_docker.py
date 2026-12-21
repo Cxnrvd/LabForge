@@ -44,10 +44,25 @@ from labforge_schema import (
 
 from labforge_core.services.generator import generate_artifacts
 
-DOCKER_AVAILABLE = shutil.which("docker") is not None
+
+def _docker_daemon_running() -> bool:
+    if shutil.which("docker") is None:
+        return False
+    try:
+        return (
+            subprocess.run(
+                ["docker", "info"], capture_output=True, timeout=15, check=False
+            ).returncode
+            == 0
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+
+
+DOCKER_AVAILABLE = _docker_daemon_running()
 pytestmark = [
     pytest.mark.docker_role,
-    pytest.mark.skipif(not DOCKER_AVAILABLE, reason="docker is not on PATH"),
+    pytest.mark.skipif(not DOCKER_AVAILABLE, reason="docker is not installed or its daemon is not running"),
 ]
 
 _IMAGE = "debian:12"

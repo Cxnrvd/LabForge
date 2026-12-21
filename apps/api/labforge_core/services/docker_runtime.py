@@ -529,7 +529,7 @@ def unpause(workspace: Path, project: str | None = None, *, timeout: float = 60)
     return result
 
 
-_SERVICE_VERBS = ("start", "stop", "pause", "unpause")
+_SERVICE_VERBS = ("start", "stop", "pause", "unpause", "restart")
 
 
 def service_state(workspace: Path, service: str) -> str | None:

@@ -9,7 +9,7 @@ interface SwitchProps extends Omit<React.ButtonHTMLAttributes<HTMLButtonElement>
   onCheckedChange: (checked: boolean) => void;
 }
 
-/** On/off switch with role="switch". */
+/** On/off switch with role="switch". Green when on. */
 export const Switch = React.forwardRef<HTMLButtonElement, SwitchProps>(
   ({ checked, onCheckedChange, className, disabled, ...props }, ref) => (
     <button
@@ -20,8 +20,8 @@ export const Switch = React.forwardRef<HTMLButtonElement, SwitchProps>(
       disabled={disabled}
       onClick={() => onCheckedChange(!checked)}
       className={cn(
-        "relative inline-flex h-5 w-9 shrink-0 items-center rounded-full border border-transparent transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:cursor-not-allowed disabled:opacity-50",
-        checked ? "bg-primary" : "bg-input",
+        "relative inline-flex h-[18px] w-8 shrink-0 cursor-pointer items-center rounded-full border transition-colors duration-100 disabled:cursor-not-allowed disabled:opacity-45",
+        checked ? "border-ok bg-ok" : "border-line-2 bg-bg-3",
         className,
       )}
       {...props}
@@ -29,12 +29,35 @@ export const Switch = React.forwardRef<HTMLButtonElement, SwitchProps>(
       <span
         aria-hidden="true"
         className={cn(
-          "pointer-events-none block h-4 w-4 rounded-full bg-background shadow transition-transform",
-          checked ? "translate-x-[18px]" : "translate-x-0.5",
-          !checked && "bg-foreground/70",
+          "pointer-events-none block size-3 rounded-full transition-transform duration-100",
+          checked ? "translate-x-[16px] bg-bg" : "translate-x-[2px] bg-ink-mute",
         )}
       />
     </button>
   ),
 );
 Switch.displayName = "Switch";
+
+/** A switch with its label, and an optional hint underneath. */
+export function SwitchRow({
+  label,
+  hint,
+  ...props
+}: SwitchProps & { label: React.ReactNode; hint?: React.ReactNode }): React.ReactElement {
+  const id = React.useId();
+  return (
+    <div className="flex flex-col gap-0.5">
+      <div className="flex items-center gap-2 text-[13px]">
+        <Switch id={id} aria-describedby={hint ? `${id}-hint` : undefined} {...props} />
+        <label htmlFor={id} className="cursor-pointer">
+          {label}
+        </label>
+      </div>
+      {hint && (
+        <div id={`${id}-hint`} className="ml-10 text-[11px] text-ink-mute">
+          {hint}
+        </div>
+      )}
+    </div>
+  );
+}

@@ -13,6 +13,7 @@ import {
   type Node as RFNode,
 } from "@xyflow/react";
 import { useQuery } from "@tanstack/react-query";
+import { EdgeInspector } from "@/components/monitor/edge-inspector";
 
 import type { LabConfig, NodeType, OsType, Protocol, TopologyNode } from "@labforge/schema";
 import { api, type BuildPhase, type BuildPhasesPayload } from "@/lib/api/client";
@@ -263,6 +264,7 @@ function WazuhPasswordRow({ labId, hostname }: { labId: number; hostname: string
 }
 
 function InnerView({ labId }: { labId: number }) {
+  const [pickedEdge, setPickedEdge] = React.useState<string | null>(null);
   // ------------------------------------------------------------- data
   const topologyQ = useQuery<LabConfig>({
     queryKey: ["lab-topology", labId],
@@ -468,6 +470,8 @@ function InnerView({ labId }: { labId: number }) {
           nodesDraggable={false}
           nodesConnectable={false}
           elementsSelectable={false}
+          onEdgeClick={(_, e) => setPickedEdge(e.id)}
+          onPaneClick={() => setPickedEdge(null)}
           panOnDrag
           panOnScroll={false}
           zoomOnScroll
@@ -481,6 +485,9 @@ function InnerView({ labId }: { labId: number }) {
           <Background variant={BackgroundVariant.Dots} gap={20} size={1} />
           <Controls position="bottom-left" showInteractive={false} />
         </ReactFlow>
+        {pickedEdge && topology && topology.edges.find((e) => e.id === pickedEdge) && (
+          <EdgeInspector labId={labId} topology={topology} edge={topology.edges.find((e) => e.id === pickedEdge)!} onClose={() => setPickedEdge(null)} />
+        )}
         <Legend />
         <ZoomToolbar />
       </div>

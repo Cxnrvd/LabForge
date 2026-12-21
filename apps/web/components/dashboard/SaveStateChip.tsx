@@ -4,6 +4,8 @@ import * as React from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 
+import { Dot } from "@/components/ui/dot";
+
 import { api, type ApiError } from "@/lib/api/client";
 import {
   currentContentSignature,
@@ -97,7 +99,7 @@ export function SaveStateChip(): React.ReactElement | null {
   return (
     <button
       type="button"
-      className={`lf-save-chip ${tone}`}
+      className="inline-flex h-6 shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full border border-line bg-transparent px-2.5 text-xs text-ink-mute hover:border-line-2"
       onClick={() => {
         if (state !== "server" && !save.isPending) save.mutate();
       }}
@@ -108,9 +110,9 @@ export function SaveStateChip(): React.ReactElement | null {
       }
       aria-live="polite"
     >
-      <span className="dot" />
-      <span>{save.isPending ? "Saving" : LABEL[state]}</span>
-      {time && <span className="when">{time}</span>}
+      <Dot kind="solid" className={tone === "ok" ? "text-ok" : tone === "warn" ? "text-warn" : "text-err"} />
+      <span className="max-sm:sr-only">{save.isPending ? "Saving" : LABEL[state]}</span>
+      {time && <span className="max-sm:sr-only">· {time}</span>}
     </button>
   );
 }

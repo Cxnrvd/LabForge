@@ -363,11 +363,14 @@ def list_images() -> dict[str, Any]:
                                   "Downloaded from Microsoft on first boot, then kept in a local volume. Never shared."))
     for name, vol in volumes.items():
         if name.startswith(GOLDEN_PREFIX) and vol["labels"].get(LABEL_GOLDEN) == "true":
-            entries.append(_entry("golden-" + name[len(GOLDEN_PREFIX):], "golden",
+            golden_entry = _entry("golden-" + name[len(GOLDEN_PREFIX):], "golden",
                                   vol["labels"].get("labforge.golden.name", name[len(GOLDEN_PREFIX):]),
                                   "golden", vol["size_mb"], "ready", [],
                                   vol["labels"].get("labforge.golden.created"),
-                                  "Local only. Windows images must not be shared."))
+                                  "Local only. Windows images must not be shared.")
+            if vol["labels"].get("labforge.golden.os"):
+                golden_entry["os"] = vol["labels"]["labforge.golden.os"]
+            entries.append(golden_entry)
     listed = {e["id"] for e in entries}
     for job in list(_JOBS.values()):
         # A golden image that is still being copied, or whose copy failed, has no volume yet. Show it
