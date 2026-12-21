@@ -29,8 +29,13 @@ def _run_docker(workspace: Path, host: str, script: str, timeout: int) -> subpro
 
     project = docker_runtime.read_project(workspace) or ""
     argv = ["docker", "compose", "-p", project, "exec", "-T", "-u", "0", host, "sh", "-s"]
-    return subprocess.run(argv, input=script, cwd=str(workspace), capture_output=True, text=True,
-                          timeout=timeout, check=False)
+    # Send bytes: in text mode Windows turns every "\n" into "\r\n", and the shell in the
+    # container then trips over the carriage returns.
+    raw = subprocess.run(argv, input=script.encode("utf-8"), cwd=str(workspace), capture_output=True,
+                         timeout=timeout, check=False)
+    return subprocess.CompletedProcess(
+        raw.args, raw.returncode,
+        raw.stdout.decode("utf-8", errors="replace"), raw.stderr.decode("utf-8", errors="replace"))
 
 
 def _run_vm(workspace: Path, host: str, script: str, timeout: int) -> subprocess.CompletedProcess[str]:
