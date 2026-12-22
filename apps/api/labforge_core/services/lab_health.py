@@ -21,7 +21,7 @@ _SLOW: list[tuple[tuple[str, ...], tuple[int, int]]] = [
     (("elasticsearch",), (2, 5)),
     (("kibana",), (3, 8)),
     (("splunk",), (3, 8)),
-    (("win",), (8, 25)),
+    (("win",), (20, 60)),  # dockur/windows reports 5.3 GB for Server 2019; download, OOBE and first-boot bring the usual run to about 20 to 60 minutes
 ]
 
 
