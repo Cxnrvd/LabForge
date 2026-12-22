@@ -20,6 +20,7 @@ from labforge_schema import LabConfig
 from pydantic import ValidationError
 
 from labforge_core.services.generator import bash_q, generate_artifacts, ps_q
+from tests.shell_helpers import run_sh
 
 
 def _find_usable_bash() -> str | None:
@@ -257,7 +258,7 @@ def test_generated_bash_provisioner_parses():
     )
     art = generate_artifacts(tpl)
     sh = next(iter(art.provisioner_scripts.values()))
-    rc = subprocess.run([BASH, "-n"], input=sh, capture_output=True, text=True)
+    rc = run_sh([BASH, "-n"], sh)
     assert rc.returncode == 0, f"bash -n failed: {rc.stderr!r}"
 
 
@@ -360,8 +361,8 @@ def test_role_injection_is_neutralized_even_if_the_schema_is_bypassed(tmp_path):
     rendered = _jinja_env().get_template("provision_linux.sh.j2").render(
         node=node, is_dc=False, cve_blocks=[], install_blocks=[evil_block], endpoints={},
     )
-    assert subprocess.run([BASH, "-n"], input=rendered, capture_output=True, text=True).returncode == 0
-    subprocess.run([BASH], input=rendered, capture_output=True, text=True, timeout=10)
+    assert run_sh([BASH, "-n"], rendered).returncode == 0
+    run_sh([BASH], rendered, timeout=10)
     assert not marker.exists(), "injected command ran — the role escaping regressed"
     # And the attempted payload is still visible, verbatim, in the log output for review.
     assert 'touch' in rendered and str(marker) in rendered

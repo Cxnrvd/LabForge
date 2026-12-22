@@ -16,6 +16,7 @@ from labforge_core.api.routers import scenarios as scenarios_router
 from labforge_core.scenarios import ScenarioError, compile_scenario, get_scenarios, runner
 from labforge_core.scenarios.compile import bind_slots, grade, seed_values
 from labforge_core.scenarios.model import ScenarioSpec, parse_offset
+from tests.shell_helpers import needs_posix, run_sh
 
 
 def _node(nid: str, ntype: str, host: str, ip: str, *, os: str = "ubuntu_2204", packs=None, cves=None) -> dict:
@@ -63,7 +64,7 @@ def test_every_bundled_scenario_loads_and_compiles():
         assert compiled.steps and all(q.answer for q in compiled.questions), spec.id
         for step in compiled.steps:
             if step.script:
-                proc = subprocess.run(["sh", "-n"], input=step.script, text=True, capture_output=True, check=False)
+                proc = run_sh(["sh", "-n"], step.script)
                 assert proc.returncode == 0, f"{spec.id} step {step.name}: {proc.stderr}"
 
 
@@ -159,6 +160,7 @@ def test_http_step_quotes_shell_metacharacters():
     assert "-A '${jndi:ldap://10.77.0.5:" in probe.script  # single-quoted: the shell does not expand it
 
 
+@needs_posix
 def test_write_file_and_wait_for_scripts_run(tmp_path):
     target = tmp_path / "deep" / "dir" / "f.txt"
     spec = _spec(steps=[

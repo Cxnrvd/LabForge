@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import time
 
@@ -17,6 +18,8 @@ def _proc(out: str = "", rc: int = 0, err: str = "") -> subprocess.CompletedProc
 
 @pytest.fixture
 def real_shell(monkeypatch):
+    if os.name == "nt":
+        pytest.skip("runs a script that needs a POSIX system")
     ran: list[str] = []
 
     def fake(workspace, host, script, *, use_docker, timeout):

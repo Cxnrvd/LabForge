@@ -46,7 +46,7 @@ def _render(blocks, cves=()):
 def _run(text, tmp_path):
     # Drop the parts that need a real VM; keep the block handling and the exit logic.
     text = text.replace("hostnamectl", "true #").replace("| chpasswd", "| cat >/dev/null")
-    text = text.replace("LOG=/var/log/labforge-provision.log", f"LOG={tmp_path}/p.log")
+    text = text.replace("LOG=/var/log/labforge-provision.log", f"LOG={tmp_path.as_posix()}/p.log")
     script = tmp_path / "p.sh"
     script.write_text(text, encoding="utf-8", newline="\n")
     return subprocess.run([BASH, str(script)], capture_output=True, text=True)
