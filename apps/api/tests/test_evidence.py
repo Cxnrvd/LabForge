@@ -9,6 +9,7 @@ import tarfile
 import pytest
 
 from labforge_core.services import evidence, machine_ops
+from tests.shell_helpers import needs_posix
 
 PS = """    1     0 root      0.0  0.1    02:11:09 /sbin/init splash
  4021     1 www-data  12.5  3.2       05:01 /usr/sbin/apache2 -k start
@@ -38,6 +39,7 @@ def test_processes_reports_failures(monkeypatch, tmp_path):
         evidence.processes(tmp_path, "bad host", use_docker=True)
 
 
+@needs_posix
 def test_triage_runs_for_real_in_a_shell_and_returns_an_archive(monkeypatch, tmp_path):
     def fake(workspace, host, script, *, use_docker, timeout):
         return subprocess.run(["sh", "-c", script], capture_output=True, text=True, timeout=60)

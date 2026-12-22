@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import io
 import shutil
-import subprocess
 import zipfile
 
 import pytest
@@ -13,6 +12,7 @@ from labforge_schema import LabConfig
 from labforge_core.services import segmentation
 from labforge_core.services.generator import generate_zip
 from labforge_core.services.validator import validate_topology
+from tests.shell_helpers import run_sh
 
 
 def _node(i: str, t: str, h: str, ip: str, os: str = "ubuntu_2204") -> dict:
@@ -91,7 +91,7 @@ def test_linux_script_drops_lab_traffic_but_keeps_host_and_management():
     assert "-s 10.9.0.0/24 -j DROP" in script
     assert "-j DROP\n" not in script.replace("-s 10.9.0.0/24 -j DROP", "")  # no blanket drop
     if shutil.which("sh"):
-        subprocess.run(["sh", "-n"], input=script, text=True, check=True)
+        run_sh(["sh", "-n"], script, check=True)
 
 
 def test_host_address_skipped_when_a_node_uses_it():

@@ -30,6 +30,7 @@ from labforge_core.packs.selftest import artifacts_needed, check_all
 from labforge_core.services.compose_generator import build_bundle
 from labforge_core.services.generator import generate_artifacts, generate_zip
 from labforge_core.services.validator import validate_topology
+from tests.shell_helpers import needs_posix, run_sh
 
 
 def _topology(provider: str = "docker", *, packs=None, cves=None, os: str = "ubuntu_2204",
@@ -266,10 +267,9 @@ def test_verify_output_parsing():
     ]
 
 
+@needs_posix
 def test_verify_script_times_retries_and_filters_for_real(tmp_path):
     """Run the check library under sh: format, three tries on a failure, and LF_ONLY."""
-    import subprocess
-
     from labforge_core.packs.render import _BASH_VERIFY_LIB
 
     body = (
@@ -277,7 +277,7 @@ def test_verify_script_times_retries_and_filters_for_real(tmp_path):
         + "\nlf_check p 'passes' lf_file /etc/hosts ''\n"
         + "lf_check p 'fails' lf_file /no/such/file ''\n"
     )
-    run = lambda env: subprocess.run(["sh", "-s"], input=env + body, capture_output=True, text=True, timeout=30)  # noqa: E731
+    run = lambda env: run_sh(["sh", "-s"], env + body, timeout=30)  # noqa: E731
     rows = parse_verify_output(run("").stdout)
     assert [(r["check"], r["status"], r["tries"]) for r in rows] == [("passes", "ok", 1), ("fails", "fail", 3)]
     assert all(isinstance(r["ms"], int) for r in rows)
