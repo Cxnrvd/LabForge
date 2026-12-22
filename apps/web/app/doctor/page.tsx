@@ -6,6 +6,7 @@
  *   GET /api/v1/health, GET /api/v1/build/preflight, GET /api/v1/host/preflight
  */
 
+import { LocalImagesCard } from "@/components/doctor/LocalImagesCard";
 import { ProvidersCard } from "@/components/doctor/ProvidersCard";
 import { SelfTestCard } from "@/components/doctor/SelfTestCard";
 import { EnableKvmButton } from "@/components/preflight/EnableKvmButton";
@@ -134,6 +135,7 @@ export default function DoctorPage(): React.JSX.Element {
           </ul>
 
           <ProvidersCard />
+          <LocalImagesCard />
           <SelfTestCard />
 
           <div className="grid gap-4 md:grid-cols-2">

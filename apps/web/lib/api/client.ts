@@ -1079,6 +1079,22 @@ export const api = {
   healthRuns: (templateId: string) => request<{ runs: HealthRun[] }>(`/health-checks/templates/${encodeURIComponent(templateId)}/runs`),
   healthRun: (runId: number) => request<HealthRunDetail>(`/health-checks/runs/${runId}`),
   hostProviders: (recheck = false) => request<{ providers: HostProvider[] }>(`/host/providers${recheck ? "?recheck=true" : ""}`),
+  localImages: () =>
+    request<{
+      root: string;
+      exists: boolean;
+      count: number;
+      total_bytes: number;
+      kinds: Record<string, Array<{ kind: string; name: string; path: string; size_bytes: number; size_mb: number; modified: number }>>;
+    }>("/images/local"),
+  refreshLocalImages: () =>
+    request<{
+      root: string;
+      exists: boolean;
+      count: number;
+      total_bytes: number;
+      kinds: Record<string, Array<{ kind: string; name: string; path: string; size_bytes: number; size_mb: number; modified: number }>>;
+    }>("/images/local/refresh", { method: "POST" }),
   labHealthDetail: (labId: number) => request<LabHealthDetail>(`/labs/${labId}/health-detail`),
   cleanupList: () => request<CleanupList>("/cleanup"),
   cleanupRemove: (ids: string[]) =>
