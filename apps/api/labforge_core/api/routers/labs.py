@@ -10,6 +10,7 @@ import json
 import logging
 import os
 import re
+import time
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -429,6 +430,13 @@ def lab_verify_endpoint(
     return pack_verify.run_verify(workspace, use_docker=lab.provider == "docker", hostnames=hostname, only=only)
 
 
+def _closed_ports_only(verify: dict[str, object]) -> bool:
+    """True when the only failed checks are ports that are not listening yet."""
+    hosts = verify.get("hosts", {}) if isinstance(verify, dict) else {}
+    bad = [c for h in hosts.values() for c in (h.get("checks") or []) if c.get("status") != "ok"]
+    return bool(bad) and all("closed" in str(c.get("detail", "")) for c in bad)
+
+
 @router.post("/{lab_id}/proof", dependencies=_LIFECYCLE_LIMIT)
 def lab_proof(lab_id: LabId) -> dict[str, object]:
     """Run every pack check, then give one answer: is this lab really what was asked for?"""
@@ -443,6 +451,13 @@ def lab_proof(lab_id: LabId) -> dict[str, object]:
         )
     use_docker = lab.provider == "docker"
     verify = pack_verify.run_verify(workspace, use_docker=use_docker)
+    # A service can need a quarter of a minute to start (Java ones under emulation), so a port that is
+    # not open yet is given a few more chances before the lab is called not proven.
+    for _ in range(3):
+        if not _closed_ports_only(verify):
+            break
+        time.sleep(10)
+        verify = pack_verify.run_verify(workspace, use_docker=use_docker)
     health = lab_health.detail(workspace) if use_docker and docker_runtime.is_docker_workspace(workspace) else None
     packs: dict[str, list[dict[str, object]]] = {}
     topology_file = workspace / "topology.json"

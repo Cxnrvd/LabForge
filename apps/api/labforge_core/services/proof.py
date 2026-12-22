@@ -69,5 +69,9 @@ def build(
     else:
         verdict = "proven"
         total = sum(m["checks_total"] for m in machines)
+        if not checkable and siem:
+            summary = (f"Every machine is up and {len(siem)} SIEM agent{'s are' if len(siem) != 1 else ' is'} active. "
+                       "This lab has no pack checks, so nothing more can be proven.")
+            return {"verdict": verdict, "summary": summary, "machines": machines, "agents": siem}
         summary = f"All {total} checks passed on {len(checkable)} machine{'s' if len(checkable) != 1 else ''}, and every machine is up."
     return {"verdict": verdict, "summary": summary, "machines": machines, "agents": siem}

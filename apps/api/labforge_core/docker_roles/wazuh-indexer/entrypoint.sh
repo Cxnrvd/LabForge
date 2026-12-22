@@ -10,4 +10,8 @@ set -euo pipefail
 CONF=/usr/share/wazuh-indexer/opensearch.yml
 sed -i 's#/etc/wazuh-indexer/certs#/usr/share/wazuh-indexer/certs#g' "$CONF"
 
+# The seccomp filter cannot be installed when this amd64 image runs under emulation (Docker on an
+# Apple Silicon Mac), and OpenSearch then refuses to start. A throwaway lab does not need it.
+grep -q '^bootstrap.system_call_filter' "$CONF" || printf '\nbootstrap.system_call_filter: false\n' >> "$CONF"
+
 exec /entrypoint.sh "$@"
