@@ -19,7 +19,12 @@ from typing import Any
 
 from labforge_schema import LabConfig
 
-from labforge_core.packs.render import check_names, parse_verify_output, plan_topology
+from labforge_core.packs.render import (
+    check_names,
+    parse_verify_output,
+    plan_topology,
+    win_fact_checks,
+)
 
 RESULTS_FILE = ".labforge-verify.json"
 
@@ -54,6 +59,87 @@ def run_in_machine(workspace: Path, host: str, script: str, *, use_docker: bool,
 
 def _now() -> str:
     return datetime.now(UTC).isoformat(timespec="seconds")
+
+
+def _run_win_fact_checks(workspace: Path, host: str, uses: list[Any], topology: LabConfig, timeout: int = 10) -> dict[str, Any]:
+    """Read the Windows guest's report service (loopback) and judge each win_fact check."""
+    from labforge_core.services import docker_runtime, windows_report
+    from labforge_core.services.compose_generator import WINDOWS_REPORT_PORT
+
+    node = next((n for n in topology.nodes if n.config.hostname == host), None)
+    if node is None:
+        return {"status": "error", "checks": [], "ran_at": _now(), "error": f"no node named {host}"}
+    checks = win_fact_checks(node, topology, uses)
+    if not checks:
+        return {}
+    port = docker_runtime.published_port(workspace, host, WINDOWS_REPORT_PORT)
+    if port is None:
+        return {"status": "error", "checks": [], "ran_at": _now(),
+                "error": f"Report service for {host} is not published on loopback"}
+    import urllib.error
+    import urllib.request
+    url = f"http://127.0.0.1:{port}/report"
+    started = time.monotonic()
+    ran_at = _now()
+    try:
+        with urllib.request.urlopen(url, timeout=timeout) as resp:
+            body = resp.read().decode("utf-8", errors="replace")
+    except (urllib.error.URLError, OSError) as exc:
+        return {"status": "error", "checks": [], "ran_at": ran_at,
+                "error": f"The Windows guest has not started its report service yet ({exc}). "
+                         "On a fresh install this can take a long time."}
+    report = windows_report.parse_report(body)
+    if not report:
+        return {"status": "error", "checks": [], "ran_at": ran_at, "error": "The report was not valid JSON"}
+    took_ms = int((time.monotonic() - started) * 1000)
+    out_checks: list[dict[str, Any]] = []
+    for row in checks:
+        out_checks.append(_judge_win_fact(row, report, ran_at))
+    failed = any(c["status"] != "ok" for c in out_checks)
+    return {"status": "failed" if failed else "ok", "checks": out_checks, "error": None,
+            "ran_at": ran_at, "took_ms": took_ms}
+
+
+def _judge_win_fact(row: dict[str, Any], report: dict[str, Any], ran_at: str) -> dict[str, Any]:
+    """One check against the report; the answer stays small and easy to show."""
+    import re
+
+    fact = str(row.get("fact") or "")
+    want = row.get("value")
+    base: dict[str, Any] = {"pack": row["pack"], "check": row["check"], "tries": 1,
+                            "took_ms": 0, "ran_at": ran_at}
+    def ok(detail: str) -> dict[str, Any]:
+        return {**base, "status": "ok", "detail": detail}
+    def fail(detail: str) -> dict[str, Any]:
+        return {**base, "status": "fail", "detail": detail}
+
+    if fact == "build":
+        got = int(report.get("build") or 0)
+        want_int = int(want) if want is not None else None
+        if want_int is not None and got != want_int:
+            return fail(f"build {got} (wanted {want_int})")
+        return ok(f"build {got}")
+    if fact == "ubr_at_most":
+        got = int(report.get("ubr") or 0)
+        want_int = int(want) if want is not None else -1
+        return ok(f"UBR {got}") if got <= want_int else fail(f"UBR {got} is past {want_int}")
+    if fact == "hotfix_missing":
+        kb = str(want or "").upper()
+        return ok(f"{kb} not installed") if kb not in {str(h).upper() for h in report.get("hotfixes") or []} else fail(f"{kb} is installed")
+    if fact == "hotfix_present":
+        kb = str(want or "").upper()
+        return ok(f"{kb} installed") if kb in {str(h).upper() for h in report.get("hotfixes") or []} else fail(f"{kb} not installed")
+    if fact in {"nla_enabled", "rdp_disabled", "rdp_port_listening", "netlogon_full_secure_channel"}:
+        got_any = report.get(fact)
+        if got_any is None:
+            return fail(f"{fact}: not reported by the guest")
+        want_b = bool(want) if want is not None else True
+        return ok(f"{fact}={got_any}") if bool(got_any) == want_b else fail(f"{fact}={got_any}, wanted {want_b}")
+    if fact == "product_regex":
+        pattern = str(row.get("expect_regex") or want or "")
+        product = str(report.get("product") or "")
+        return ok(product) if pattern and re.search(pattern, product) else fail(f"product {product!r} did not match {pattern!r}")
+    return fail(f"Unknown fact {fact!r}")
 
 
 def run_verify(workspace: Path, *, use_docker: bool, hostnames: list[str] | None = None,
@@ -105,9 +191,34 @@ def run_verify(workspace: Path, *, use_docker: bool, hostnames: list[str] | None
         failed = any(c["status"] != "ok" for c in checks)
         hosts[host] = {"status": "failed" if failed else "ok", "checks": checks, "error": None,
                        "ran_at": ran_at, "took_ms": took_ms}
+    # Windows nodes have no verify/*.sh; their win_fact checks are read over HTTP instead.
+    if use_docker:
+        topology = _load_topology(workspace)
+        if topology is not None:
+            plans = plan_topology(topology)
+            for node in topology.nodes:
+                host = node.config.hostname
+                if hostnames and host not in hostnames:
+                    continue
+                plan = plans.get(node.id)
+                if plan is None or not plan.uses:
+                    continue
+                row = _run_win_fact_checks(workspace, host, plan.uses, topology)
+                if row:
+                    hosts[host] = row
     result = {"ran_at": _now(), "hosts": hosts}
     (workspace / RESULTS_FILE).write_text(json.dumps(result, indent=2), encoding="utf-8")
     return result
+
+
+def _load_topology(workspace: Path) -> LabConfig | None:
+    path = workspace / "topology.json"
+    if not path.exists():
+        return None
+    try:
+        return LabConfig.model_validate_json(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
 
 
 def read_verify(workspace: Path) -> dict[str, Any] | None:

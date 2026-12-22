@@ -116,7 +116,7 @@ class Platforms(_Strict):
     windows: ScriptPlatform | None = None
 
 
-CheckType = Literal["http", "tcp", "file", "command", "service"]
+CheckType = Literal["http", "tcp", "file", "command", "service", "win_fact"]
 
 
 class VerifyCheck(_Strict):
@@ -137,6 +137,11 @@ class VerifyCheck(_Strict):
     command: str | None = None
     # service
     service: str | None = None
+    # win_fact: a read-only field of the Windows guest's report (see services/windows_report.py).
+    # ``fact`` is one of: build, ubr, hotfix_missing, hotfix_present, nla_enabled, rdp_disabled,
+    # rdp_port_listening, netlogon_full_secure_channel, firewall_profile_enabled.
+    fact: str | None = None
+    value: str | int | bool | None = None
     # Expand once per item of a list param; the item is ``item`` in the templates.
     for_each: str | None = None
     timeout: int = Field(default=10, ge=1, le=120)
@@ -149,6 +154,7 @@ class VerifyCheck(_Strict):
             "file": ("path",),
             "command": ("command",),
             "service": ("service",),
+            "win_fact": ("fact",),
         }[self.type]
         for key in need:
             if getattr(self, key) in (None, ""):

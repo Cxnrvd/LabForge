@@ -450,6 +450,9 @@ def _bash_check(check: VerifyCheck, ctx: Mapping[str, Any], pack_id: str, index:
     q = bash_q
     t = check.timeout
     head = f"lf_check {q(pack_id)} {q(name)}"
+    if check.type == "win_fact":
+        # Not run from inside the machine. The host-side runner reads the report service instead.
+        return f"true  # win_fact {q(pack_id)} {q(name)} runs on the host"
     if check.type == "http":
         status = check.expect_status if check.expect_status is not None else 0
         return f"{head} lf_http {q(r(check.url))} {status} {q(r(check.expect_body_regex))} {t}"
@@ -465,13 +468,39 @@ def _bash_check(check: VerifyCheck, ctx: Mapping[str, Any], pack_id: str, index:
 
 def check_names(node: TopologyNode, topology: LabConfig, use: PackUse) -> list[str]:
     """The names of this pack's checks on this node, as the verify script reports them."""
-    if use.satisfied_by_role or is_windows_node(node):
+    if use.satisfied_by_role:
         return []
     out: list[str] = []
+    windows = is_windows_node(node)
     for i, (check, extra) in enumerate(_expand_checks(use)):
+        if windows and check.type != "win_fact":
+            continue
+        if not windows and check.type == "win_fact":
+            continue
         ctx = {**base_context(node, topology, use.pack, use.params), **extra}
         out.append(render_text(check.name or "", ctx) or f"{check.type} #{i + 1}")
     return out
+
+
+def win_fact_checks(node: TopologyNode, topology: LabConfig, uses: list[PackUse]) -> list[dict[str, object]]:
+    """The Windows report checks on this node, flattened for the host-side runner."""
+    if not is_windows_node(node):
+        return []
+    rows: list[dict[str, object]] = []
+    for use in uses:
+        for i, (check, extra) in enumerate(_expand_checks(use)):
+            if check.type != "win_fact":
+                continue
+            ctx = {**base_context(node, topology, use.pack, use.params), **extra}
+            name = render_text(check.name or "", ctx) or f"win_fact #{i + 1}"
+            rows.append({
+                "pack": use.pack.id,
+                "check": name,
+                "fact": render_text(check.fact or "", ctx),
+                "value": check.value,
+                "expect_regex": render_text(check.expect_regex or "", ctx) if check.expect_regex else None,
+            })
+    return rows
 
 _BASH_VERIFY_LIB = r"""#!/bin/sh
 # LabForge post-build checks. Read-only: nothing here exploits or changes the machine.
@@ -603,5 +632,6 @@ __all__ = [
     "plan_topology",
     "verify_script",
     "vm_artifact_files",
+    "win_fact_checks",
 ]
 

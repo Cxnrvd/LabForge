@@ -1,0 +1,28 @@
+id: windows-posture
+kind: baseline
+cves: []
+title: "Windows guest: baseline posture (read-only)"
+description: >
+  A read-only read of the Windows guest: product name, build number and update revision, Remote
+  Desktop state, Network Level Authentication, firewall profiles and the Netlogon enforcement
+  setting. Nothing in this pack writes, logs in or exploits anything.
+fidelity: real
+platforms:
+  windows:
+    script: windows/notes.ps1
+verify:
+  - type: win_fact
+    name: The guest answers the report service
+    fact: product_regex
+    expect_regex: "Windows"
+  - type: win_fact
+    name: RDP is listening on 3389
+    fact: rdp_port_listening
+    value: true
+  - type: win_fact
+    name: Remote Desktop is not disabled
+    fact: rdp_disabled
+    value: false
+notes: >
+  Baseline check for any Windows machine in LabForge. Use it to confirm the guest has booted far
+  enough to answer the report service before asking harder questions about its state.

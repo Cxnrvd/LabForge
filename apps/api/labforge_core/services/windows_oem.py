@@ -36,7 +36,7 @@ SYSMON_CONFIG = """<Sysmon schemaversion="4.90">
 """
 
 
-def install_bat(*, with_setup: bool) -> str:
+def install_bat(*, with_setup: bool, with_report: bool = False) -> str:
     lines = [
         "@echo off",
         "rem LabForge: first-boot setup for a Windows lab guest (fictional data only).",
@@ -47,6 +47,8 @@ def install_bat(*, with_setup: bool) -> str:
         'echo Customer contracts - fictional lab data > "%D%\\contracts.txt"',
         'echo LabForge guest ready > "C:\\labforge-ready.txt"',
     ]
+    if with_report:
+        lines.append('call "%~dp0report.bat"')
     if with_setup:
         lines += [
             'powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0setup.ps1" >> "C:\\labforge-setup.log" 2>&1',

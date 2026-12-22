@@ -62,7 +62,7 @@ def test_windows_ports_are_loopback_only():
     host = _windows_nodes(topology)[0].config.hostname
     ports = doc["services"][host]["ports"]
     assert all(p.startswith("127.0.0.1:") for p in ports)
-    assert {c for _, c in art.published_ports[host]} == {8006, 3389}
+    assert {c for _, c in art.published_ports[host]} == {8006, 3389, 55900}
     assert "Windows console" in files["README.md"]
 
 
@@ -122,7 +122,7 @@ def test_ransomware_lab_has_two_windows_guests_with_logging_and_a_linux_fallback
         setup = files[f"oem/{host}/setup.ps1"].decode()
         assert "Sysmon64.exe" in setup and "winlogbeat" in setup.lower()
         assert "http://10.250.10.10:9200" in setup
-        assert {c["target"] for c in svc["configs"]} == {"/oem/install.bat", "/oem/setup.ps1"}
+        assert {c["target"] for c in svc["configs"]} == {"/oem/install.bat", "/oem/setup.ps1", "/oem/report.ps1", "/oem/report.bat"}
     assert "kali" in doc["services"]
     linux = get_template("ransomware-intrusion-linux-lab")
     assert not any(n.config.os.value.startswith("windows") for n in linux.nodes)
