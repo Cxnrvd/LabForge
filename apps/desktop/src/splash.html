@@ -22,12 +22,18 @@
   <p id="status">Starting</p>
   <div class="bar" aria-hidden="true"></div>
   <div id="detail"></div>
-  <button id="retry" hidden onclick="location.href='labforge://retry'">Try again</button>
+  <button id="retry" hidden onclick="window.labforge && window.labforge.retry()">Try again</button>
 </main>
 <script>
-  window.setStatus = (text) => { document.getElementById("status").textContent = text; };
+  window.setStatus = (text) => {
+    document.getElementById("root").className = "";
+    document.getElementById("retry").hidden = true;
+    document.getElementById("detail").textContent = "";
+    document.getElementById("status").textContent = text;
+  };
   window.setError = (text, detail) => {
     document.getElementById("root").className = "err";
+    document.getElementById("retry").hidden = false;
     document.getElementById("status").textContent = text;
     document.getElementById("detail").textContent = detail || "";
     document.getElementById("retry").hidden = false;

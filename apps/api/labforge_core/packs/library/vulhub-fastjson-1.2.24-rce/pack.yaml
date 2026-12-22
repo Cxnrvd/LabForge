@@ -1,0 +1,25 @@
+id: vulhub-fastjson-1.2.24-rce
+kind: cve
+title: 'Fastjson: 1.2.24-rce'
+description: 'The Vulhub environment for CVE-2017-18349 (Fastjson): a container running
+  the vulnerable release (vulhub/fastjson:1.2.24) with its published port 8090.'
+cves:
+- CVE-2017-18349
+exposes:
+- port: 8090
+  label: Fastjson
+platforms:
+  docker:
+    image: vulhub/fastjson@sha256:4e61ce0bcf003d736b11e94fd9204b05e00827c021b6c09a3de9340856e4f158
+    ports:
+    - 8090
+verify:
+- type: tcp
+  name: Listening on 8090
+  port: 8090
+notes: From Vulhub (fastjson/1.2.24-rce), MIT licensed, (c) phith0n. Image vulhub/fastjson:1.2.24
+  pinned to sha256:4e61ce0bcf003d736b11e94fd9204b05e00827c021b6c09a3de9340856e4f158.
+  The check only proves the service is listening; read the Vulhub page for the request
+  that shows the flaw.
+tags:
+- vulhub

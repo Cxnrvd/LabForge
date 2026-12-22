@@ -27,7 +27,11 @@ function freePort() {
 }
 
 function findRepo(startDirs) {
-  if (process.env.LABFORGE_REPO) return process.env.LABFORGE_REPO;
+  const forced = process.env.LABFORGE_REPO;
+  if (forced) {
+    if (fs.existsSync(path.join(forced, "apps", "api", "pyproject.toml")) && fs.existsSync(path.join(forced, "apps", "web", "package.json"))) return forced;
+    return null; // an invalid LABFORGE_REPO is reported as "not found", not silently ignored
+  }
   for (const start of startDirs) {
     let dir = start;
     for (let i = 0; i < 8; i++) {
@@ -99,7 +103,7 @@ class Services {
   async start(searchDirs) {
     const repo = findRepo(searchDirs);
     if (!repo) {
-      throw new Error("Could not find the LabForge folder. Set LABFORGE_REPO to the folder that holds apps/api and apps/web.");
+      throw new Error(process.env.LABFORGE_REPO ? `LABFORGE_REPO is set to ${process.env.LABFORGE_REPO}, but apps/api and apps/web are not inside it.` : "Could not find the LabForge folder. Set LABFORGE_REPO to the folder that holds apps/api and apps/web.");
     }
     const missing = ["uv", "pnpm"].filter((t) => !haveTool(t));
     if (missing.length) {

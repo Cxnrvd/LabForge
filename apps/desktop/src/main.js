@@ -1,6 +1,6 @@
 "use strict";
 
-const { app, BrowserWindow, Menu, shell, dialog } = require("electron");
+const { app, BrowserWindow, Menu, shell, dialog, ipcMain } = require("electron");
 const fs = require("node:fs");
 const path = require("node:path");
 const { Services } = require("./services");
@@ -39,7 +39,7 @@ function createWindow() {
     show: !SMOKE,
     title: "LabForge",
     backgroundColor: "#0e1116",
-    webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false },
+    webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false, preload: path.join(__dirname, "preload.js") },
   });
   win.webContents.setWindowOpenHandler(({ url }) => {
     if (/^https?:\/\//.test(url)) void shell.openExternal(url);
@@ -47,11 +47,6 @@ function createWindow() {
   });
   // Keep the window on LabForge. Anything else opens in the normal browser.
   win.webContents.on("will-navigate", (event, url) => {
-    if (url.startsWith("labforge://retry")) {
-      event.preventDefault();
-      void boot();
-      return;
-    }
     if (services?.url && !url.startsWith(services.url) && !url.startsWith("file://")) {
       event.preventDefault();
       if (/^https?:\/\//.test(url)) void shell.openExternal(url);
@@ -90,6 +85,11 @@ async function boot() {
   }
 }
 
+ipcMain.handle("labforge:retry", async () => {
+  if (win && !win.isDestroyed()) await win.loadFile(path.join(__dirname, "splash.html"));
+  boot().catch(() => undefined);
+});
+
 function buildMenu() {
   const mac = process.platform === "darwin";
   const template = [
@@ -126,7 +126,8 @@ async function smoke() {
     const title = await win.webContents.executeJavaScript("document.title");
     const health = await win.webContents.executeJavaScript(`fetch("/api/v1/health").then(r => r.status)`);
     const ws = await win.webContents.executeJavaScript(`new Promise((res) => { const s = new WebSocket(location.origin.replace("http", "ws") + "/api/v1/labs/0/ws"); s.onerror = () => res("rejected-or-closed"); s.onclose = () => res("closed"); s.onopen = () => res("open"); setTimeout(() => res("timeout"), 4000); })`);
-    Object.assign(result, { ok: health === 200 && /labforge/i.test(title), url, title, health, websocket: ws });
+    const bridge = await win.webContents.executeJavaScript(`typeof (window.labforge && window.labforge.retry)`);
+    Object.assign(result, { ok: health === 200 && /labforge/i.test(title) && bridge === "function", platform: process.platform, url, title, health, bridge, websocket: ws });
   } catch (err) {
     result.error = err instanceof Error ? err.message : String(err);
   }

@@ -1,0 +1,26 @@
+id: vulhub-struts2-s2-032
+kind: cve
+title: 'Struts2: s2-032'
+description: 'The Vulhub environment for CVE-2016-3081 (Struts2): a container running
+  the vulnerable release (vulhub/struts2:2.3.28) with its published port 8080.'
+cves:
+- CVE-2016-3081
+exposes:
+- port: 8080
+  proto: http
+  label: Struts2
+platforms:
+  docker:
+    image: vulhub/struts2@sha256:f738bc5396ba19a6e9388bd9a3085145e2d4f28c19ff992c6b8e51794b353a2b
+    ports:
+    - 8080
+verify:
+- type: tcp
+  name: Listening on 8080
+  port: 8080
+notes: From Vulhub (struts2/s2-032), MIT licensed, (c) phith0n. Image vulhub/struts2:2.3.28
+  pinned to sha256:f738bc5396ba19a6e9388bd9a3085145e2d4f28c19ff992c6b8e51794b353a2b.
+  The check only proves the service is listening; read the Vulhub page for the request
+  that shows the flaw.
+tags:
+- vulhub

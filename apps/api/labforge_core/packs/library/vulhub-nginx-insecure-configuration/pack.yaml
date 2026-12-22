@@ -1,0 +1,33 @@
+id: vulhub-nginx-insecure-configuration
+kind: cve
+title: 'Nginx: insecure-configuration'
+description: 'The Vulhub environment for CVE-2016-9964 (Nginx): a container running
+  the vulnerable release (vulhub/nginx:1) with its published ports 8080, 8081, 8082.'
+cves:
+- CVE-2016-9964
+exposes:
+- port: 8080
+  proto: http
+  label: Nginx
+- port: 8081
+  proto: http
+  label: Nginx
+- port: 8082
+  label: Nginx
+platforms:
+  docker:
+    image: vulhub/nginx@sha256:724aaf6576b38998fc3cb942561ee9860dda585be6f3527b214fe5ad182bba17
+    ports:
+    - 8080
+    - 8081
+    - 8082
+verify:
+- type: tcp
+  name: Listening on 8080
+  port: 8080
+notes: From Vulhub (nginx/insecure-configuration), MIT licensed, (c) phith0n. Image
+  vulhub/nginx:1 pinned to sha256:724aaf6576b38998fc3cb942561ee9860dda585be6f3527b214fe5ad182bba17.
+  The check only proves the service is listening; read the Vulhub page for the request
+  that shows the flaw.
+tags:
+- vulhub
