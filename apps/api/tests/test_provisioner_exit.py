@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import shutil
 import subprocess
 from types import SimpleNamespace
@@ -49,7 +50,10 @@ def _run(text, tmp_path):
     text = text.replace("LOG=/var/log/labforge-provision.log", f"LOG={tmp_path.as_posix()}/p.log")
     script = tmp_path / "p.sh"
     script.write_text(text, encoding="utf-8", newline="\n")
-    return subprocess.run([BASH, str(script)], capture_output=True, text=True)
+    path = script.as_posix()
+    if os.name == "nt" and path[1:3] == ":/":  # Git bash wants /c/Users/..., not C:/Users/...
+        path = "/" + path[0].lower() + path[2:]
+    return subprocess.run([BASH, path], capture_output=True, text=True)
 
 
 @pytest.mark.skipif(BASH is None, reason="bash not available")

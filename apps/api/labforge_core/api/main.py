@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import os
 import sys
 import threading
 from collections.abc import AsyncIterator
@@ -186,6 +187,15 @@ app.add_middleware(
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=["Authorization", "Content-Type", "Accept", "Origin"],
 )
+
+
+@app.middleware("http")
+async def _remember_port(request: Request, call_next):  # type: ignore[no-untyped-def]
+    """Lab heartbeat daemons call back to this API: note the port it is really served on."""
+    server = request.scope.get("server")
+    if server and server[1]:
+        os.environ.setdefault("LABFORGE_API_PORT", str(server[1]))
+    return await call_next(request)
 
 
 app.add_middleware(AuditMiddleware)

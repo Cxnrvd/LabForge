@@ -119,7 +119,15 @@ class _Run:
     def save(self) -> None:
         tmp = self.workspace / (STATE_FILE + ".tmp")
         tmp.write_text(json.dumps(self.state, indent=2), encoding="utf-8")
-        tmp.replace(self.workspace / STATE_FILE)
+        for attempt in range(8):
+            try:
+                tmp.replace(self.workspace / STATE_FILE)
+                return
+            except PermissionError:
+                # Windows refuses the swap while a reader (the status poll) has the file open.
+                if attempt == 7:
+                    raise
+                time.sleep(0.05 * (attempt + 1))
 
     # -------------------------------------------------------------- execution
 
