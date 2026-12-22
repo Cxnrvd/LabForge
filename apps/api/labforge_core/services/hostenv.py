@@ -353,6 +353,17 @@ def vagrant_plugins() -> list[str]:
     return [line.split()[0] for line in proc.stdout.splitlines() if line.strip() and not line.startswith(" ")]
 
 
+def vmware_utility_running(port: int = 9922) -> bool:
+    """True when the Vagrant VMware Utility answers on its local port (the plugin needs it)."""
+    import socket
+
+    try:
+        with socket.create_connection(("127.0.0.1", port), timeout=1.0):
+            return True
+    except OSError:
+        return False
+
+
 def hypervisor_present() -> bool | None:
     """True when Hyper-V, WSL2 or Windows Sandbox is holding the virtualisation features."""
     if not is_windows():
@@ -402,6 +413,7 @@ def _vm_runtime_status_uncached() -> dict[str, object]:
         "virtualbox_extpack": virtualbox_extpack_installed(),
         "vmware_vmrun": vmrun_path(),
         "vmware_plugin": "vagrant-vmware-desktop" in plugins,
+        "vmware_utility": vmware_utility_running() if "vagrant-vmware-desktop" in plugins else None,
         "hypervisor_present": hypervisor_present(),
         "memory_mb": host_memory_mb(),
     }
@@ -424,6 +436,14 @@ def provider_problem(provider: Provider, status: dict[str, object] | None = None
                 "vmware_plugin_missing",
                 "The Vagrant VMware plugin is missing. Run: vagrant plugin install vagrant-vmware-desktop "
                 "and install the Vagrant VMware Utility.",
+            )
+        if status.get("vmware_utility") is False:
+            return (
+                "vmware_utility_down",
+                "The Vagrant VMware Utility is not answering on 127.0.0.1:9922, so VMware VMs cannot start. "
+                "Install it or start its service (on Windows: the VagrantVMware service, from an administrator "
+                "prompt). If the service will not start, the installed VMware version may be too new for the "
+                "Utility; check its log or use VirtualBox.",
             )
     if provider is Provider.LIBVIRT and (is_windows() or is_macos()):
         return "libvirt_unsupported_host", "libvirt/KVM only works on a Linux host. Pick VirtualBox or VMware."

@@ -2,6 +2,8 @@
 
 import * as React from "react";
 
+import { labWsUrl } from "./ws-origin";
+
 /**
  * React hook that subscribes to the lab-telemetry WebSocket at
  * ``/api/v1/labs/{id}/ws``. Receives one JSON envelope per heartbeat:
@@ -27,9 +29,7 @@ interface UseLabStreamOptions {
 }
 
 function buildWsUrl(labId: number): string | null {
-  if (typeof window === "undefined") return null;
-  const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
-  return `${protocol}//${window.location.host}/api/v1/labs/${labId}/ws`;
+  return labWsUrl(labId);
 }
 
 export function useLabStream({ labId, enabled = true, onMessage }: UseLabStreamOptions) {

@@ -2,6 +2,8 @@
 
 import * as React from "react";
 
+import { labWsUrl } from "./ws-origin";
+
 /**
  * Tiny client for the lab live bus (`/api/v1/labs/{id}/ws`).
  *
@@ -37,12 +39,7 @@ interface UseLiveBusOptions {
 }
 
 function resolveWsUrl(labId: number): string {
-  if (typeof window === "undefined") return "";
-  const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
-  // The Next.js rewrite at /api/v1/* points to the API origin; we
-  // mirror that prefix here so production deployments behind a single
-  // hostname work without configuration.
-  return `${proto}//${window.location.host}/api/v1/labs/${labId}/ws`;
+  return labWsUrl(labId) ?? "";
 }
 
 export function useLiveBus(

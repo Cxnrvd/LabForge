@@ -902,6 +902,7 @@ export const api = {
       virtualbox_version?: string | null;
       vmware_available?: boolean;
       vmware_plugin?: boolean;
+      vmware_utility?: boolean | null;
       hypervisor_present?: boolean | null;
       host_os?: string;
       host_arch?: string;
