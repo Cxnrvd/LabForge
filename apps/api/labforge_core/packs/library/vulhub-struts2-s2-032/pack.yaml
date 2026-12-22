@@ -1,6 +1,6 @@
 id: vulhub-struts2-s2-032
 kind: cve
-title: 'Struts2: s2-032'
+title: 'Apache Struts 2 2.3.28: S2-032 (CVE-2016-3081)'
 description: 'The Vulhub environment for CVE-2016-3081 (Struts2): a container running
   the vulnerable release (vulhub/struts2:2.3.28) with its published port 8080.'
 cves:

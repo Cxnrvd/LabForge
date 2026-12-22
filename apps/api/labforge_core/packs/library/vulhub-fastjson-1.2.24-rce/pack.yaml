@@ -1,6 +1,6 @@
 id: vulhub-fastjson-1.2.24-rce
 kind: cve
-title: 'Fastjson: 1.2.24-rce'
+title: 'Fastjson 1.2.24: 1.2.24-RCE (CVE-2017-18349)'
 description: 'The Vulhub environment for CVE-2017-18349 (Fastjson): a container running
   the vulnerable release (vulhub/fastjson:1.2.24) with its published port 8090.'
 cves:

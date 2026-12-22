@@ -1,6 +1,6 @@
 id: vulhub-elasticsearch-wooyun-2015-110216
 kind: cve
-title: 'Elasticsearch: WooYun-2015-110216'
+title: 'Elasticsearch 1.5.1: WOOYUN-2015-110216 (CVE-2015-5531)'
 description: 'The Vulhub environment for CVE-2015-5531 (Elasticsearch): a container
   running the vulnerable release (vulhub/elasticsearch:1.5.1-with-tomcat) with its
   published ports 8080, 9200.'

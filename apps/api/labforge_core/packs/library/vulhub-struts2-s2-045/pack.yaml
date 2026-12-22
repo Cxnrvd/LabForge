@@ -1,6 +1,6 @@
 id: vulhub-struts2-s2-045
 kind: cve
-title: 'Struts2: s2-045'
+title: 'Apache Struts 2 2.3.30: Struts S2-045 (CVE-2017-5638)'
 description: 'The Vulhub environment for CVE-2017-5638 (Struts2): a container running
   the vulnerable release (vulhub/struts2:2.3.30) with its published port 8080.'
 cves:

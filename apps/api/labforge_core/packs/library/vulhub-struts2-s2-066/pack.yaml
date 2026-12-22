@@ -1,6 +1,6 @@
 id: vulhub-struts2-s2-066
 kind: cve
-title: 'Struts2: s2-066'
+title: 'Apache Struts 2: S2-066 (CVE-2023-50164)'
 description: 'The Vulhub environment for CVE-2023-50164 (Struts2): a container running
   the vulnerable release (vulhub/struts2:s2-066) with its published ports 5005, 8080.'
 cves:

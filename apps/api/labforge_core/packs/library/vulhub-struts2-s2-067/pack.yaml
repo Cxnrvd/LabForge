@@ -1,6 +1,6 @@
 id: vulhub-struts2-s2-067
 kind: cve
-title: 'Struts2: s2-067'
+title: 'Apache Struts 2: S2-067 (CVE-2024-53677)'
 description: 'The Vulhub environment for CVE-2024-53677 (Struts2): a container running
   the vulnerable release (vulhub/struts2:s2-067) with its published ports 5005, 8080.'
 cves:

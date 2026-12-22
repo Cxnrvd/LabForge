@@ -1,6 +1,6 @@
 id: vulhub-nginx-insecure-configuration
 kind: cve
-title: 'Nginx: insecure-configuration'
+title: 'nginx 1: INSECURE-CONFIGURATION (CVE-2016-9964)'
 description: 'The Vulhub environment for CVE-2016-9964 (Nginx): a container running
   the vulnerable release (vulhub/nginx:1) with its published ports 8080, 8081, 8082.'
 cves:
