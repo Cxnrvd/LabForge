@@ -83,7 +83,9 @@ in one command. Link it on PATH once:
 
 ```bash
 cd apps/desktop
-pnpm link --global
+pnpm link --global     # pnpm 9 and earlier
+# or
+pnpm add -g link:.     # pnpm 10 and later (newer pnpm dropped `link --global`)
 ```
 
 From then on:

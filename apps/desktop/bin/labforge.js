@@ -13,7 +13,10 @@
 
 const { spawn } = require("node:child_process");
 const fs = require("node:fs");
+const http = require("node:http");
 const path = require("node:path");
+
+const IS_WIN = process.platform === "win32";
 
 const ROOT = path.resolve(__dirname, "..", "..", "..");
 const DESKTOP = path.resolve(__dirname, "..");
@@ -39,8 +42,10 @@ function usage() {
     "  labforge --verbose      stream subprocess output to this terminal",
     "  labforge -h             print this usage",
     "",
-    "The command sits in apps/desktop. Link it on PATH with:",
-    "  cd apps/desktop && pnpm link --global",
+    "The command sits in apps/desktop. Link it on PATH:",
+    "  cd apps/desktop",
+    "  pnpm link --global          # pnpm 9 and earlier",
+    "  pnpm add -g link:.          # pnpm 10 and later",
     "and then run it from anywhere.",
   ];
   process.stdout.write(lines.join("\n") + "\n");
@@ -56,7 +61,9 @@ let shuttingDown = false;
 
 function spawnChild(label, cmd, args, cwd, env) {
   const stdio = VERBOSE ? "inherit" : ["ignore", "pipe", "pipe"];
-  const child = spawn(cmd, args, { cwd, env: { ...process.env, ...env }, stdio });
+  // shell: true on Windows so `pnpm` and `uv` resolve to their .cmd shims; windowsHide keeps
+  // stray console windows from flashing up.
+  const child = spawn(cmd, args, { cwd, env: { ...process.env, ...env }, stdio, shell: IS_WIN, windowsHide: true });
   children.add(child);
   child.on("exit", (code, signal) => {
     children.delete(child);
@@ -96,7 +103,26 @@ function ensureDir(dir, label) {
 
 function runApi() {
   ensureDir(API, "apps/api");
-  return spawnChild("api", "uv", ["run", "uvicorn", "labforge_core.api.app:app", "--host", "127.0.0.1", "--port", "8100"], API, {});
+  return spawnChild("api", "uv", ["run", "uvicorn", "labforge_core.api.main:app", "--host", "127.0.0.1", "--port", "8100"], API, {});
+}
+
+function waitForUrl(url, label, seconds = 60) {
+  return new Promise((resolve) => {
+    const deadline = Date.now() + seconds * 1000;
+    const tick = () => {
+      if (shuttingDown) return resolve(false);
+      const req = http.get(url, (res) => { res.resume(); resolve(true); });
+      req.on("error", () => {
+        if (Date.now() > deadline) {
+          process.stderr.write(`${label} did not answer at ${url} within ${seconds}s.\n`);
+          return resolve(false);
+        }
+        setTimeout(tick, 500);
+      });
+      req.setTimeout(1500, () => req.destroy(new Error("timeout")));
+    };
+    tick();
+  });
 }
 
 function runWeb() {
@@ -125,20 +151,27 @@ function runDesktop(extra) {
   });
 }
 
-function main() {
+async function main() {
   if (FLAGS.has("--api-only")) {
     runApi();
+    const ok = await waitForUrl("http://127.0.0.1:8100/api/v1/health", "FastAPI", 90);
+    if (!ok) return shutdown(1);
     process.stdout.write("FastAPI on http://127.0.0.1:8100 (Ctrl-C to stop)\n");
     return;
   }
   if (FLAGS.has("--web-only")) {
     runWeb();
+    const ok = await waitForUrl("http://127.0.0.1:3000", "Next.js", 90);
+    if (!ok) return shutdown(1);
     process.stdout.write("Next.js on http://127.0.0.1:3000 (Ctrl-C to stop)\n");
     return;
   }
   if (FLAGS.has("--no-ui")) {
     runApi();
     runWeb();
+    const apiOk = await waitForUrl("http://127.0.0.1:8100/api/v1/health", "FastAPI", 90);
+    const webOk = apiOk && await waitForUrl("http://127.0.0.1:3000", "Next.js", 90);
+    if (!apiOk || !webOk) return shutdown(1);
     process.stdout.write("FastAPI on 8100, Next.js on 3000 (Ctrl-C to stop both)\n");
     return;
   }
@@ -151,6 +184,6 @@ function main() {
   runDesktop(FLAGS.has("--dev") ? ["--", "--dev"] : []);
 }
 
-if (require.main === module) main();
+if (require.main === module) main().catch((err) => { process.stderr.write(String(err && err.stack || err) + "\n"); shutdown(1); });
 
 module.exports = { children, shutdown, main };
