@@ -183,3 +183,16 @@ The Zod schema (`packages/schema/src/index.ts`) and Pydantic schema
 
 For authorised security testing and education. Do not deploy the generated
 vulnerable hosts to public networks.
+
+## Desktop app
+
+Instead of two terminals and a browser tab, open LabForge as its own window:
+
+```bash
+pnpm install
+pnpm desktop
+```
+
+It starts the engine and the interface on free ports, opens one window, and stops them when you
+close it. The first start builds the interface (a minute or two). It needs `uv` and `pnpm` on the
+machine. Docker is only needed to run labs and the app tells you when it is not running.

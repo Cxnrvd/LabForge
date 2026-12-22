@@ -1,0 +1,35 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>LabForge</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { margin: 0; height: 100vh; display: grid; place-items: center; font: 14px -apple-system, "Segoe UI", system-ui, sans-serif; background: #0e1116; color: #e6e8eb; }
+  @media (prefers-color-scheme: light) { body { background: #f6f7f9; color: #1b1f24; } }
+  main { max-width: 460px; padding: 24px; text-align: center; }
+  h1 { font-size: 20px; margin: 0 0 8px; letter-spacing: .02em; }
+  p { margin: 6px 0; opacity: .85; line-height: 1.5; }
+  .bar { height: 3px; margin: 18px auto 0; width: 180px; border-radius: 2px; background: currentColor; opacity: .15; overflow: hidden; position: relative; }
+  .bar::after { content: ""; position: absolute; inset: 0; width: 40%; background: currentColor; animation: slide 1.4s ease-in-out infinite; }
+  @keyframes slide { 0% { left: -40%; } 100% { left: 100%; } }
+  @media (prefers-reduced-motion: reduce) { .bar::after { animation: none; width: 100%; opacity: .5; } }
+  .err .bar { display: none; }
+  #detail { white-space: pre-wrap; font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 12px; text-align: left; max-height: 160px; overflow: auto; margin-top: 12px; opacity: .8; }
+  button { margin-top: 14px; padding: 6px 14px; border-radius: 6px; border: 1px solid currentColor; background: transparent; color: inherit; font: inherit; cursor: pointer; }
+</style>
+<main id="root" role="status" aria-live="polite">
+  <h1>LabForge</h1>
+  <p id="status">Starting</p>
+  <div class="bar" aria-hidden="true"></div>
+  <div id="detail"></div>
+  <button id="retry" hidden onclick="location.href='labforge://retry'">Try again</button>
+</main>
+<script>
+  window.setStatus = (text) => { document.getElementById("status").textContent = text; };
+  window.setError = (text, detail) => {
+    document.getElementById("root").className = "err";
+    document.getElementById("status").textContent = text;
+    document.getElementById("detail").textContent = detail || "";
+    document.getElementById("retry").hidden = false;
+  };
+</script>

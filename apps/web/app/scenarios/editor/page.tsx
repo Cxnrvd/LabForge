@@ -19,7 +19,7 @@ import { cn } from "@/lib/utils/cn";
 const sel = "h-9 w-full rounded-md border border-line bg-bg-1 px-2 text-sm";
 const area = "min-h-16 w-full rounded-md border border-line bg-bg-1 p-2 font-mono text-xs";
 
-export default function ScenarioEditorPage(): React.ReactElement {
+function ScenarioEditorPageInner(): React.ReactElement {
   const params = useSearchParams();
   const editId = params?.get("id") ?? null;
   const loaded = useQuery({ queryKey: ["scenario-spec", editId], queryFn: () => api.scenarioSpec(editId!), enabled: !!editId, retry: 0 });
@@ -198,4 +198,13 @@ function AddSlot({ existing, onAdd }: { existing: string[]; onAdd: (name: string
   const [n, setN] = React.useState("");
   const ok = /^[a-z][a-z0-9_]{0,31}$/.test(n) && !existing.includes(n) && !["lab", "seed", "hosts", "params"].includes(n);
   return <div className="flex items-end gap-2"><Label>New machine name<Input value={n} placeholder="mail" onChange={(e) => setN(e.target.value)} /></Label><Button size="sm" disabled={!ok} onClick={() => { onAdd(n); setN(""); }}>Add machine</Button></div>;
+}
+
+export default function ScenarioEditorPage(): React.ReactElement {
+  // useSearchParams needs a Suspense boundary for the production build to prerender the page.
+  return (
+    <React.Suspense fallback={null}>
+      <ScenarioEditorPageInner />
+    </React.Suspense>
+  );
 }

@@ -1,0 +1,175 @@
+"use strict";
+
+const { app, BrowserWindow, Menu, shell, dialog } = require("electron");
+const fs = require("node:fs");
+const path = require("node:path");
+const { Services } = require("./services");
+
+const SMOKE = process.argv.includes("--smoke");
+
+// A program started from the Dock or Start menu gets a short PATH. Add the usual homes of uv and pnpm.
+if (process.platform !== "win32") {
+  const home = process.env.HOME || "";
+  const extra = ["/opt/homebrew/bin", "/usr/local/bin", `${home}/.local/bin`, `${home}/.cargo/bin`, `${home}/Library/pnpm`];
+  process.env.PATH = [...extra, process.env.PATH || ""].join(path.delimiter);
+}
+
+let win = null;
+let services = null;
+let quitting = false;
+const logLines = [];
+
+function log(name, text) {
+  const line = `[${name}] ${text}`;
+  logLines.push(line);
+  if (logLines.length > 400) logLines.shift();
+  if (SMOKE || process.env.LABFORGE_DESKTOP_DEBUG) process.stdout.write(line.endsWith("\n") ? line : `${line}\n`);
+}
+
+function logFile() {
+  return path.join(app.getPath("userData"), "labforge-desktop.log");
+}
+
+function createWindow() {
+  win = new BrowserWindow({
+    width: 1440,
+    height: 900,
+    minWidth: 900,
+    minHeight: 600,
+    show: !SMOKE,
+    title: "LabForge",
+    backgroundColor: "#0e1116",
+    webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false },
+  });
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https?:\/\//.test(url)) void shell.openExternal(url);
+    return { action: "deny" };
+  });
+  // Keep the window on LabForge. Anything else opens in the normal browser.
+  win.webContents.on("will-navigate", (event, url) => {
+    if (url.startsWith("labforge://retry")) {
+      event.preventDefault();
+      void boot();
+      return;
+    }
+    if (services?.url && !url.startsWith(services.url) && !url.startsWith("file://")) {
+      event.preventDefault();
+      if (/^https?:\/\//.test(url)) void shell.openExternal(url);
+    }
+  });
+  win.on("closed", () => {
+    win = null;
+  });
+  void win.loadFile(path.join(__dirname, "splash.html"));
+}
+
+async function say(fn, ...args) {
+  if (!win || win.isDestroyed()) return;
+  await win.webContents.executeJavaScript(`window.${fn}(${args.map((a) => JSON.stringify(a)).join(",")})`).catch(() => undefined);
+}
+
+async function boot() {
+  if (services) services.stop();
+  services = new Services({
+    dataDir: null,
+    onStatus: (t) => void say("setStatus", t),
+    onLog: log,
+  });
+  try {
+    const url = await services.start([process.cwd(), path.resolve(__dirname, "..", "..", ".."), app.getAppPath()]);
+    if (!win || win.isDestroyed()) return url;
+    await win.loadURL(url);
+    return url;
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    fs.mkdirSync(path.dirname(logFile()), { recursive: true });
+    fs.writeFileSync(logFile(), logLines.join(""));
+    await say("setError", "LabForge could not start", `${message}\n\nLog: ${logFile()}`);
+    services.stop();
+    throw err;
+  }
+}
+
+function buildMenu() {
+  const mac = process.platform === "darwin";
+  const template = [
+    ...(mac ? [{ role: "appMenu" }] : []),
+    { label: "File", submenu: [mac ? { role: "close" } : { role: "quit" }] },
+    { role: "editMenu" },
+    {
+      label: "View",
+      submenu: [{ role: "reload" }, { role: "forceReload" }, { type: "separator" }, { role: "resetZoom" }, { role: "zoomIn" }, { role: "zoomOut" }, { type: "separator" }, { role: "togglefullscreen" }, { role: "toggleDevTools" }],
+    },
+    { role: "windowMenu" },
+    {
+      label: "Help",
+      submenu: [
+        {
+          label: "Show the log file",
+          click: () => {
+            fs.mkdirSync(path.dirname(logFile()), { recursive: true });
+            fs.writeFileSync(logFile(), logLines.join(""));
+            shell.showItemInFolder(logFile());
+          },
+        },
+      ],
+    },
+  ];
+  Menu.setApplicationMenu(Menu.buildFromTemplate(template));
+}
+
+async function smoke() {
+  // Start everything, load the real page, check it, and leave. Used to test the shell without clicking.
+  const result = { ok: false };
+  try {
+    const url = await boot();
+    const title = await win.webContents.executeJavaScript("document.title");
+    const health = await win.webContents.executeJavaScript(`fetch("/api/v1/health").then(r => r.status)`);
+    const ws = await win.webContents.executeJavaScript(`new Promise((res) => { const s = new WebSocket(location.origin.replace("http", "ws") + "/api/v1/labs/0/ws"); s.onerror = () => res("rejected-or-closed"); s.onclose = () => res("closed"); s.onopen = () => res("open"); setTimeout(() => res("timeout"), 4000); })`);
+    Object.assign(result, { ok: health === 200 && /labforge/i.test(title), url, title, health, websocket: ws });
+  } catch (err) {
+    result.error = err instanceof Error ? err.message : String(err);
+  }
+  process.stdout.write(`SMOKE ${JSON.stringify(result)}\n`);
+  quitting = true;
+  services?.stop();
+  app.exit(result.ok ? 0 : 1);
+}
+
+const gotLock = app.requestSingleInstanceLock();
+if (!gotLock && !SMOKE) {
+  app.quit();
+} else {
+  app.on("second-instance", () => {
+    if (win) {
+      if (win.isMinimized()) win.restore();
+      win.focus();
+    }
+  });
+  app.whenReady().then(async () => {
+    buildMenu();
+    createWindow();
+    if (SMOKE) return void smoke();
+    boot().catch(() => undefined);
+    app.on("activate", () => {
+      if (BrowserWindow.getAllWindows().length === 0) {
+        createWindow();
+        if (services?.url) void win.loadURL(services.url);
+        else void boot().catch(() => undefined);
+      }
+    });
+  });
+  app.on("window-all-closed", () => {
+    if (process.platform !== "darwin") app.quit();
+  });
+  app.on("before-quit", (event) => {
+    if (quitting) return;
+    quitting = true;
+    services?.stop();
+    void event;
+  });
+  process.on("uncaughtException", (err) => {
+    log("main", `uncaught: ${err.stack || err}\n`);
+    if (!SMOKE) dialog.showErrorBox("LabForge", String(err.message || err));
+  });
+}
