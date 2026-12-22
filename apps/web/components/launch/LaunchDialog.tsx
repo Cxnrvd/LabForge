@@ -76,6 +76,16 @@ export function LaunchDialog(): React.ReactElement {
     enabled: open,
     refetchInterval: open ? 10_000 : false,
   });
+  const providersQ = useQuery({
+    queryKey: ["host-providers"],
+    queryFn: () => api.hostProviders(),
+    enabled: open,
+    retry: 0,
+    refetchInterval: open ? 20_000 : false,
+  });
+  const providerInfo = new Map((providersQ.data?.providers ?? []).map((p) => [p.id, p]));
+  const better = (providersQ.data?.providers ?? []).find((p) => p.usable && p.recommended);
+  const selectedInfo = providerInfo.get(provider);
   const windowsCount = (topology?.nodes ?? []).filter((n) => String(n.config.os).startsWith("windows")).length;
   const dockerPreflight = useQuery({
     queryKey: ["host-preflight", windowsCount, totalRamForQuery(topology)],
@@ -222,15 +232,20 @@ export function LaunchDialog(): React.ReactElement {
         <section aria-label="Provider" className="grid gap-2 sm:grid-cols-3">
           {PROVIDERS.map((p) => {
             const active = provider === p.id;
+            const info = providerInfo.get(p.id);
+            const blocked = info !== undefined && !info.usable;
             return (
               <button
                 key={p.id}
                 type="button"
                 onClick={() => setMeta({ provider: p.id })}
                 aria-pressed={active}
+                disabled={blocked && !active}
                 className={cn(
                   "rounded-xl border p-3 text-left transition-colors",
                   active ? "border-foreground bg-muted" : "border-border hover:bg-muted/60",
+                  blocked && "opacity-60",
+                  blocked && !active && "cursor-not-allowed hover:bg-transparent",
                 )}
               >
                 <div className="flex items-center gap-2 text-sm font-semibold">
@@ -242,11 +257,29 @@ export function LaunchDialog(): React.ReactElement {
                     </span>
                   )}
                 </div>
-                <div className="mt-1 text-xs text-muted-foreground">{p.hint}</div>
+                <div className="mt-1 text-xs text-muted-foreground">{blocked && info?.reason ? `Not available here: ${info.reason}` : p.hint}</div>
               </button>
             );
           })}
         </section>
+
+        {selectedInfo && !selectedInfo.usable && (
+          <div role="alert" className="flex flex-wrap items-center gap-2 rounded-xl border border-border bg-muted/60 p-3 text-sm">
+            <AlertTriangle className="h-4 w-4 text-amber-500" aria-hidden />
+            <span className="flex-1">
+              {selectedInfo.name} cannot run labs on this computer yet.
+              {selectedInfo.fix ? <> Fix: <code className="font-mono text-xs">{selectedInfo.fix}</code></> : null}
+            </span>
+            {better && better.id !== provider && (
+              <Button size="sm" variant="outline" onClick={() => setMeta({ provider: better.id as Provider })}>
+                Use {better.name}
+              </Button>
+            )}
+            <Button size="sm" variant="ghost" onClick={() => void api.hostProviders(true).then(() => providersQ.refetch())}>
+              Check again
+            </Button>
+          </div>
+        )}
 
         <section aria-label="Machines">
           <div className="mb-2 flex items-baseline justify-between">

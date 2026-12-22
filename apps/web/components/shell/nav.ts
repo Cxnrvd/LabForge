@@ -3,6 +3,8 @@ import {
   Activity,
   Bug,
   Building2,
+  Brush,
+  ClipboardCheck,
   Disc3,
   FlaskConical,
   HeartPulse,
@@ -81,6 +83,7 @@ export const NAV: NavGroup[] = [
       { label: "Health checks", href: "/health-checks", Icon: HeartPulse },
       { label: "Detection coverage", href: "/detection-coverage", Icon: Radar },
       { label: "Audit log", href: "/audit-log", Icon: ScrollText },
+      { label: "Workshops", href: "/workshops", Icon: ClipboardCheck },
     ],
   },
   {
@@ -90,6 +93,7 @@ export const NAV: NavGroup[] = [
       { label: "Settings", href: "/settings", Icon: Settings },
       { label: "Setup guide", href: "/onboard", Icon: ListChecks },
       { label: "System check", href: "/doctor", Icon: Stethoscope },
+      { label: "Clean up", href: "/cleanup", Icon: Brush },
     ],
   },
 ];

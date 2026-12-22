@@ -36,9 +36,12 @@ export function DetectionLine({ run }: { run: AtomicRun }): React.ReactElement {
   }
   if (d.state === "not-detected") {
     return (
-      <p className="text-sm font-medium text-err-fg">
-        Not detected{d.other_alerts ? `. Wazuh raised ${d.other_alerts} other alert${d.other_alerts === 1 ? "" : "s"} on this machine, none for ${run.technique}` : ""}
-      </p>
+      <div>
+        <p className="text-sm font-medium text-err-fg">
+          Not detected{d.other_alerts ? `. Wazuh raised ${d.other_alerts} other alert${d.other_alerts === 1 ? "" : "s"} on this machine, none for ${run.technique}` : ""}
+        </p>
+        {d.why && <p className="mt-1 text-[13px] text-ink-dim">Why: {d.why.message}</p>}
+      </div>
     );
   }
   if (d.state === "no-source") return <p className="text-sm text-ink-dim">This lab has no Wazuh manager, so detection cannot be checked.</p>;

@@ -632,6 +632,26 @@ def build_phases(
     return BuildPhases(per_vm=per_vm, overall=snap.get("phase", "unknown"))
 
 
+@router.get("/{lab_id}/health-detail")
+def lab_health_detail(
+    lab_id: LabId,
+    session: Annotated[Session, Depends(get_session)],
+) -> dict[str, object]:
+    """Which container is ready, still starting or stuck, and how long a slow role usually takes."""
+    from labforge_core.services import lab_health
+
+    lab = session.get(Lab, lab_id)
+    if lab is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={"detail": f"Lab {lab_id} not found", "code": "not_found"},
+        )
+    workspace = _resolve_workspace(lab)
+    if not docker_runtime.is_docker_workspace(workspace):
+        return {"kind": "vm", "services": [], "counts": {}}
+    return {"kind": "docker", **lab_health.detail(workspace)}
+
+
 @router.get("/{lab_id}/topology", response_model=LabConfig)
 def get_lab_topology(
     lab_id: LabId,
