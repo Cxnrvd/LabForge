@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const script = path.resolve(here, "..", "bin", "labforge.js");
@@ -30,7 +30,7 @@ test("--help is the same as -h", () => {
 });
 
 test("the module exports children and shutdown for pid tracking", async () => {
-  const mod = await import(path.resolve(script).replace(/\\/g, "/"));
+  const mod = await import(pathToFileURL(path.resolve(script)).href);
   assert.ok(mod.children instanceof Set);
   assert.equal(typeof mod.shutdown, "function");
 });
