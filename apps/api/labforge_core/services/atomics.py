@@ -213,6 +213,21 @@ def parse_agents(text: str) -> dict[str, str]:
     return out
 
 
+def siem_agents(workspace: Path, *, use_docker: bool = True) -> list[dict[str, str]]:
+    """Agents the Wazuh manager knows, as ``[{"name", "status"}]``. Empty when the lab has no manager
+    or it cannot be asked. The manager itself is left out."""
+    manager = wazuh_host(workspace)
+    if manager is None:
+        return []
+    try:
+        proc = machine_ops._run(workspace, manager, "/var/ossec/bin/agent_control -l 2>/dev/null\n", use_docker=use_docker, timeout=30)
+    except MachineOpError:
+        return []
+    if proc.returncode != 0:
+        return []
+    return [{"name": n, "status": st} for n, st in parse_agents(proc.stdout or "").items() if not n.endswith("(server)")]
+
+
 def explain_miss(record: dict[str, Any], alerts: list[dict[str, Any]],
                  agents: dict[str, str] | None = None) -> dict[str, str]:
     """Why a test shows as not detected: ``{"cause": code, "message": plain words}``."""

@@ -204,7 +204,7 @@ _ROLES: tuple[DockerRole, ...] = (
         build_dir="wazuh-secadmin",
         environment={"INDEXER_HOST": "{peer:wazuh-indexer}", "JAVA_HOME": "/usr/share/wazuh-indexer/jdk"},
         volumes=("./wazuh-certs:/certs",),
-        healthcheck=_hc("test -f /certs/.secadmin-ready", interval=5, retries=40, start=5),
+        healthcheck=_hc("test -f /certs/.secadmin-ready", interval=5, retries=120, start=5),
         depends_on=("wazuh-indexer", "wazuh-certgen"),
         note="Not integration-tested against a live Docker engine.",
     ),
@@ -218,9 +218,18 @@ _ROLES: tuple[DockerRole, ...] = (
             "INDEXER_PASSWORD": "admin",
             "FILEBEAT_SSL_VERIFICATION_MODE": "none",
         },
+        # Besides "authd is up", this puts the 'default' agent group back if wazuh-db lost it
+        # (its folder exists but the database has no row, so every agent stays "Unknown" and
+        # the manager logs "Unable to find the id of the group 'default'"). It is a no-op when
+        # the group is there.
         healthcheck=_hc(
-            "/var/ossec/bin/wazuh-control status | grep -q 'wazuh-authd is running'",
-            interval=5, retries=40, start=15,
+            "/var/ossec/bin/wazuh-control status | grep -q 'wazuh-authd is running' && "
+            "{ /var/ossec/bin/agent_groups -l 2>/dev/null | grep -qw default || "
+            "{ cd /var/ossec/etc/shared && { [ -d default ] && mv default default.lf-old; "
+            "/var/ossec/bin/agent_groups -a -g default -q >/dev/null 2>&1; "
+            "[ -d default.lf-old ] && cp -an default.lf-old/. default/ 2>/dev/null; "
+            "rm -rf default.lf-old; true; }; }; }",
+            interval=5, retries=60, start=15,
         ),
         depends_on=("wazuh-indexer", "wazuh-secadmin"),
         note="Needs a Wazuh indexer and dashboard to be useful; wired to both for the "

@@ -780,6 +780,9 @@ export const useTopologyStore = create<TopologyState>()(
             node.config.ip = p.finalIp;
             if (p.os) node.config.os = p.os as TopologyNode["config"]["os"];
             node.config.roles = [...p.roles];
+            if (p.attach_packs !== false && p.packs?.length) {
+              node.config.packs = p.packs.map((x) => ({ id: x.id, params: { ...x.params } }));
+            }
             made.push(node.id);
             return toFlowNode(node);
           });

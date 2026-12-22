@@ -99,7 +99,8 @@ class CatalogOverride(SQLModel, table=True):
 def get_engine():
     settings = get_settings()
     is_sqlite = settings.database_url.startswith("sqlite")
-    connect_args = {"check_same_thread": False} if is_sqlite else {}
+    # timeout: wait up to 30 s for a writer instead of failing at once with "database is locked".
+    connect_args = {"check_same_thread": False, "timeout": 30} if is_sqlite else {}
     # The dashboard polls several endpoints (labs list, heartbeat, build/log,
     # node-log x N, wifi-scenario) every few seconds across multiple open
     # tabs. SQLAlchemy's default pool (5 + 10 overflow = 15) is sized for a
@@ -111,7 +112,36 @@ def get_engine():
     # api/routers/labs.py. SQLite file connections are cheap, so a larger
     # pool here costs little even when unused.
     pool_kwargs = {"pool_size": 20, "max_overflow": 20} if is_sqlite else {}
-    return create_engine(settings.database_url, echo=False, connect_args=connect_args, **pool_kwargs)
+    engine = create_engine(settings.database_url, echo=False, connect_args=connect_args, **pool_kwargs)
+    if is_sqlite:
+        _tune_sqlite(engine)
+    return engine
+
+
+def _tune_sqlite(engine) -> None:
+    """Write-ahead logging lets readers and one writer work at the same time, which is what a
+    dashboard polling many endpoints while heartbeats arrive needs. Without it a heartbeat write
+    blocks every read and the API reports 'database is locked' under load."""
+    from sqlalchemy import event
+
+    @event.listens_for(engine, "connect")
+    def _on_connect(dbapi_connection, _record) -> None:
+        cur = dbapi_connection.cursor()
+        try:
+            cur.execute("PRAGMA journal_mode=WAL")
+            cur.execute("PRAGMA synchronous=NORMAL")
+            cur.execute("PRAGMA busy_timeout=30000")
+        finally:
+            cur.close()
+
+
+def purge_lab_rows(session: Session, lab_id: int) -> None:
+    """Remove everything keyed on a lab id. SQLite hands a deleted lab's id to the next lab, so
+    rows left behind would show up as that lab's own history."""
+    from sqlalchemy import delete
+
+    session.exec(delete(LabHeartbeat).where(LabHeartbeat.lab_id == lab_id))  # type: ignore[call-overload,arg-type]
+    session.exec(delete(EventRecord).where(EventRecord.lab_id == lab_id))  # type: ignore[call-overload,arg-type]
 
 
 def create_db_and_tables() -> None:

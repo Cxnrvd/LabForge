@@ -244,6 +244,9 @@ def wclient(tmp_path, monkeypatch, db):
 
     monkeypatch.setattr(workspace, "root", lambda: tmp_path)
     monkeypatch.setattr(images, "engine_up", lambda: False)
+    from labforge_core.services import workshop
+
+    monkeypatch.setattr(workshop, "_provider_choice", lambda: ({"docker": True}, "docker"))
     app = FastAPI()
     app.include_router(workshops_router.router, prefix="/api/v1")
     app.dependency_overrides[get_session] = lambda: db
@@ -333,3 +336,30 @@ def test_selftest_topology_is_valid():
 
 def test_selftest_topology_does_not_use_a_common_lab_subnet():
     assert selftest.topology().network_cidr == "10.99.99.0/24"
+
+
+def test_workshop_plans_for_a_provider_this_computer_can_run(wclient, monkeypatch):
+    """A VM template on a computer with only Docker is planned as Docker, so no VM boxes are fetched."""
+    from labforge_core.services import images, workshop
+
+    monkeypatch.setattr(workshop, "_provider_choice", lambda: ({"docker": True, "virtualbox": False}, "docker"))
+    seen: list[str] = []
+    real = images.plan
+
+    def spy(topo):
+        seen.append(topo.provider.value)
+        return real(topo)
+
+    monkeypatch.setattr(images, "plan", spy)
+    wid = wclient.post("/api/v1/workshops", json={"name": "W", "items": [{"kind": "template", "ref": "basic-ad"}]}).json()["id"]
+    wclient.get(f"/api/v1/workshops/{wid}/check")
+    assert seen and set(seen) == {"docker"}
+
+
+def test_workshop_memory_uses_the_docker_limit_when_it_is_lower(wclient, monkeypatch):
+    from labforge_core.services import preflight
+
+    monkeypatch.setattr(preflight, "docker_memory_mb", lambda: 2048)
+    wid = wclient.post("/api/v1/workshops", json={"name": "W", "items": [{"kind": "template", "ref": "malware-triage-lab"}]}).json()["id"]
+    chk = wclient.get(f"/api/v1/workshops/{wid}/check").json()
+    assert chk["ram_basis"] == "docker" and chk["host"]["ram_total_mb"] == 2048

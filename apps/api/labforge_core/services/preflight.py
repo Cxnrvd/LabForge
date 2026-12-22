@@ -7,6 +7,8 @@ exact thing to do, so the UI can show it before the user presses Build.
 
 from __future__ import annotations
 
+import contextlib
+import os
 import shutil
 import subprocess
 import time
@@ -83,9 +85,16 @@ def kvm_in_docker() -> bool | None:
             have = docker_runtime._run(["docker", "image", "inspect", image], timeout=10)
             if have.returncode != 0:
                 docker_runtime._run(["docker", "pull", "-q", image], timeout=120)
-            proc = docker_runtime._run(
-                ["docker", "run", "--rm", "--device", "/dev/kvm", image, "true"], timeout=60
-            )
+            probe_name = f"labforge-kvm-probe-{os.getpid()}"
+            try:
+                proc = docker_runtime._run(
+                    ["docker", "run", "--rm", "--name", probe_name, "--device", "/dev/kvm", image, "true"], timeout=60
+                )
+            finally:
+                # When the device is missing, Docker can fail after creating the container and --rm
+                # never fires (seen on Docker Desktop for Windows). Remove it by name, always.
+                with contextlib.suppress(OSError, subprocess.TimeoutExpired):
+                    docker_runtime._run(["docker", "rm", "-f", probe_name], timeout=20)
             err = (proc.stderr or "").lower()
             if proc.returncode == 0:
                 result = True

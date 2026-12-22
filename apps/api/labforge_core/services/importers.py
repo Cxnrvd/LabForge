@@ -124,36 +124,42 @@ def parse_vagrant(text: str) -> list[dict[str, Any]]:
 
 
 def parse_nmap(text: str) -> list[dict[str, Any]]:
-    from labforge_core.packs import get_registry
+    from labforge_core.services import scan_match
 
     known = _known_roles()
-    packs = get_registry().packs
     root = ET.fromstring(text)  # stdlib: external entities are not resolved
     out = []
     for h in root.findall("host"):
         addr = next((a.get("addr") for a in h.findall("address") if a.get("addrtype") == "ipv4"), None)
         name = next((n.get("name") for n in h.findall("hostnames/hostname") if n.get("name")), None)
         ports: set[int] = set()
-        words, suggested = "", None
+        words = ""
+        services: list[dict[str, Any]] = []
         for p in h.findall("ports/port"):
             st = p.find("state")
             if st is None or st.get("state") != "open" or not (p.get("portid") or "").isdigit():
                 continue
-            ports.add(int(p.get("portid", "0")))
+            port = int(p.get("portid", "0"))
+            ports.add(port)
             svc = p.find("service")
             if svc is not None:
                 words += f" {svc.get('name', '')} {svc.get('product', '')}"
-                prod, ver = (svc.get("product") or "").lower(), (svc.get("version") or "").lower()
-                for cand in (f"{prod.split()[0]}-{ver}" if prod and ver else "", f"{'apache' if 'apache' in prod else prod.split()[0] if prod else ''}-{ver}"):
-                    if cand.strip("-") and cand in packs:
-                        suggested = cand
+                services.append({
+                    "port": port, "name": svc.get("name", ""), "product": svc.get("product", ""),
+                    "version": svc.get("version", ""), "cpes": [c.text or "" for c in svc.findall("cpe")],
+                })
+            else:
+                services.append({"port": port})
         if not ports:
             continue
+        match = scan_match.match_host(services)
         osm = h.find("os/osmatch")
         os_ = _os_from_words(osm.get("name", "") if osm is not None else "")
         roles = [r for r in dict.fromkeys(_PORT_ROLE[p] for p in sorted(ports) if p in _PORT_ROLE) if r in known] or _roles(words, known)
+        first = match["packs"][0]["id"] if match["packs"] else None
         out.append(_row(name or addr or "host", addr, os_ or ("windows_10" if 445 in ports and 22 not in ports else "ubuntu_2204"), roles, words, ports,
-                        open_ports=sorted(ports), suggested_pack=suggested))
+                        open_ports=sorted(ports), suggested_pack=first, packs=match["packs"],
+                        scan_status=match["status"], services=match["services"]))
     return out
 
 

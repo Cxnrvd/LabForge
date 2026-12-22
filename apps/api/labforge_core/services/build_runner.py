@@ -49,7 +49,7 @@ from typing import cast
 from labforge_schema import LabConfig, Provider
 from sqlmodel import Session, select
 
-from labforge_core.models import Lab
+from labforge_core.models import Lab, purge_lab_rows
 from labforge_core.services import (
     boxes,
     docker_runtime,
@@ -535,6 +535,9 @@ def start_build_detailed(
         session.add(lab)
         session.commit()
         session.refresh(lab)
+        # An older lab may have left rows under this id (ids are reused). Start clean.
+        purge_lab_rows(session, lab.id or 0)
+        session.commit()
         # Immutable workspace key: the lab id. The name only decorates it.
         workspace = root / f"{slug}-{lab.id}"
         lab.workspace_path = str(workspace)
@@ -1226,6 +1229,7 @@ def destroy_lab(lab: Lab, session: Session, *, force: bool = False) -> None:
                 session.commit()
                 raise DestroyFailed(error)
             shutil.rmtree(workspace, ignore_errors=True)
+        purge_lab_rows(session, lab_id)
         session.delete(lab)
         session.commit()
     with _LAB_LOCKS_GUARD:
