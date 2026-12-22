@@ -230,6 +230,10 @@ def catalog() -> dict[str, Spec]:
 
 def _build_catalog() -> dict[str, Spec]:
     specs: dict[str, Spec] = {}
+    # A Windows base is a known image even if no bundled template uses it yet, so an ad-hoc lab
+    # with a Windows node still lists it (and sizes its download) in list_images and in the plan.
+    for base_id, (_tag, label) in WINDOWS_BASES.items():
+        specs[base_id] = Spec(base_id, "windows-base", f"{label} base", "dockurr/windows")
     for template in list_templates():
         if template.provider.value != "docker":
             continue  # VM boxes are listed from _box_requirements, never as Docker images
@@ -238,8 +242,9 @@ def _build_catalog() -> dict[str, Spec]:
                 if image_id.startswith(("box:", "vm:")):
                     continue
                 kind = "windows-base" if image_id in WINDOWS_BASES else "docker"
-                name, tag = (WINDOWS_BASES[image_id][1] + " base", "dockurr/windows") if kind == "windows-base" else _split_ref(image_id)
-                spec = specs.setdefault(image_id, Spec(image_id, kind, name, tag, custom=name.startswith("labforge/")))
+                name, tag_val = (WINDOWS_BASES[image_id][1] + " base", "dockurr/windows") if kind == "windows-base" else _split_ref(image_id)
+                tag_value: str = tag_val or ""
+                spec = specs.setdefault(image_id, Spec(image_id, kind, name, tag_value, custom=name.startswith("labforge/")))
                 spec.used_by.add(template.id)
     return specs
 

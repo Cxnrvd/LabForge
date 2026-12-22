@@ -11,7 +11,7 @@ import logging
 import os
 import re
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Annotated
@@ -126,7 +126,42 @@ def list_labs(
     rows = session.exec(
         select(Lab).order_by(Lab.updated_at.desc()).offset(offset).limit(limit)
     ).all()
+    _reconcile_stale_statuses(session, rows)
     return [LabSummary.model_validate(r, from_attributes=True) for r in rows]
+
+
+def _reconcile_stale_statuses(session: Session, rows: Sequence[Lab]) -> None:
+    """Promote a lab out of "stopped" or "building" when its containers are actually running.
+
+    A Windows guest install takes a long time, during which something earlier in the session
+    may have set a stale status (an interrupted halt, a cancelled teardown); this makes /labs
+    self-heal without waiting for the next /build/status poll.
+    """
+    from labforge_core.services import docker_runtime
+    from labforge_core.services.build_runner import read_build_status
+
+    changed = False
+    for lab in rows:
+        if not lab.workspace_path or lab.status not in ("stopped", "building"):
+            continue
+        workspace = Path(lab.workspace_path)
+        if not workspace.exists():
+            continue
+        if lab.status == "building":
+            snap = read_build_status(workspace)
+            if snap["phase"] == "succeeded":
+                lab.status = "running"
+                lab.updated_at = datetime.now(UTC)
+                session.add(lab)
+                changed = True
+                continue
+        if lab.status == "stopped" and docker_runtime.running_count(workspace) > 0:
+            lab.status = "running"
+            lab.updated_at = datetime.now(UTC)
+            session.add(lab)
+            changed = True
+    if changed:
+        session.commit()
 
 
 @router.post(
