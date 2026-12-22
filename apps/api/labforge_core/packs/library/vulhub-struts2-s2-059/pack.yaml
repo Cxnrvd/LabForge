@@ -1,6 +1,6 @@
 id: vulhub-struts2-s2-059
 kind: cve
-title: 'Struts2: s2-059'
+title: 'Apache Struts 2 2.5.16: S2-059 (CVE-2018-11776)'
 description: 'The Vulhub environment for CVE-2018-11776, CVE-2019-0230 (Struts2):
   a container running the vulnerable release (vulhub/struts2:2.5.16) with its published
   port 8080.'

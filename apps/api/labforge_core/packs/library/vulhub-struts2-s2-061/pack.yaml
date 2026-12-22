@@ -1,6 +1,6 @@
 id: vulhub-struts2-s2-061
 kind: cve
-title: 'Struts2: s2-061'
+title: 'Apache Struts 2 2.5.25: S2-061 (CVE-2020-17530)'
 description: 'The Vulhub environment for CVE-2020-17530 (Struts2): a container running
   the vulnerable release (vulhub/struts2:2.5.25) with its published port 8080.'
 cves:

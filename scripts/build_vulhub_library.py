@@ -24,6 +24,7 @@ from pathlib import Path
 import yaml
 
 from labforge_core.services import vulhub_import
+from vulhub_titles import nice_title
 
 LIBRARY = Path(__file__).resolve().parent.parent / "apps" / "api" / "labforge_core" / "packs" / "library"
 ACCEPT = ",".join([
@@ -104,6 +105,8 @@ def main() -> int:
             "The check only proves the service is listening; read the Vulhub page for the request that shows the flaw."
         )
         data["tags"] = ["vulhub"]
+        parts_path = e["path"].split("/")
+        data["title"] = nice_title(parts_path[0], parts_path[-1], list(spec.cves), image)
         folder.mkdir()
         (folder / "pack.yaml").write_text(yaml.safe_dump(data, sort_keys=False, allow_unicode=True), encoding="utf-8")
         written.append(spec.id)
