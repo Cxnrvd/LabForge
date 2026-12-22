@@ -245,7 +245,7 @@ def explain_miss(record: dict[str, Any], alerts: list[dict[str, Any]],
         return {"cause": "agent_silent", "message": f"The manager has alerts, but none from {host}. Its agent is probably not connected."}
     after = [a for a in from_host if a["time"] >= start]
     if not after:
-        return {"cause": "host_quiet", "message": f"{host} has sent no alerts since the test started. The agent may be stuck, or the manager is behind."}
+        return {"cause": "host_quiet", "message": f"{host} has sent alerts before, but none since the test started. Wazuh's default rules probably do not cover this command, so it raised nothing. Try a technique that writes to the auth or system log, add a rule, or check the agent is still connected."}
     return {"cause": "no_rule_match", "message": f"The agent works ({len(after)} alerts from {host} since the test), but none name {technique}. The test ran, and your rules do not cover it."}
 
 
