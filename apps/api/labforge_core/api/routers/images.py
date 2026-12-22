@@ -16,6 +16,7 @@ from labforge_core.api.rate_limit import rate_limited
 from labforge_core.api.security import require_agent_token
 from labforge_core.models import Lab, get_session
 from labforge_core.services import compose_generator, docker_runtime, images
+from labforge_core.services import local_images as _local_images
 from labforge_core.services.template_loader import TemplateNotFound
 
 router = APIRouter(prefix="/images", tags=["images"])
@@ -142,3 +143,23 @@ def remove(image_id: str) -> None:
         images.remove(image_id)
     except images.ImageError as exc:
         raise _http(exc) from exc
+
+
+# ---------------------------------------------------------------- user-placed local images
+
+
+@router.get("/local")
+def local_catalog() -> dict[str, Any]:
+    """Files the user has placed under ``<data_dir>/images``, grouped by kind.
+
+    The folder is created on first call (with a README and empty subfolders), so an answer of
+    zero count means the user has not dropped anything in yet.
+    """
+    return _local_images.catalog()
+
+
+@router.post("/local/refresh", dependencies=_AUTH)
+def refresh_local() -> dict[str, Any]:
+    """Re-read the folder from disk now (bypassing the 15 s cache)."""
+    _local_images.scan(force=True)
+    return _local_images.catalog()

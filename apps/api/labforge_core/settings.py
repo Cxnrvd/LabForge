@@ -9,6 +9,16 @@ from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
+def default_data_dir() -> Path:
+    """The heavy-data root: images the user placed by hand, workspaces when the user opts in,
+    and caches. Visible folder in the home directory so the user can find it.
+
+    Override with ``LABFORGE_DATA_DIR`` (for example ``D:\\LabForge`` to keep everything heavy
+    on a larger drive). The folder is created lazily on first use.
+    """
+    return Path.home() / "LabForge"
+
+
 def default_workspace_root() -> Path:
     """Where lab folders go when LABFORGE_WORKSPACE_ROOT is not set.
 
@@ -21,6 +31,15 @@ def default_workspace_root() -> Path:
     if (repo / ".git").exists() and (repo / "packages" / "schema").exists():
         return repo / ".labforge" / "workspaces"
     return Path.home() / ".labforge" / "workspaces"
+
+
+def default_images_dir() -> Path:
+    """User-placed bootable media root: ISOs, Vagrant boxes, OVAs, saved Docker images.
+
+    Subfolders are isos/, vagrant-boxes/, vmware/, virtualbox/, vulnhub/, docker/. Created on
+    first access by ``services/local_images.py``.
+    """
+    return default_data_dir() / "images"
 
 
 class Settings(BaseSettings):
@@ -68,6 +87,13 @@ class Settings(BaseSettings):
     # in-app Build Lab flow. Same default as the agent CLI so workspaces
     # show up consistently regardless of who triggered the build.
     workspace_root: Path = Field(default_factory=lambda: default_workspace_root())
+
+    # One parent for everything heavy on disk: images the user placed, future dockur ISO caches,
+    # future snapshot stores. Defaults to ``~/LabForge``; set ``LABFORGE_DATA_DIR=D:\\LabForge``
+    # (for example) to keep everything on another drive. Sub-paths resolve under this.
+    data_dir: Path = Field(default_factory=lambda: default_data_dir())
+    # User-placed bootable media. If unset, resolves to ``<data_dir>/images``.
+    images_dir: Path = Field(default_factory=lambda: default_images_dir())
 
     # Vagrant box handling. ``box_overrides`` maps an OS id to a box name, e.g.
     # LABFORGE_BOX_OVERRIDES='{"windows_10": "myorg/win10-lab"}'. With
