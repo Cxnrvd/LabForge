@@ -1,0 +1,24 @@
+attack_technique: T1078
+display_name: Valid Accounts
+atomic_tests:
+  - name: Sign in over SSH with a known password
+    description: Signs in to this machine over SSH with an account and password, the way an attacker uses a stolen login. The default is the lab's own user. The sign-in opens and closes a session in the auth log.
+    supported_platforms: [linux]
+    executor:
+      name: sh
+      elevation_required: true
+      command: |
+        printf '#!/bin/sh\necho %s\n' '#{password}' > /tmp/lf-askpass.sh
+        chmod +x /tmp/lf-askpass.sh
+        SSH_ASKPASS=/tmp/lf-askpass.sh SSH_ASKPASS_REQUIRE=force ssh -o StrictHostKeyChecking=no -o PreferredAuthentications=password -o PubkeyAuthentication=no -o NumberOfPasswordPrompts=1 -o ConnectTimeout=5 #{username}@127.0.0.1 'id; hostname'
+      cleanup_command: |
+        rm -f /tmp/lf-askpass.sh
+    input_arguments:
+      username:
+        description: The account to sign in as
+        type: string
+        default: jdoe
+      password:
+        description: Its password (the lab default for the account-compromise lab)
+        type: string
+        default: password123

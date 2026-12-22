@@ -50,7 +50,8 @@ packages = ["labforge_core"]
 line-length = 100
 target-version = "py312"
 # Container-side role scripts: standalone programs that ship into Docker images.
-extend-exclude = ["labforge_core/docker_roles"]
+# Pack folders hold vendored demo applications (from Vulhub) that must stay as published.
+extend-exclude = ["labforge_core/docker_roles", "labforge_core/packs/library/*/docker/files"]
 
 [tool.ruff.lint]
 select = [
@@ -92,6 +93,7 @@ markers = [
 
 [tool.mypy]
 python_version = "3.12"
+exclude = ["labforge_core/packs/library/.*/docker/files/"]
 strict = false
 # Several ``# type: ignore`` comments cover platform-only symbols
 # (signal.CTRL_BREAK_EVENT on Windows, etc.) — keeping them flagged as

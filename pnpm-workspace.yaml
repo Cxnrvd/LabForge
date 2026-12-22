@@ -1,3 +1,10 @@
 packages:
   - "apps/*"
   - "packages/*"
+
+# Newer pnpm no longer runs dependency install scripts unless they are listed. Electron needs its
+# script to download the app binary.
+onlyBuiltDependencies:
+  - electron
+  - esbuild
+  - sharp

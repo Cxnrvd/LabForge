@@ -1,0 +1,20 @@
+attack_technique: T1136.001
+display_name: Create Account - Local Account
+atomic_tests:
+  - name: Create a local user
+    description: Adds a new local account with a locked password, the way an attacker keeps a way back in. The cleanup deletes it.
+    supported_platforms: [linux]
+    executor:
+      name: sh
+      elevation_required: true
+      command: |
+        useradd -m -s /bin/sh #{username}
+        passwd -l #{username}
+        tail -n 2 /etc/passwd
+      cleanup_command: |
+        userdel -r #{username} 2>/dev/null || true
+    input_arguments:
+      username:
+        description: The new account name
+        type: string
+        default: lf-atomic-user

@@ -54,7 +54,7 @@ def test_curated_endpoint_matches_the_lookup_module():
     assert ids == set(cve_lookup.list_known_cves())
     by_id = {r["cve_id"]: r for r in rows}
     assert by_id["CVE-2021-44228"]["fully_provisioned"] is True
-    assert by_id["CVE-2020-1472"]["fully_provisioned"] is False
+    assert by_id["CVE-2019-0708"]["fully_provisioned"] is False
 
 
 def test_script_endpoint_returns_the_real_curated_script_not_a_guess():
@@ -66,9 +66,9 @@ def test_script_endpoint_returns_the_real_curated_script_not_a_guess():
     assert real["known"] is True and real["fully_provisioned"] is True
     assert "log4j-core-2.14.1.jar" in real["script"]
 
-    notes_only = client.get("/api/v1/cves/CVE-2020-1472/script").json()
+    notes_only = client.get("/api/v1/cves/CVE-2019-0708/script").json()
     assert notes_only["known"] is True and notes_only["fully_provisioned"] is False
-    assert "zerologon" in notes_only["script"].lower()
+    assert "bluekeep" in notes_only["script"].lower()
 
     unknown = client.get("/api/v1/cves/CVE-1999-9999/script").json()
     assert unknown["known"] is False and unknown["fully_provisioned"] is False

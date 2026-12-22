@@ -16,11 +16,11 @@ exposes:
   label: Nginx
 platforms:
   docker:
-    image: vulhub/nginx@sha256:724aaf6576b38998fc3cb942561ee9860dda585be6f3527b214fe5ad182bba17
     ports:
     - 8080
     - 8081
     - 8082
+    build: docker
 verify:
 - type: tcp
   name: Listening on 8080
