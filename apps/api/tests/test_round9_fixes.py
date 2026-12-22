@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
+from pathlib import Path
 
 from labforge_core.api.routers.labs import _reconcile_stale_statuses
 from labforge_core.models.db import Lab
@@ -61,3 +62,21 @@ def test_a_lab_with_no_workspace_is_left_alone(tmp_path):
     lab = Lab(status="stopped", workspace_path=str(tmp_path / "no-such"))
     _reconcile_stale_statuses(FakeSession(), [lab])
     assert lab.status == "stopped"
+
+
+def test_daemon_counts_installing_windows_as_live():
+    from labforge_agent import daemon
+
+    # Fake out the compose ps so we exercise the derivation alone.
+    fake_rows = [{"State": "running", "Health": "", "Service": "win", "Name": "p-win-1", "Image": "dockurr/windows:latest"}]
+    from unittest.mock import patch
+
+    with (
+        patch.object(daemon, "_compose_project", return_value="p"),
+        patch.object(daemon, "_windows_ready", return_value=False),
+        patch.object(daemon.subprocess, "run") as run,
+    ):
+        run.return_value = type("P", (), {"returncode": 0, "stdout": "\n".join(__import__("json").dumps(r) for r in fake_rows), "stderr": ""})
+        lab_status, vms = daemon._compose_status(Path("/tmp"))
+    assert vms[0]["state"] == "installing"
+    assert lab_status == "partial"

@@ -200,6 +200,7 @@ def get_lab(
             status_code=status.HTTP_404_NOT_FOUND,
             detail={"detail": f"Lab {lab_id} not found", "code": "not_found"},
         )
+    _reconcile_stale_statuses(session, [row])
     return LabSummary.model_validate(row, from_attributes=True)
 
 
@@ -383,6 +384,7 @@ def _lookup_lab(lab_id: int) -> Lab:
         lab = session.get(Lab, lab_id)
         if lab is None:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Lab not found")
+        _reconcile_stale_statuses(session, [lab])
         session.expunge(lab)
         return lab
 
