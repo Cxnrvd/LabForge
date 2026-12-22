@@ -39,3 +39,31 @@ def test_a_missing_or_wrong_file_blocks_the_build_with_a_clear_message(tmp_path,
     monkeypatch.setattr(preflight, "run", lambda **kw: {"checks": []})
     code, message = preflight.blocking_problem(_win([f"custom-iso@{tmp_path / 'nope.iso'}"]))
     assert code == "custom_iso_missing" and "Nothing was built" in message
+
+
+def test_windows_style_iso_paths_pass_the_role_check():
+    from labforge_schema import topology as t
+    from labforge_schema.topology import NodeConfig  # noqa: F401
+
+    for ok in (r"custom-iso@C:\Isos\Win 7 SP1.iso", "custom-iso@D:/isos/win.iso", "custom-iso@/home/me/win.iso"):
+        assert t._CUSTOM_ISO_ROLE_RE.match(ok), ok
+    for bad in ("custom-iso@/x.iso; rm -rf /", "custom-iso@`id`.iso", "custom-iso@"):
+        assert not t._CUSTOM_ISO_ROLE_RE.match(bad), bad
+
+
+def test_a_wazuh_rule_id_counts_when_the_alert_has_no_mitre_tag():
+    from labforge_core.services import atomics
+
+    rec = {"host": "victim", "technique": "T1078", "started": 1000.0, "wazuh_rules": ["5501"]}
+    alert = {"agent": "victim", "time": 1010.0, "mitre": [], "rule_id": "5501", "description": "login", "level": 3}
+    out = atomics.judge(rec, [alert], now=1020.0)
+    assert out["state"] == "detected"
+    other = dict(alert, rule_id="5999")
+    assert atomics.judge(rec, [other], now=1020.0 + atomics.DETECTION_WAIT_SECONDS)["state"] == "not-detected"
+
+
+def test_the_vmware_network_error_gets_a_plain_hint():
+    from labforge_core.services import build_runner
+
+    lines = build_runner._with_hints(["Vagrant failed to create a new VMware networking device. Failed to create new device"])
+    assert len(lines) == 2 and "Virtual Network Editor" in lines[1]

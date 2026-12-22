@@ -1652,6 +1652,23 @@ def start_node(lab: Lab, session: Session, hostname: str) -> None:
             raise HaltFailed(f"vagrant up {hostname} exited {proc.returncode}: {' | '.join(tail)}")
 
 
+_VMWARE_NETWORK_HINT = (
+    "LabForge: VMware could not create the lab network. Open the Virtual Network Editor as Administrator "
+    "(VMware > Edit > Virtual Network Editor), add a host-only network on the lab's subnet with DHCP off, "
+    "then start the lab again."
+)
+
+
+def _with_hints(lines: list[str]) -> list[str]:
+    """Plain-language advice added after a known Vagrant error line."""
+    out: list[str] = []
+    for ln in lines:
+        out.append(ln)
+        if "Failed to create new device" in ln or "failed to create a new VMware networking device" in ln:
+            out.append(_VMWARE_NETWORK_HINT)
+    return out
+
+
 def read_log_chunk(workspace: Path, since: int = 0, max_bytes: int = 64 * 1024) -> dict:
     """Tail-style read of build.log from byte offset ``since``.
 
@@ -1680,7 +1697,7 @@ def read_log_chunk(workspace: Path, since: int = 0, max_bytes: int = 64 * 1024) 
             chunk_consumed = 0
     else:
         chunk_consumed = len(chunk)
-    lines = [ln for ln in text.split("\n") if ln]
+    lines = _with_hints([ln for ln in text.split("\n") if ln])
     return {
         "lines": lines,
         "next_offset": since + chunk_consumed,

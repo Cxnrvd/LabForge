@@ -4,6 +4,7 @@ atomic_tests:
   - name: Run a command as root through sudo
     description: Lets a normal user use sudo without a password, then runs a command as root with it. This is how a stolen user account becomes root. The cleanup removes the sudo rule.
     supported_platforms: [linux]
+    wazuh_rules: [5402, 5403]
     executor:
       name: sh
       elevation_required: true

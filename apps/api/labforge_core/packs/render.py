@@ -375,7 +375,12 @@ def docker_service(use: PackUse, node: TopologyNode, topology: LabConfig,
                 text = _pack_env(use.pack).from_string(path.read_text(encoding="utf-8")).render(**ctx)
                 rendered[rel[:-3]] = text.encode()
             else:
-                rendered[rel] = path.read_bytes()
+                data = path.read_bytes()
+                # A script whose first line is "#!...\r" fails with "no such file or directory" inside Linux.
+                # A Windows checkout can add the CR, so scripts always go into the image with LF endings.
+                if data.startswith(b"#!") or path.suffix in {".sh", ".cgi", ".pl"}:
+                    data = data.replace(b"\r\n", b"\n")
+                rendered[rel] = data
         rendered[".labforge/lf-fetch.sh"] = _SH_FETCH.encode()
         for name in use.artifact_names:
             art = lock.get(name)

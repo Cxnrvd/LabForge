@@ -5,10 +5,11 @@
   "description": "LabForge as a desktop app",
   "main": "src/main.js",
   "scripts": {
-    "start": "electron .",
-    "smoke": "electron . --smoke",
+    "start": "node bin/ensure-electron.js && electron .",
+    "smoke": "node bin/ensure-electron.js && electron . --smoke",
     "dist:mac": "electron-builder --mac",
-    "dist:win": "electron-builder --win"
+    "dist:win": "electron-builder --win",
+    "ensure-electron": "node bin/ensure-electron.js"
   },
   "dependencies": {
     "http-proxy": "^1.18.1"

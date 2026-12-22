@@ -4,6 +4,7 @@ atomic_tests:
   - name: Create a local user
     description: Adds a new local account with a locked password, the way an attacker keeps a way back in. The cleanup deletes it.
     supported_platforms: [linux]
+    wazuh_rules: [5902]
     executor:
       name: sh
       elevation_required: true
