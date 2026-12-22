@@ -264,13 +264,17 @@ def _compose_status(workspace: Path) -> tuple[str, list[dict]]:
         )
     if not vms:
         return "unknown", []
+    # A Windows guest in "installing" or a container that is "starting" is alive but not ready, and
+    # the lab is not stopped during that time. "partial" reports that honestly, which keeps Prove it
+    # and other lifecycle actions unblocked without claiming the whole lab is ready.
     running = sum(1 for v in vms if v["state"] == "running")
+    live = sum(1 for v in vms if v["state"] in ("running", "installing", "starting"))
     if running == len(vms):
         lab_status = "running"
-    elif running == 0 and all(v["state"] == "paused" for v in vms):
+    elif live == 0 and all(v["state"] == "paused" for v in vms):
         # Frozen with `docker compose pause`: not stopped, and not the same as running.
         lab_status = "paused"
-    elif running == 0:
+    elif live == 0:
         lab_status = "stopped"
     else:
         lab_status = "partial"
