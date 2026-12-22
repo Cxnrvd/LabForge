@@ -83,3 +83,32 @@ def test_win_fact_is_rejected_when_the_required_field_is_absent():
         return
     msg = "a win_fact check must require 'fact'"
     raise AssertionError(msg)
+
+
+def test_netlogon_not_enforced_treats_missing_registry_as_vulnerable():
+    from labforge_core.services import pack_verify
+
+    row = {"pack": "cve-2020-1472", "check": "no enforcement", "fact": "netlogon_not_enforced",
+           "value": None, "expect_regex": None}
+    at = "now"
+    # Missing key (null) = pre-enforcement default = vulnerable: passes.
+    assert pack_verify._judge_win_fact(row, {"netlogon_full_secure_channel": None}, at)["status"] == "ok"
+    # Explicit 0 = vulnerable: passes.
+    assert pack_verify._judge_win_fact(row, {"netlogon_full_secure_channel": False}, at)["status"] == "ok"
+    # Explicit 1 = enforcement on, patched: fails.
+    assert pack_verify._judge_win_fact(row, {"netlogon_full_secure_channel": True}, at)["status"] == "fail"
+
+
+def test_the_two_windows_cve_packs_carry_real_win_fact_checks():
+    from labforge_core.packs import get_registry
+
+    reg = get_registry()
+    bk = reg.get("cve-2019-0708")
+    assert bk.spec.fidelity == "notes-only"
+    assert {c.type for c in bk.spec.verify} == {"win_fact"}
+    bk_facts = {c.fact for c in bk.spec.verify}
+    assert "rdp_port_listening" in bk_facts and "nla_enabled" in bk_facts and "hotfix_missing" in bk_facts
+
+    zl = reg.get("cve-2020-1472")
+    zl_facts = {c.fact for c in zl.spec.verify}
+    assert "netlogon_not_enforced" in zl_facts and "product_regex" in zl_facts
