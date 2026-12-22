@@ -125,7 +125,7 @@ async function smoke() {
     const url = await boot();
     const title = await win.webContents.executeJavaScript("document.title");
     const health = await win.webContents.executeJavaScript(`fetch("/api/v1/health").then(r => r.status)`);
-    const ws = await win.webContents.executeJavaScript(`new Promise((res) => { const s = new WebSocket(location.origin.replace("http", "ws") + "/api/v1/labs/0/ws"); s.onerror = () => res("rejected-or-closed"); s.onclose = () => res("closed"); s.onopen = () => res("open"); setTimeout(() => res("timeout"), 4000); })`);
+    const ws = await win.webContents.executeJavaScript(`new Promise((res) => { const s = new WebSocket(location.origin.replace("http", "ws") + "/api/v1/labs/0/ws"); s.onerror = () => res("closed-by-server"); s.onclose = () => res("closed"); s.onopen = () => res("open"); setTimeout(() => res("timeout"), 4000); })`);
     const bridge = await win.webContents.executeJavaScript(`typeof (window.labforge && window.labforge.retry)`);
     Object.assign(result, { ok: health === 200 && /labforge/i.test(title) && bridge === "function", platform: process.platform, url, title, health, bridge, websocket: ws });
   } catch (err) {
