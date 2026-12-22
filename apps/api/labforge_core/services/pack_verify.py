@@ -129,6 +129,13 @@ def _judge_win_fact(row: dict[str, Any], report: dict[str, Any], ran_at: str) ->
     if fact == "hotfix_present":
         kb = str(want or "").upper()
         return ok(f"{kb} installed") if kb in {str(h).upper() for h in report.get("hotfixes") or []} else fail(f"{kb} not installed")
+    if fact == "netlogon_not_enforced":
+        # True iff the Netlogon full-secure-channel key is unset or explicitly 0. A missing
+        # value is the pre-August-2020 default, which is the vulnerable state for CVE-2020-1472.
+        got_raw = report.get("netlogon_full_secure_channel")
+        not_enforced = (got_raw is None) or not bool(got_raw)
+        return ok("Netlogon enforcement is off") if not_enforced else fail(
+            "Netlogon enforcement is on (FullSecureChannelProtection = 1)")
     if fact in {"nla_enabled", "rdp_disabled", "rdp_port_listening", "netlogon_full_secure_channel"}:
         got_any = report.get(fact)
         if got_any is None:
