@@ -198,6 +198,7 @@ def ps(workspace: Path, project: str | None = None) -> list[dict]:
                 "state": (row.get("State") or "unknown").lower(),
                 "health": (row.get("Health") or "").lower(),
                 "status": row.get("Status", ""),
+                "id": row.get("ID", ""),
             }
         )
     return out

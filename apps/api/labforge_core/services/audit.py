@@ -47,6 +47,9 @@ ACTIONS: dict[str, str] = {
     "chaos.save": "Saved chaos plan",
     "chaos.start": "Started chaos plan",
     "chaos.stop": "Stopped chaos plan",
+    "cleanup.remove": "Removed leftovers",
+    "selftest.run": "Ran the self-test",
+    "workshop.warm": "Pre-downloaded images for a workshop",
     "tabletop.start": "Started a tabletop exercise",
     "tabletop.end": "Ended a tabletop exercise",
 }
@@ -93,6 +96,9 @@ ROUTES: list[Route] = [
     _r("PUT", _L + "/chaos", "chaos.save"),
     _r("POST", _L + "/chaos/start", "chaos.start"),
     _r("POST", _L + "/chaos/stop", "chaos.stop"),
+    _r("POST", r"^/api/v1/cleanup/remove$", "cleanup.remove"),
+    _r("POST", r"^/api/v1/selftest$", "selftest.run"),
+    _r("POST", r"^/api/v1/workshops/[0-9a-f]{12}/warm$", "workshop.warm"),
     _r("POST", r"^/api/v1/tabletops/[0-9a-f]{12}/start", "tabletop.start"),
     _r("POST", r"^/api/v1/tabletops/[0-9a-f]{12}/end", "tabletop.end"),
 ]

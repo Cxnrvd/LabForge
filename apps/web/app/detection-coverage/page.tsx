@@ -108,7 +108,7 @@ export default function DetectionCoveragePage(): React.ReactElement {
             <div className="mt-4 grid gap-4 text-sm">
               <div><h3 className="mb-1 text-xs font-semibold text-ink-mute">Scenarios</h3>{open.scenarios.length ? <ul className="space-y-1">{open.scenarios.map((s) => <li key={`${s.id}${s.step}`}>{s.title}, step {s.step}</li>)}</ul> : <p className="text-ink-mute">No scenario uses this technique.</p>}</div>
               <div><h3 className="mb-1 text-xs font-semibold text-ink-mute">Atomic tests run</h3>{open.tests.length ? <ul className="space-y-1">{open.tests.map((t) => <li key={t}>{t}</li>)}</ul> : <p className="text-ink-mute">None yet. Run one from a machine&apos;s menu on the Live tab.</p>}</div>
-              <div><h3 className="mb-1 text-xs font-semibold text-ink-mute">Rules that fired</h3>{open.rules.length ? <ul className="space-y-1">{open.rules.map((r) => <li key={`${r.lab}${r.rule_id}`}>Wazuh rule <span className="font-mono">{r.rule_id}</span>: {r.description} <span className="text-ink-mute">({r.lab})</span></li>)}</ul> : <p className="text-ink-mute">No alert was seen.</p>}</div>
+              <div><h3 className="mb-1 text-xs font-semibold text-ink-mute">Rules that fired</h3>{open.rules.length ? <ul className="space-y-1">{open.rules.map((r) => <li key={`${r.lab}${r.rule_id}`}>Wazuh rule <span className="font-mono">{r.rule_id}</span>: {r.description} <span className="text-ink-mute">({r.lab})</span></li>)}</ul> : <p className="text-ink-mute">No alert was seen.</p>}{open.status === "missed" && open.why && <p className="mt-2 text-ink-dim">Why: {open.why.message}</p>}</div>
             </div>
           )}
         </SheetContent>

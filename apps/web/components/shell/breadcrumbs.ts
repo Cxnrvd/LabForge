@@ -46,6 +46,10 @@ export function breadcrumbFor(pathname: string): string[] {
       return ["Operate", "Health checks"];
     case "audit-log":
       return ["Operate", "Audit log"];
+    case "workshops":
+      return ["Operate", "Workshops"];
+    case "cleanup":
+      return ["System", "Clean up"];
     case "doctor":
       return ["System", "System check"];
     case "onboard":

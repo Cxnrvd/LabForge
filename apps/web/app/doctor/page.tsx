@@ -6,6 +6,8 @@
  *   GET /api/v1/health, GET /api/v1/build/preflight, GET /api/v1/host/preflight
  */
 
+import { ProvidersCard } from "@/components/doctor/ProvidersCard";
+import { SelfTestCard } from "@/components/doctor/SelfTestCard";
 import { EnableKvmButton } from "@/components/preflight/EnableKvmButton";
 import * as React from "react";
 import Link from "next/link";
@@ -131,6 +133,9 @@ export default function DoctorPage(): React.JSX.Element {
             ))}
           </ul>
 
+          <ProvidersCard />
+          <SelfTestCard />
+
           <div className="grid gap-4 md:grid-cols-2">
             <section aria-labelledby="dr-backend" className="rounded-xl border border-border bg-card p-4">
               <h2 id="dr-backend" className="text-sm font-semibold">Backend</h2>
@@ -188,6 +193,9 @@ export default function DoctorPage(): React.JSX.Element {
           </div>
           <p className="mt-4 text-xs text-muted-foreground">
             VirtualBox, VMware and libvirt are checked for the provider you pick on the Launch page.
+          </p>
+          <p className="mt-1 text-xs text-muted-foreground">
+            Leftover images and folders: <Link href="/cleanup" className="underline">Clean up</Link>. Getting ready for a session: <Link href="/workshops" className="underline">Workshops</Link>.
           </p>
         </div>
       </div>

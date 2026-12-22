@@ -23,7 +23,7 @@ TACTICS: list[tuple[str, str]] = [
 
 
 def _entry(technique: str) -> dict[str, Any]:
-    return {"technique": technique, "name": "", "status": "not-run", "scenarios": [], "tests": [], "rules": [], "runs": 0, "last_run": None}
+    return {"technique": technique, "name": "", "status": "not-run", "scenarios": [], "tests": [], "rules": [], "runs": 0, "last_run": None, "why": None}
 
 
 def build(labs: list[tuple[int, str, Path]], *, lab_id: int | None = None, scenario_id: str | None = None) -> dict[str, Any]:
@@ -70,6 +70,7 @@ def build(labs: list[tuple[int, str, Path]], *, lab_id: int | None = None, scena
                         e["rules"].append(rule)
             elif state == "not-detected" and e["status"] != "detected":
                 e["status"] = "missed"
+                e["why"] = (run.get("detection") or {}).get("why")
 
     columns = []
     for tid, label in TACTICS:

@@ -27,6 +27,7 @@ import { Tile } from "@/components/ui/tile";
 import { Segmented } from "@/components/ui/segmented";
 import { effectiveNodeState, stateWord } from "@/lib/node-actions";
 import { FailedBuildCard } from "@/components/monitor/FailedBuildCard";
+import { LabHealthPanel } from "@/components/monitor/LabHealthPanel";
 import { PackChecks } from "@/components/monitor/PackChecks";
 import { ScenarioPanel } from "@/components/monitor/ScenarioPanel";
 import { LabHeader } from "@/components/monitor/live/lab-header";
@@ -660,6 +661,8 @@ export default function BuildMonitorPage() {
           </span>
         </div>
       )}
+
+      {view === "live" && <LabHealthPanel labId={id} labStatus={lab?.status} />}
 
       {view === "live" && (
         <div className={guideOpen && guideQ.data?.guide ? "grid xl:grid-cols-[minmax(0,1fr)_380px]" : undefined}>

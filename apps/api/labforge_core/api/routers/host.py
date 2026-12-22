@@ -6,7 +6,7 @@ from typing import Annotated, Any
 
 from fastapi import APIRouter, Query
 
-from labforge_core.services import docker_runtime, hostenv, hostmetrics, preflight
+from labforge_core.services import docker_runtime, hostenv, hostmetrics, preflight, provider_check
 
 router = APIRouter(prefix="/host", tags=["host"])
 
@@ -53,3 +53,14 @@ def host_preflight(
 def host_enable_kvm() -> dict[str, Any]:
     """Try to load the KVM kernel modules inside Docker Desktop's VM, then say whether it worked."""
     return preflight.enable_kvm()
+
+
+@router.get("/providers")
+def host_providers(
+    recheck: Annotated[bool, Query(description="Probe again instead of using the cached answer")] = False,
+) -> dict[str, Any]:
+    """Which providers work here and, for the ones that do not, the reason and the fix."""
+    if recheck:
+        hostenv.reset_vm_status_cache()
+        docker_runtime.reset_cache()
+    return {"providers": provider_check.providers()}

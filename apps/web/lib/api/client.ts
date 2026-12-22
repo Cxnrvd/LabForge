@@ -1015,6 +1015,20 @@ export const api = {
     request<{ run_at: string; enabled: boolean }>("/health-checks/schedule", { method: "PUT", body: JSON.stringify({ run_at: runAt, enabled }) }),
   healthRuns: (templateId: string) => request<{ runs: HealthRun[] }>(`/health-checks/templates/${encodeURIComponent(templateId)}/runs`),
   healthRun: (runId: number) => request<HealthRunDetail>(`/health-checks/runs/${runId}`),
+  hostProviders: (recheck = false) => request<{ providers: HostProvider[] }>(`/host/providers${recheck ? "?recheck=true" : ""}`),
+  labHealthDetail: (labId: number) => request<LabHealthDetail>(`/labs/${labId}/health-detail`),
+  cleanupList: () => request<CleanupList>("/cleanup"),
+  cleanupRemove: (ids: string[]) =>
+    request<{ removed: string[]; skipped: Array<{ id: string; why: string }> }>("/cleanup/remove", { method: "POST", body: JSON.stringify({ ids }) }),
+  selftest: () => request<SelfTest>("/selftest"),
+  startSelftest: () => request<SelfTest>("/selftest", { method: "POST" }),
+  workshops: () => request<{ workshops: WorkshopSummary[] }>("/workshops"),
+  workshop: (id: string) => request<Workshop>(`/workshops/${id}`),
+  saveWorkshop: (b: WorkshopDraft, id?: string) =>
+    request<Workshop>(id ? `/workshops/${id}` : "/workshops", { method: id ? "PUT" : "POST", body: JSON.stringify(b) }),
+  deleteWorkshop: (id: string) => request<void>(`/workshops/${id}`, { method: "DELETE" }),
+  checkWorkshop: (id: string) => request<WorkshopCheck>(`/workshops/${id}/check`),
+  warmWorkshop: (id: string) => request<{ queued: string[] }>(`/workshops/${id}/warm`, { method: "POST" }),
   doctorBackend: () => request<DoctorBackend>("/doctor/backend"),
   doctorMetrics: () => request<DoctorMetrics>("/doctor/metrics"),
   /** Atomic tests that run on a platform. */
@@ -1233,6 +1247,7 @@ export interface AtomicRun {
     state: "waiting" | "detected" | "not-detected" | "no-source";
     alerts: Array<{ rule_id: string; description: string; level: number }>;
     other_alerts?: number;
+    why?: { cause: string; message: string };
   };
 }
 
@@ -1370,6 +1385,7 @@ export interface CoverageTechnique {
   scenarios: Array<{ id: string; title: string; step: string }>;
   tests: string[];
   rules: Array<{ lab: string; rule_id: string | null; description: string | null; level: number | null }>;
+  why?: { cause: string; message: string } | null;
   runs: number;
   last_run: number | null;
 }
@@ -1577,3 +1593,98 @@ export interface EvidenceOption {
   size: number;
 }
 export { request as apiRequest };
+
+
+export interface HostProvider {
+  id: "docker" | "virtualbox" | "vmware" | "libvirt";
+  name: string;
+  usable: boolean;
+  recommended: boolean;
+  code: string | null;
+  reason: string | null;
+  fix: string | null;
+}
+
+export interface LabHealthService {
+  service: string;
+  state: string;
+  health: string | null;
+  status: "ready" | "starting" | "slow" | "unhealthy" | "stopped" | "paused";
+  message: string;
+  elapsed_min: number | null;
+  usual_min: [number, number] | null;
+  remaining_min: number | null;
+  logs: string[];
+}
+
+export interface LabHealthDetail {
+  kind: "docker" | "vm";
+  services: LabHealthService[];
+  counts: Record<string, number>;
+}
+
+export interface CleanupItem {
+  id: string;
+  kind: "snapshot" | "image" | "workspace";
+  label: string;
+  detail: string;
+  size: string;
+  removable: boolean;
+  why_not?: string;
+}
+
+export interface CleanupList {
+  items: CleanupItem[];
+  removable: number;
+}
+
+export interface SelfTestStep {
+  id: string;
+  title: string;
+  status: "pending" | "ok" | "fail" | "skipped";
+  detail: string;
+  seconds: number | null;
+}
+
+export interface SelfTest {
+  running: boolean;
+  ok: boolean | null;
+  started: number | null;
+  finished: number | null;
+  steps: SelfTestStep[];
+}
+
+export interface WorkshopItem {
+  kind: "template" | "topology";
+  ref: string;
+}
+
+export interface WorkshopDraft {
+  name: string;
+  items: WorkshopItem[];
+}
+
+export interface WorkshopSummary {
+  id: string;
+  name: string;
+  labs: number;
+}
+
+export interface Workshop extends WorkshopDraft {
+  id: string;
+}
+
+export interface WorkshopCheck {
+  id: string;
+  name: string;
+  labs: Array<WorkshopItem & { name: string; machines?: number; ram_mb?: number; disk_gb?: number; download_mb?: number; error: string | null }>;
+  totals: { machines: number; ram_mb: number; disk_gb: number };
+  host: { ram_total_mb?: number | null; disk_free_gb?: number | null };
+  fits_together: boolean | null;
+  fits_one_at_a_time: boolean | null;
+  disk_ok: boolean | null;
+  engine_known: boolean;
+  missing_images: string[];
+  download_mb: number;
+  has_errors: boolean;
+}

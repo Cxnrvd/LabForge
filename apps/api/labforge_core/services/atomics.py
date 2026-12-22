@@ -187,7 +187,8 @@ def _epoch(stamp: str) -> float | None:
             return None
 
 
-def judge(record: dict[str, Any], alerts: list[dict[str, Any]], *, now: float) -> dict[str, Any]:
+def judge(record: dict[str, Any], alerts: list[dict[str, Any]], *, now: float,
+          agents: dict[str, str] | None = None) -> dict[str, Any]:
     """Detected when an alert on that machine, after the run began, names the test's technique."""
     start = float(record["started"]) - 5
     base = record["technique"].split(".")[0]
@@ -198,7 +199,39 @@ def judge(record: dict[str, Any], alerts: list[dict[str, Any]], *, now: float) -
         return {"state": "detected", "alerts": [{k: a[k] for k in ("rule_id", "description", "level")} for a in shown], "other_alerts": len(mine) - len(hits)}
     if now - float(record["started"]) < DETECTION_WAIT_SECONDS:
         return {"state": "waiting", "alerts": [], "other_alerts": len(mine)}
-    return {"state": "not-detected", "alerts": [], "other_alerts": len(mine)}
+    why = explain_miss(record, alerts, agents)
+    return {"state": "not-detected", "alerts": [], "other_alerts": len(mine), "why": why}
+
+
+def parse_agents(text: str) -> dict[str, str]:
+    """``agent_control -l`` output into ``{agent name: "active" | "never connected" | ...}``."""
+    out: dict[str, str] = {}
+    for line in text.splitlines():
+        m = re.match(r"\s*ID:\s*\d+,\s*Name:\s*([^,]+),.*?,\s*([A-Za-z /]+?)\s*$", line)
+        if m:
+            out[m.group(1).strip()] = m.group(2).strip().lower().split("/")[0]
+    return out
+
+
+def explain_miss(record: dict[str, Any], alerts: list[dict[str, Any]],
+                 agents: dict[str, str] | None = None) -> dict[str, str]:
+    """Why a test shows as not detected: ``{"cause": code, "message": plain words}``."""
+    host = str(record["host"])
+    technique = str(record["technique"])
+    start = float(record["started"]) - 5
+    if agents is not None and host not in agents:
+        return {"cause": "agent_missing", "message": f"{host} is not registered with the Wazuh manager, so it cannot send alerts. Check that the Wazuh agent is installed on it and enrolled."}
+    if agents is not None and agents.get(host) not in (None, "active"):
+        return {"cause": "agent_offline", "message": f"The Wazuh agent on {host} is {agents[host]}, so no alerts can arrive from it. Check the manager's agent list."}
+    if not alerts:
+        return {"cause": "no_alerts", "message": "The manager has recorded no alerts at all. Check that Wazuh is running and that agents are connected."}
+    from_host = [a for a in alerts if a["agent"] == host]
+    if not from_host:
+        return {"cause": "agent_silent", "message": f"The manager has alerts, but none from {host}. Its agent is probably not connected."}
+    after = [a for a in from_host if a["time"] >= start]
+    if not after:
+        return {"cause": "host_quiet", "message": f"{host} has sent no alerts since the test started. The agent may be stuck, or the manager is behind."}
+    return {"cause": "no_rule_match", "message": f"The agent works ({len(after)} alerts from {host} since the test), but none name {technique}. The test ran, and your rules do not cover it."}
 
 
 def wazuh_host(workspace: Path) -> str | None:
@@ -232,8 +265,17 @@ def history(workspace: Path, hostname: str | None, *, use_docker: bool, now: flo
                 alerts = parse_alerts(proc.stdout or "") if proc.returncode == 0 else []
             except MachineOpError:
                 alerts = []
+            agents: dict[str, str] | None = None
+            if any(t - float(r["started"]) >= DETECTION_WAIT_SECONDS for r in pending):
+                try:
+                    ap = machine_ops._run(workspace, manager, "/var/ossec/bin/agent_control -l 2>/dev/null\n",
+                                          use_docker=use_docker, timeout=30)
+                    if ap.returncode == 0 and (ap.stdout or "").strip():
+                        agents = parse_agents(ap.stdout)
+                except MachineOpError:
+                    agents = None
             for r in pending:
-                r["detection"] = judge(r, alerts, now=t)
+                r["detection"] = judge(r, alerts, now=t, agents=agents)
         _save_history(workspace, rows)
     return [r for r in rows if hostname is None or r["host"] == hostname]
 

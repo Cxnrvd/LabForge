@@ -21,6 +21,7 @@ from labforge_core.api.routers import (
 )
 from labforge_core.api.routers import (
     certs,
+    cleanup,
     coverage,
     cves,
     doctor,
@@ -34,12 +35,14 @@ from labforge_core.api.routers import (
     packs,
     roles,
     scenarios,
+    selftest,
     summary,
     system,
     tabletop,
     templates,
     topologies,
     vendors,
+    workshops,
 )
 from labforge_core.api.routers import lab_insights as lab_insights_router
 from labforge_core.api.routers import settings as settings_router
@@ -268,6 +271,9 @@ app.include_router(host.router, prefix=API_PREFIX)
 app.include_router(images.router, prefix=API_PREFIX)
 app.include_router(audit_router.router, prefix=API_PREFIX)
 app.include_router(coverage.router, prefix=API_PREFIX)
+app.include_router(cleanup.router, prefix=API_PREFIX)
+app.include_router(selftest.router, prefix=API_PREFIX)
+app.include_router(workshops.router, prefix=API_PREFIX)
 app.include_router(tabletop.router, prefix=API_PREFIX)
 app.include_router(health_checks.router, prefix=API_PREFIX)
 app.include_router(doctor.router, prefix=API_PREFIX)
