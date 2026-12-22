@@ -226,11 +226,32 @@ def host_port_free(port: int) -> bool:
     return True
 
 
+def _looks_like_bare_name(path: str) -> bool:
+    """A bare filename (no slashes, no drive letter) that should resolve against the image library."""
+    if not path:
+        return False
+    if "/" in path or "\\" in path:
+        return False
+    # Drive letter (C:) is not a bare name.
+    return not (len(path) >= 2 and path[1] == ":")
+
+
 def custom_iso_path(node: TopologyNode) -> str | None:
-    """The ISO path from a ``custom-iso@<path>`` role, or None."""
+    """The ISO path from a ``custom-iso@<path>`` role, or None.
+
+    A bare filename (``custom-iso@windows-2019.iso``) resolves against the user's image library
+    at ``<data_dir>/images/isos/``. An absolute or relative path is returned unchanged so
+    power users can point at an ISO anywhere on disk.
+    """
+    from labforge_core.services import local_images
+
     for raw in node.config.roles:
         name, path = parse_role(raw)
         if name == CUSTOM_ISO_ROLE and path:
+            if _looks_like_bare_name(path):
+                found = local_images.find("iso", path)
+                if found is not None:
+                    return str(found)
             return path
     return None
 
@@ -240,6 +261,16 @@ def custom_iso_problem(path: str) -> str | None:
     folder at a missing path and the guest would fail with an unclear message."""
     p = Path(path).expanduser()
     if not p.is_absolute():
+        # A bare filename that reached here means local_images.find() returned nothing; point
+        # the user at the exact folder they should drop the file into.
+        if _looks_like_bare_name(path):
+            from labforge_core.services import local_images
+
+            folder = local_images.images_dir() / "isos"
+            return (
+                f"No ISO called {path!r} in your image library. "
+                f"Drop it in {folder} and try again, or give a full path to it."
+            )
         return f"{path} is not a full path. Give the full path of the ISO file on this computer."
     if not p.is_file():
         return f"{path} is not a file on this computer."
