@@ -5,7 +5,7 @@ LABEL org.opencontainers.image.title="labforge ssh-victim" \
 
 RUN apt-get update \
     && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-       openssh-server rsyslog sudo curl gnupg ca-certificates \
+       openssh-server rsyslog sudo curl gnupg ca-certificates sshpass \
     && mkdir -p /run/sshd \
     && rm -rf /var/lib/apt/lists/* \
     # Wazuh's apt repo, pinned to the 4.x line the manager/indexer/dashboard roles use.

@@ -8,20 +8,22 @@ atomic_tests:
     executor:
       name: sh
       elevation_required: true
+      # sshpass drives the password prompt reliably in a container (no controlling tty, no askpass
+      # fallback to the terminal). Ten wrong passwords in a tight loop both light up PAM /
+      # sshd per-attempt rules (5503, 5710, 5760) and trip the "multiple authentication failures"
+      # correlation rule 5716, which Wazuh fires after eight failures within two minutes.
       command: |
-        printf '#!/bin/sh\necho wrong-password-from-labforge\n' > /tmp/lf-askpass.sh
-        chmod +x /tmp/lf-askpass.sh
         for i in $(seq 1 #{attempts}); do
-          SSH_ASKPASS=/tmp/lf-askpass.sh SSH_ASKPASS_REQUIRE=force ssh -o StrictHostKeyChecking=no -o PreferredAuthentications=password -o PubkeyAuthentication=no -o NumberOfPasswordPrompts=1 -o ConnectTimeout=5 #{username}@127.0.0.1 true 2>&1 | tail -1
+          sshpass -p 'wrong-password-from-labforge' ssh -o StrictHostKeyChecking=no -o PreferredAuthentications=password -o PubkeyAuthentication=no -o NumberOfPasswordPrompts=1 -o ConnectTimeout=5 #{username}@127.0.0.1 true 2>&1 | tail -1 || true
         done
       cleanup_command: |
-        rm -f /tmp/lf-askpass.sh
+        true
     input_arguments:
       username:
         description: The account to guess against
         type: string
         default: jdoe
       attempts:
-        description: How many wrong passwords to try
+        description: How many wrong passwords to try (default raises rule 5716 which needs eight)
         type: integer
-        default: "3"
+        default: "10"
