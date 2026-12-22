@@ -2,10 +2,13 @@
 // Makes sure the Electron app binary is on disk. Some pnpm versions skip Electron's own install
 // script, and on some Node versions the script exits 0 without downloading anything, which leaves
 // `electron` installed without the app binary ("Electron failed to install correctly").
-// This runs the install script when the binary is missing. If that silently fails, it downloads
-// the binary directly with @electron/get, and prints a clear next step on failure.
+// Strategy, in order: try Electron's own install script; if that still leaves no binary, download
+// the release zip from github.com directly and unzip it with the platform's own unzipper; on any
+// failure, print clear next steps.
 const { spawnSync } = require("node:child_process");
 const fs = require("node:fs");
+const https = require("node:https");
+const os = require("node:os");
 const path = require("node:path");
 
 function electronDir() {
@@ -49,43 +52,71 @@ function runInstallScript(dir) {
   return { status: r.status, stdout: (r.stdout || "").trim(), stderr: (r.stderr || "").trim() };
 }
 
-function downloadDirect(dir) {
-  // @electron/get is Electron's own downloader; install.js calls it, and calling it directly here
-  // bypasses any "already attempted" guard that makes install.js exit 0 without downloading.
-  let gotModule;
-  try {
-    gotModule = require.resolve("@electron/get", { paths: [dir, path.dirname(dir), process.cwd()] });
-  } catch {
-    return { ok: false, reason: "@electron/get is not installed; run `pnpm install` from the repository root." };
+// Mirror @electron/get's platform/arch mapping without taking a dependency on it.
+function assetName(version) {
+  const platform = process.platform === "win32" ? "win32" : process.platform === "darwin" ? "darwin" : "linux";
+  const archMap = { x64: "x64", arm64: "arm64", ia32: "ia32", arm: "armv7l" };
+  const arch = archMap[process.arch] || process.arch;
+  return { name: `electron-v${version}-${platform}-${arch}.zip`, platform };
+}
+
+function download(url, dest) {
+  return new Promise((resolve, reject) => {
+    const file = fs.createWriteStream(dest);
+    const req = https.get(url, { headers: { "user-agent": "labforge-ensure-electron" } }, (res) => {
+      if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
+        file.close();
+        fs.unlink(dest, () => {});
+        return download(res.headers.location, dest).then(resolve, reject);
+      }
+      if (res.statusCode !== 200) {
+        file.close();
+        fs.unlink(dest, () => {});
+        return reject(new Error(`HTTP ${res.statusCode} from ${url}`));
+      }
+      res.pipe(file);
+      file.on("finish", () => file.close(() => resolve(dest)));
+    });
+    req.on("error", (err) => {
+      file.close();
+      fs.unlink(dest, () => {});
+      reject(err);
+    });
+  });
+}
+
+function unzip(zip, dest) {
+  fs.mkdirSync(dest, { recursive: true });
+  if (process.platform === "win32") {
+    const r = spawnSync("powershell", ["-NoProfile", "-Command",
+      `Expand-Archive -Force -Path '${zip}' -DestinationPath '${dest}'`], { encoding: "utf8" });
+    if (r.status !== 0) throw new Error(`Expand-Archive failed: ${r.stderr || r.stdout || "unknown"}`);
+    return;
   }
-  const { downloadArtifact } = require(gotModule);
+  const r = spawnSync("unzip", ["-o", zip, "-d", dest], { encoding: "utf8" });
+  if (r.status !== 0) throw new Error(`unzip failed: ${r.stderr || r.stdout || "unknown"}`);
+}
+
+async function downloadDirect(dir) {
   const version = electronVersion(dir);
   if (!version) return { ok: false, reason: "Could not read the Electron version." };
-  const platform = process.platform;
-  const arch = process.arch;
-  console.log(`Downloading Electron ${version} for ${platform}-${arch} from the official releases page...`);
-  const extract = require("node:child_process").spawnSync;
-  return downloadArtifact({ version, platform, arch, artifactName: "electron" }).then(
-    (zip) => {
-      const distDir = path.join(dir, "dist");
-      fs.mkdirSync(distDir, { recursive: true });
-      // Use the extract-zip Electron itself ships with, so we do not pick up another version.
-      const { extractFile } = require("@electron/get");
-      if (typeof extractFile === "function") {
-        return extractFile(zip, { dir: distDir }).then(() => true);
-      }
-      // Fallback: Node's unzip is not built in, so shell out to the platform's own unzipper.
-      const unzip = platform === "win32"
-        ? extract("powershell", ["-NoProfile", "-Command",
-            `Expand-Archive -Force -Path '${zip}' -DestinationPath '${distDir}'`])
-        : extract("unzip", ["-o", zip, "-d", distDir]);
-      if (unzip.status !== 0) {
-        throw new Error("Could not unzip the Electron archive: " + (unzip.stderr || unzip.stdout || "unknown"));
-      }
-      return true;
-    },
-    (err) => ({ ok: false, reason: `Download failed: ${err && err.message ? err.message : err}` }),
-  );
+  const { name, platform } = assetName(version);
+  const url = `https://github.com/electron/electron/releases/download/v${version}/${name}`;
+  console.log(`Downloading Electron ${version} (${name}) from github.com...`);
+  const tmp = path.join(os.tmpdir(), `labforge-${name}`);
+  try {
+    await download(url, tmp);
+    unzip(tmp, path.join(dir, "dist"));
+    const relBin = platform === "win32" ? "electron.exe"
+      : platform === "darwin" ? "Electron.app/Contents/MacOS/Electron"
+      : "electron";
+    fs.writeFileSync(path.join(dir, "path.txt"), relBin);
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, reason: `Download failed: ${err && err.message ? err.message : err}` };
+  } finally {
+    fs.unlink(tmp, () => {});
+  }
 }
 
 async function main() {
@@ -102,29 +133,23 @@ async function main() {
   if (script.stderr) console.log(script.stderr);
   if (hasBinary(dir)) return;
 
-  console.log("The install script left no binary behind. Downloading directly...");
-  try {
-    const result = await downloadDirect(dir);
-    if (result && result.ok === false) {
-      console.error(result.reason);
-    }
-  } catch (err) {
-    console.error(`Could not download Electron: ${err && err.message ? err.message : err}`);
-  }
+  console.log("The install script left no binary behind. Downloading the release zip directly...");
+  const result = await downloadDirect(dir);
+  if (result && result.ok === false) console.error(result.reason);
   if (hasBinary(dir)) {
-    const version = electronVersion(dir);
-    console.log(`Electron ${version} is ready.`);
+    console.log(`Electron ${electronVersion(dir)} is ready.`);
     return;
   }
 
   console.error("");
   console.error("Could not download Electron automatically. Common causes and what to try:");
   console.error("  - No internet from this machine, or a proxy that blocks github.com releases.");
-  console.error("  - A very new Node version Electron's installer does not support. Try Node 20 LTS:");
+  console.error("  - A Node version Electron's installer does not support. Try Node 20 LTS:");
   console.error("      nvm install 20 && nvm use 20 && pnpm install --force");
-  console.error("  - Download it by hand from https://github.com/electron/electron/releases/tag/v" +
-    (electronVersion(dir) || "<version>") +
-    ` and unzip it into ${path.join(dir, "dist")}, then create ${path.join(dir, "path.txt")}`);
+  const v = electronVersion(dir) || "<version>";
+  console.error(`  - Download it by hand from https://github.com/electron/electron/releases/tag/v${v}`);
+  console.error(`    and unzip into ${path.join(dir, "dist")}, then write the binary's relative path`);
+  console.error(`    (e.g. electron.exe or electron) into ${path.join(dir, "path.txt")}`);
   process.exit(1);
 }
 
