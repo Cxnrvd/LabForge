@@ -596,11 +596,39 @@ def _build_custom(job: Job, spec: Spec) -> None:
             raise ImageError("docker compose build failed: " + (proc.stderr or proc.stdout).strip()[-200:])
 
 
+def _local_box_file(box: str) -> Path | None:
+    """A .box file the user has placed in their image library for this box name, or None.
+
+    Matches ``images/vagrant-boxes/<slugified>.box`` where the slug is ``box.replace("/", "-")``
+    (because Vagrant names are usually ``org/name`` and the file system treats the slash as a
+    separator). Falls back to the bare name for user convenience.
+    """
+    from labforge_core.services import local_images
+
+    slug = box.replace("/", "-")
+    for candidate in (f"{slug}.box", f"{slug.split('-', 1)[-1]}.box"):
+        path = local_images.find("vagrant_box", candidate)
+        if path is not None:
+            return path
+    return None
+
+
 def _box_add(box: str) -> None:
     providers = _box_requirements().get(box, (set(), set()))[1]
     provider = sorted(providers)[0] if providers else "virtualbox"
     if _box_state(_vagrant_boxes().get(box), {provider}) == "ready":
         return  # already installed for this provider, never download it again
+    local = _local_box_file(box)
+    if local is not None:
+        # Reuse the user's local .box without touching the network. --name keeps Vagrant's
+        # internal catalog matching the box reference the topology uses.
+        proc = subprocess.run(
+            ["vagrant", "box", "add", "--provider", provider, "--name", box, "--force", str(local)],
+            capture_output=True, text=True, errors="replace", timeout=3600,
+        )
+        if proc.returncode != 0:
+            raise ImageError("vagrant box add (local) failed: " + (proc.stderr or proc.stdout).strip()[-200:])
+        return
     proc = subprocess.run(["vagrant", "box", "add", "--provider", provider, "--force", box],
                           capture_output=True, text=True, errors="replace", timeout=3600)
     if proc.returncode != 0:
