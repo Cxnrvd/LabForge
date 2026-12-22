@@ -84,7 +84,13 @@ function shutdown(code) {
   shuttingDown = true;
   for (const c of children) {
     try {
-      c.kill(process.platform === "win32" ? undefined : "SIGTERM");
+      if (IS_WIN && c.pid) {
+        // With shell: true, c is cmd.exe; c.kill() only kills the shell, not the real
+        // python / node under it. taskkill /T walks the process tree, /F is force.
+        spawn("taskkill", ["/pid", String(c.pid), "/T", "/F"], { stdio: "ignore" });
+      } else {
+        c.kill("SIGTERM");
+      }
     } catch {}
   }
   setTimeout(() => process.exit(code ?? 0), 500);
