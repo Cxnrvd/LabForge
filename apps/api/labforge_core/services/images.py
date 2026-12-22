@@ -210,10 +210,21 @@ def topology_images(topology: LabConfig) -> list[dict[str, Any]]:
             if i not in item["ids"]:
                 item["ids"].append(i)
 
+    from labforge_core.services import compose_generator as _cg
+
     for host, svc in (compose.get("services") or {}).items():
         node = by_host.get(host)
         image = svc.get("image")
         if node is not None and is_windows_guest(node):
+            # If a usable local ISO (explicit custom-iso role or the implicit images/isos
+            # file for this OS) is bound to this node, no Windows base needs fetching: the
+            # build installs from the bound file. Keep the dockur/windows runtime image as a
+            # plain docker pull dependency.
+            local_iso = _cg.custom_iso_path(node) or _cg.implicit_windows_iso(node)
+            if local_iso and _cg.custom_iso_problem(local_iso) is None:
+                if image:
+                    add(image, image, "docker", host, [image])
+                continue
             base = _OS_TO_BASE[node.config.os.value]
             add(base, f"{WINDOWS_BASES[base][1]} base", "windows-base", host, [base, image or WINDOWS_IMAGE])
         elif image:
