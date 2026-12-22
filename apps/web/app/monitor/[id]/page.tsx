@@ -28,6 +28,7 @@ import { Segmented } from "@/components/ui/segmented";
 import { effectiveNodeState, stateWord } from "@/lib/node-actions";
 import { FailedBuildCard } from "@/components/monitor/FailedBuildCard";
 import { ConnectOwnMachine } from "@/components/monitor/ConnectOwnMachine";
+import { ProveItCard } from "@/components/monitor/ProveItCard";
 import { LabHealthPanel } from "@/components/monitor/LabHealthPanel";
 import { PackChecks } from "@/components/monitor/PackChecks";
 import { ScenarioPanel } from "@/components/monitor/ScenarioPanel";
@@ -664,6 +665,7 @@ export default function BuildMonitorPage() {
       )}
 
       {view === "live" && <LabHealthPanel labId={id} labStatus={lab?.status} />}
+      {view === "live" && <ProveItCard labId={id} labStatus={lab?.status} />}
       {view === "live" && <ConnectOwnMachine labId={id} labStatus={lab?.status} />}
 
       {view === "live" && (

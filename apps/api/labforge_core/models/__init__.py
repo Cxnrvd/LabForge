@@ -16,6 +16,7 @@ from labforge_core.models.db import (
     create_db_and_tables,
     get_engine,
     get_session,
+    purge_lab_rows,
 )
 
 __all__ = [
@@ -34,4 +35,5 @@ __all__ = [
     "create_db_and_tables",
     "get_engine",
     "get_session",
+    "purge_lab_rows",
 ]

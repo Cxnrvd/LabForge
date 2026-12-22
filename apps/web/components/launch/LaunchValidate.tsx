@@ -144,6 +144,21 @@ export function LaunchValidate({
     retry: 0,
   });
   const images = useRequiredImages(topology, provider);
+  // Same query key as the Launch dialog and the Doctor card, so all three share one answer.
+  const providersQ = useQuery({ queryKey: ["host-providers"], queryFn: () => api.hostProviders(), staleTime: 15_000, retry: 0 });
+  const providerRows = providersQ.data?.providers ?? [];
+  const selectedProvider = providerRows.find((p) => p.id === provider);
+  const betterProvider = providerRows.find((p) => p.usable && p.recommended);
+  const providerOptions = (["docker", "virtualbox", "vmware", "libvirt"] as const).flatMap((id) => {
+    const row = providerRows.find((p) => p.id === id);
+    if (providerRows.length > 0 && !row) return []; // libvirt is not offered on Windows or macOS
+    const labels = { docker: "Docker", virtualbox: "VirtualBox", vmware: "VMware", libvirt: "libvirt" } as const;
+    return [{
+      value: id,
+      label: <>{labels[id]}{row?.recommended ? <span className="ml-1 rounded-full bg-ok-bg px-1.5 text-[10px] font-semibold text-ok-fg">Recommended</span> : null}</>,
+      disabled: !!row && !row.usable && id !== provider,
+    }];
+  });
 
   const problem = buildPre.data
     ? providerProblem(buildPre.data, provider)
@@ -483,14 +498,25 @@ export function LaunchValidate({
               aria-label="Provider"
               value={provider}
               onChange={(v) => setMeta({ provider: v })}
-              options={[
-                { value: "docker", label: "Docker" },
-                { value: "virtualbox", label: "VirtualBox" },
-                { value: "vmware", label: "VMware" },
-                { value: "libvirt", label: "libvirt" },
-              ]}
+              options={providerOptions}
             />
           </div>
+          {selectedProvider && !selectedProvider.usable && (
+            <div role="alert" className="mt-2 flex flex-wrap items-center gap-2 text-xs text-warn-fg">
+              <span className="flex-1">
+                {selectedProvider.name} cannot run labs on this computer yet: {selectedProvider.reason}
+                {selectedProvider.fix ? <> Fix: <code className="font-mono">{selectedProvider.fix}</code></> : null}
+              </span>
+              {betterProvider && betterProvider.id !== provider && (
+                <button type="button" className="rounded border border-line px-2 py-1 text-ink hover:bg-bg-2" onClick={() => setMeta({ provider: betterProvider.id as typeof provider })}>
+                  Use {betterProvider.name}
+                </button>
+              )}
+              <button type="button" className="rounded border border-line px-2 py-1 text-ink hover:bg-bg-2" onClick={() => void api.hostProviders(true).then(() => providersQ.refetch())}>
+                Check again
+              </button>
+            </div>
+          )}
           {provider === defaultProvider && (
             <p className="mt-2 text-xs text-ink-mute">{provider === "docker" ? "Docker" : provider === "virtualbox" ? "VirtualBox" : provider === "vmware" ? "VMware" : provider} is your workspace default.</p>
           )}

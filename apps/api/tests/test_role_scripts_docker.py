@@ -25,8 +25,10 @@ the real-hardware verification that class of bug needs).
 
 from __future__ import annotations
 
+import os
 import shutil
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 
@@ -97,6 +99,16 @@ def _render_role_script(role: str) -> bytes:
     return artifacts.provisioner_scripts[script_name].encode("utf-8")
 
 
+# Docker Desktop on a busy machine takes several times longer than a Linux CI box: starting a
+# container took 17 s and apt-get minutes while other labs were building. Scale every wait
+# (LABFORGE_TEST_TIMEOUT_SCALE, default 3 on Windows and macOS, 1 elsewhere) rather than fail on slowness.
+_SCALE = float(os.environ.get("LABFORGE_TEST_TIMEOUT_SCALE", "3" if sys.platform in ("win32", "darwin") else "1"))
+
+
+def _t(seconds: int) -> int:
+    return int(seconds * _SCALE)
+
+
 class _Container:
     """A throwaway Debian container the test can copy a script into and run
     commands against. Always removed, even if the test raises."""
@@ -106,10 +118,15 @@ class _Container:
         self.image = image
 
     def __enter__(self) -> _Container:
-        subprocess.run(
-            ["docker", "run", "-d", "--name", self.name, self.image, "sleep", "600"],
-            check=True, capture_output=True, text=True, timeout=60,
-        )
+        try:
+            subprocess.run(
+                ["docker", "run", "-d", "--name", self.name, self.image, "sleep", "600"],
+                check=True, capture_output=True, text=True, timeout=_t(60),
+            )
+        except BaseException:
+            # __exit__ never runs when __enter__ raises, which left containers behind on a timeout.
+            subprocess.run(["docker", "rm", "-f", self.name], capture_output=True, timeout=30, check=False)
+            raise
         return self
 
     def __exit__(self, *exc: object) -> None:
@@ -122,11 +139,11 @@ class _Container:
             subprocess.run(["docker", "cp", str(path), f"{self.name}:/role.sh"], check=True, capture_output=True, timeout=30)
         return subprocess.run(
             ["docker", "exec", self.name, "bash", "/role.sh"],
-            capture_output=True, text=True, timeout=timeout,
+            capture_output=True, text=True, timeout=_t(timeout),
         )
 
     def exec(self, *cmd: str, timeout: int = 30) -> subprocess.CompletedProcess[str]:
-        return subprocess.run(["docker", "exec", self.name, *cmd], capture_output=True, text=True, timeout=timeout)
+        return subprocess.run(["docker", "exec", self.name, *cmd], capture_output=True, text=True, timeout=_t(timeout))
 
 
 def test_freeradius_actually_authenticates() -> None:

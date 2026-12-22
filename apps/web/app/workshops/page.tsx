@@ -52,7 +52,7 @@ function CheckView({ id }: { id: string }): React.ReactElement {
       <p role="status" className={v.tone === "ok" ? "font-medium text-ok-fg" : v.tone === "warn" ? "font-medium text-warn-fg" : "font-medium text-err-fg"}>{v.text}</p>
       <dl className="grid grid-cols-[9rem_1fr] gap-y-1 text-xs">
         <dt className="text-ink-dim">Machines</dt><dd>{c.totals.machines}</dd>
-        <dt className="text-ink-dim">Memory, all labs</dt><dd>{gb(c.totals.ram_mb)} of {gb(c.host.ram_total_mb)} installed (a quarter is kept for the computer)</dd>
+        <dt className="text-ink-dim">Memory, all labs</dt><dd>{gb(c.totals.ram_mb)} of {gb(c.host.ram_total_mb)} {c.ram_basis === "docker" ? "that Docker is allowed to use (raise it in Docker Desktop settings)" : "installed (a quarter is kept for the computer)"}</dd>
         <dt className="text-ink-dim">Disk</dt><dd>{c.totals.disk_gb} GB needed, {c.host.disk_free_gb ?? "unknown"} GB free</dd>
         <dt className="text-ink-dim">Still to download</dt><dd>{!c.engine_known ? "Unknown. Docker is not running, so installed images cannot be checked" : c.missing_images.length ? `${c.missing_images.length} images, about ${gb(c.download_mb)}` : "Nothing. Everything is on this computer"}</dd>
       </dl>

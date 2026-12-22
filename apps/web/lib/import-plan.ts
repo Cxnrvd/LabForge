@@ -9,6 +9,12 @@ export interface ImportedMachine {
   needs_choice: boolean;
   open_ports?: number[];
   suggested_pack?: string | null;
+  /** Packs that rebuild what the scan saw, ready to attach to the machine. */
+  packs?: Array<{ id: string; params: Record<string, unknown> }>;
+  scan_status?: "reproducible" | "approximate" | "stub" | "unknown";
+  services?: Array<{ port: number; service: string; status: string; pack_id: string | null; note: string }>;
+  /** Set in the dialog: attach the matched packs. Defaults to on. */
+  attach_packs?: boolean;
 }
 
 export interface PlannedMachine extends ImportedMachine {

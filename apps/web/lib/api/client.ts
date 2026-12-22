@@ -227,6 +227,24 @@ export interface GatewayInfo {
   limits: string[];
 }
 
+export interface LabProof {
+  verdict: "proven" | "partly" | "not_proven" | "nothing_to_check";
+  summary: string;
+  machines: Array<{
+    hostname: string;
+    container: string | null;
+    container_message: string | null;
+    packs: string[];
+    checks_ok: number;
+    checks_total: number;
+    failed: Array<{ pack: string; check: string; detail: string }>;
+    error: string | null;
+    state: "ok" | "failed" | "error" | "unchecked" | "no_packs";
+    up: boolean;
+  }>;
+  agents: Array<{ name: string; status: string }>;
+}
+
 export interface HostMetrics {
   memory: { total_mb: number | null; used_mb: number | null; percent: number | null };
   cpu: { percent: number | null; cores: number | null };
@@ -894,6 +912,7 @@ export const api = {
   evidenceOptions: (labId: number) => request<EvidenceOption[]>(`/lab-insights/${labId}/evidence-options`),
   evidencePack: (labId: number, body: { include: string[]; hash_files: boolean }) =>
     requestZip(`/lab-insights/${labId}/evidence-pack`, body),
+  proveLab: (labId: number) => request<LabProof>(`/labs/${labId}/proof`, { method: "POST", body: "null" }),
   hostAddresses: () => request<{ addresses: HostAddress[] }>("/host/addresses"),
   labGateway: (labId: number) => request<GatewayInfo>(`/labs/${labId}/gateway`),
   labGatewayKey: async (labId: number): Promise<Blob> => {
@@ -1374,6 +1393,7 @@ export interface LaunchEstimate {
   ram_mb: number;
   minutes: number;
   host: { ram_total_mb: number | null; disk_free_gb: number | null };
+  ram_basis: "installed" | "docker";
   over_capacity: boolean;
   over_ram: boolean;
   over_disk: boolean;
@@ -1724,6 +1744,7 @@ export interface WorkshopCheck {
   labs: Array<WorkshopItem & { name: string; machines?: number; ram_mb?: number; disk_gb?: number; download_mb?: number; error: string | null }>;
   totals: { machines: number; ram_mb: number; disk_gb: number };
   host: { ram_total_mb?: number | null; disk_free_gb?: number | null };
+  ram_basis: "installed" | "docker";
   fits_together: boolean | null;
   fits_one_at_a_time: boolean | null;
   disk_ok: boolean | null;

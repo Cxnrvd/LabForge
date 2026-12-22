@@ -21,6 +21,32 @@ const OSES: Array<[string, string]> = [
 const KIND: Record<string, string> = { vagrant: "Vagrantfile", compose: "docker-compose.yml", nmap: "nmap XML" };
 const sel = "h-8 rounded-md border border-line bg-bg-1 px-1 text-sm";
 
+const SCAN_LABEL: Record<string, { text: string; cls: string }> = {
+  reproducible: { text: "Rebuilds as scanned", cls: "text-ok-fg" },
+  approximate: { text: "Close match", cls: "text-warn-fg" },
+  stub: { text: "No pack yet", cls: "text-warn-fg" },
+  unknown: { text: "Service not identified", cls: "text-ink-mute" },
+};
+
+function ScanBadge({ row, onToggle }: { row: ImportedMachine; onToggle: (v: boolean) => void }): React.ReactElement {
+  const label = SCAN_LABEL[row.scan_status ?? "unknown"]!;
+  const has = (row.packs?.length ?? 0) > 0;
+  return (
+    <span className="mt-0.5 block">
+      <span className={`font-medium ${label.cls}`}>{label.text}</span>
+      {row.services?.filter((s) => s.note).map((s) => (
+        <span key={s.port} className="block text-muted-foreground">{s.port}: {s.note}</span>
+      ))}
+      {has && (
+        <label className="mt-0.5 flex items-center gap-1.5">
+          <input type="checkbox" checked={row.attach_packs !== false} onChange={(e) => onToggle(e.target.checked)} aria-label={`Attach packs to ${row.host}`} />
+          Attach {row.packs!.map((p) => p.id).join(", ")}
+        </label>
+      )}
+    </span>
+  );
+}
+
 /** Import into canvas: drop or paste a Vagrantfile, docker-compose.yml or nmap XML, map the machines, add them. */
 export function ImportDialog({ open, onClose }: { open: boolean; onClose: () => void }): React.ReactElement {
   const [text, setText] = React.useState("");
@@ -110,7 +136,11 @@ export function ImportDialog({ open, onClose }: { open: boolean; onClose: () => 
                       <td className="p-1 font-mono">{r.ip ?? "next free"}</td>
                       <td className="p-1"><select aria-label={`Machine type for ${r.host}`} className={sel} value={r.type} onChange={(e) => setRow(i, { type: e.target.value })}>{TYPES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></td>
                       <td className="p-1"><select aria-label={`OS for ${r.host}`} className={sel} value={r.os ?? "ubuntu_2204"} onChange={(e) => setRow(i, { os: e.target.value })}>{OSES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></td>
-                      <td className="p-1 text-xs">{r.roles.length ? r.roles.join(", ") : "Unknown role"}{r.open_ports && <span className="block text-muted-foreground">Open: {r.open_ports.join(", ")}{r.suggested_pack ? ` · Suggested pack: ${r.suggested_pack}` : ""}</span>}</td>
+                      <td className="p-1 text-xs">
+                        {r.roles.length ? r.roles.join(", ") : "Unknown role"}
+                        {r.open_ports && <span className="block text-muted-foreground">Open: {r.open_ports.join(", ")}</span>}
+                        {r.scan_status && <ScanBadge row={r} onToggle={(v) => setRow(i, { attach_packs: v })} />}
+                      </td>
                     </tr>
                   ))}
                 </tbody>
