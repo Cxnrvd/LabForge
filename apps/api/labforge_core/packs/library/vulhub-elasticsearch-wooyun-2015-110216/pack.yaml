@@ -1,0 +1,31 @@
+id: vulhub-elasticsearch-wooyun-2015-110216
+kind: cve
+title: 'Elasticsearch: WooYun-2015-110216'
+description: 'The Vulhub environment for CVE-2015-5531 (Elasticsearch): a container
+  running the vulnerable release (vulhub/elasticsearch:1.5.1-with-tomcat) with its
+  published ports 8080, 9200.'
+cves:
+- CVE-2015-5531
+exposes:
+- port: 9200
+  proto: http
+  label: Elasticsearch
+- port: 8080
+  proto: http
+  label: Elasticsearch
+platforms:
+  docker:
+    image: vulhub/elasticsearch@sha256:f16ad8210dc68b518c3fb0da530a81f4fc7f5407bfa7333f631f8e0eca8f0a7f
+    ports:
+    - 9200
+    - 8080
+verify:
+- type: tcp
+  name: Listening on 9200
+  port: 9200
+notes: From Vulhub (elasticsearch/WooYun-2015-110216), MIT licensed, (c) phith0n.
+  Image vulhub/elasticsearch:1.5.1-with-tomcat pinned to sha256:f16ad8210dc68b518c3fb0da530a81f4fc7f5407bfa7333f631f8e0eca8f0a7f.
+  The check only proves the service is listening; read the Vulhub page for the request
+  that shows the flaw.
+tags:
+- vulhub

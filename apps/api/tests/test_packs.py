@@ -182,10 +182,14 @@ def test_a_cve_resolves_to_the_pack_for_the_provider():
     vm = _topology("virtualbox", cves=["CVE-2021-44228"])
     assert [u.pack.id for u in plan_node(docker.nodes[0], docker).uses] == ["cve-2021-44228"]
     assert [u.pack.id for u in plan_node(vm.nodes[0], vm).uses] == ["cve-2021-44228"]
-    # Struts has no Docker platform: on Docker it stays an unresolved CVE (stub + warning).
+    # Struts' own pack has no Docker platform, but the imported Vulhub one does, so Docker resolves it.
     struts = _topology("docker", cves=["CVE-2017-5638"])
     plan = plan_node(struts.nodes[0], struts)
-    assert plan.uses == [] and plan.unresolved_cves == ["CVE-2017-5638"]
+    assert [u.pack.id for u in plan.uses] == ["vulhub-struts2-s2-045"] and plan.unresolved_cves == []
+    # A CVE with no pack anywhere stays unresolved (stub + warning).
+    unknown = _topology("docker", cves=["CVE-2099-12345"])
+    plan = plan_node(unknown.nodes[0], unknown)
+    assert plan.uses == [] and plan.unresolved_cves == ["CVE-2099-12345"]
 
 
 def test_an_explicit_pack_that_does_not_fit_the_provider_is_an_error():
@@ -434,7 +438,8 @@ def _client() -> TestClient:
 def test_packs_api_lists_and_describes_packs():
     client = _client()
     body = client.get("/api/v1/packs", params={"q": "log4"}).json()
-    assert [p["id"] for p in body["packs"]] == ["cve-2021-44228"]
+    ids = [p["id"] for p in body["packs"]]
+    assert "cve-2021-44228" in ids and all("log4" in p["id"] or "log4" in p["title"].lower() or "log4" in p["description"].lower() for p in body["packs"])
     detail = client.get("/api/v1/packs/cve-2020-25213").json()
     assert "core_version" not in detail["params"]  # fixed by the CVE pack
     assert detail["fixed"]["core_version"] == "5.5.1"

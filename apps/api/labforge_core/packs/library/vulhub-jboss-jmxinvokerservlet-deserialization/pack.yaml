@@ -1,0 +1,29 @@
+id: vulhub-jboss-jmxinvokerservlet-deserialization
+kind: cve
+title: 'Jboss: JMXInvokerServlet-deserialization'
+description: 'The Vulhub environment for CVE-2017-12149 (Jboss): a container running
+  the vulnerable release (vulhub/jboss:as-6.1.0) with its published ports 8080, 9990.'
+cves:
+- CVE-2017-12149
+exposes:
+- port: 9990
+  label: Jboss
+- port: 8080
+  proto: http
+  label: Jboss
+platforms:
+  docker:
+    image: vulhub/jboss@sha256:1b91acd3e71e966f8bbeae7134dd1e2e183f4973955ae66defbc0abe8e572fec
+    ports:
+    - 9990
+    - 8080
+verify:
+- type: tcp
+  name: Listening on 9990
+  port: 9990
+notes: From Vulhub (jboss/JMXInvokerServlet-deserialization), MIT licensed, (c) phith0n.
+  Image vulhub/jboss:as-6.1.0 pinned to sha256:1b91acd3e71e966f8bbeae7134dd1e2e183f4973955ae66defbc0abe8e572fec.
+  The check only proves the service is listening; read the Vulhub page for the request
+  that shows the flaw.
+tags:
+- vulhub

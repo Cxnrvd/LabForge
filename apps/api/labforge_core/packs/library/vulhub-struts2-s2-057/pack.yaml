@@ -1,0 +1,27 @@
+id: vulhub-struts2-s2-057
+kind: cve
+title: 'Struts2: s2-057'
+description: 'The Vulhub environment for CVE-2018-11776 (Struts2): a container running
+  the vulnerable release (vulhub/struts2:2.3.34-showcase) with its published port
+  8080.'
+cves:
+- CVE-2018-11776
+exposes:
+- port: 8080
+  proto: http
+  label: Struts2
+platforms:
+  docker:
+    image: vulhub/struts2@sha256:e4bd7fe092236b3dd3de45e3899293314b2ec38be228d25a6118c5db64f737e2
+    ports:
+    - 8080
+verify:
+- type: tcp
+  name: Listening on 8080
+  port: 8080
+notes: From Vulhub (struts2/s2-057), MIT licensed, (c) phith0n. Image vulhub/struts2:2.3.34-showcase
+  pinned to sha256:e4bd7fe092236b3dd3de45e3899293314b2ec38be228d25a6118c5db64f737e2.
+  The check only proves the service is listening; read the Vulhub page for the request
+  that shows the flaw.
+tags:
+- vulhub
