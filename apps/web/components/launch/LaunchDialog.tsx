@@ -16,7 +16,8 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { api, type ApiError } from "@/lib/api/client";
+import { api, type ApiError, type OwnMachineOptions } from "@/lib/api/client";
+import { OwnMachineSection, ownMachineProblem } from "@/components/launch/OwnMachineSection";
 import { formatSize, resolveRequirements, useImages, useRequiredImages, type Readiness } from "@/lib/api/images";
 import { useLaunchStore } from "@/lib/store/launch-store";
 import { useTopologyStore } from "@/lib/store/topology-store";
@@ -71,7 +72,7 @@ export function LaunchDialog(): React.ReactElement {
   const topology = React.useMemo(() => (open ? toTopology() : null), [open, nodes, meta, toTopology]);
 
   const preflight = useQuery({
-    queryKey: ["build-preflight", provider, "dialog"],
+    queryKey: ["build-preflight", provider],
     queryFn: () => api.buildPreflight(provider),
     enabled: open,
     refetchInterval: open ? 10_000 : false,
@@ -190,14 +191,26 @@ export function LaunchDialog(): React.ReactElement {
     });
   }
 
+  const [ownMachine, setOwnMachine] = React.useState<OwnMachineOptions>({ enabled: false, bind: "loopback", public_key: "" });
+  const ownProblem = ownMachineProblem(ownMachine, null);
+  const ownActive = ownMachine.enabled && provider === "docker";
+  if (ownActive && ownMachine.bind === "loopback") {
+    checks.push({
+      label: "Your own machine can only connect from this computer",
+      detail: "Choose a VMware or VirtualBox address above if your Kali runs in a VM.",
+      tone: "warn",
+    });
+  }
+  if (ownActive && ownProblem) checks.push({ label: "Your own machine settings need a fix", detail: ownProblem, tone: "err" });
+
   const blocked = checks.some((c) => c.tone === "err") || !topology || topology.nodes.length === 0;
 
   const start = useMutation<Awaited<ReturnType<typeof api.buildLab>>, ApiError>({
-    mutationFn: () => api.buildLabConfirmed(toTopology()),
+    mutationFn: () => api.buildLabConfirmed(toTopology(), ownActive ? ownMachine : null),
     onSuccess: (result) => {
       void qc.invalidateQueries({ queryKey: ["labs"] });
       setOpen(false);
-      toast.success("Lab is starting", { description: "Opening the live view." });
+      toast.success("Lab is starting", { description: ownActive ? "Opening the live view. Your connection commands appear there." : "Opening the live view." });
       router.push(`/monitor/${result.lab_id}`);
     },
     onError: (err) => toast.error("The lab did not start", { description: err.detail ?? "Check the API log." }),
@@ -354,6 +367,8 @@ export function LaunchDialog(): React.ReactElement {
             </p>
           </section>
         )}
+
+        <OwnMachineSection value={ownMachine} onChange={setOwnMachine} provider={provider} internalOnly={false} />
 
         <section aria-label="Images">
           <div className="mb-2 flex items-baseline justify-between">

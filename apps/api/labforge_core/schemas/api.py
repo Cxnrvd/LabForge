@@ -8,6 +8,8 @@ from typing import Literal
 from labforge_schema import LabConfig
 from pydantic import BaseModel, ConfigDict, Field
 
+from labforge_core.services import lab_gateway
+
 
 class GenerateRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -29,6 +31,8 @@ class BuildRequest(BaseModel):
     # Without it a second Build of a running lab is refused (409).
     replace: bool = False
     publish: Literal["none", "loopback"] = "loopback"
+    # Let a machine you already have (a Kali VM in VMware) reach this Docker lab. Docker labs only.
+    own_machine: lab_gateway.GatewayOptions | None = None
 
 
 class BuildResponse(BaseModel):

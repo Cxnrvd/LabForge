@@ -50,7 +50,15 @@ from labforge_schema import LabConfig, Provider
 from sqlmodel import Session, select
 
 from labforge_core.models import Lab
-from labforge_core.services import boxes, docker_runtime, hostenv, images, preflight, template_guide
+from labforge_core.services import (
+    boxes,
+    docker_runtime,
+    hostenv,
+    images,
+    lab_gateway,
+    preflight,
+    template_guide,
+)
 from labforge_core.services import workspace as workspace_store
 from labforge_core.services.compose_generator import (
     build_bundle,
@@ -242,19 +250,59 @@ def _write_pack_files(workspace: Path, verify_scripts: dict[str, str], artifact_
             shutil.copy2(src, dest)
 
 
+def _prepare_own_machine(
+    own_machine: lab_gateway.GatewayOptions | None, *, use_docker: bool
+) -> lab_gateway.GatewayOptions | None:
+    """Check what was asked for before anything is created, so a typo cannot leave a failed lab behind."""
+    if own_machine is None or not own_machine.enabled:
+        return None
+    if not use_docker:
+        raise BuildPrereqError(
+            "Connecting your own machine works for Docker labs. For a VM lab, attach your machine to the lab's network in VMware.",
+            "gateway_docker_only",
+        )
+    try:
+        lab_gateway.check_bind(own_machine.bind)
+        pasted = (own_machine.public_key or "").strip()
+        key = lab_gateway.clean_public_key(pasted) if pasted else None
+    except lab_gateway.GatewayError as exc:
+        raise BuildPrereqError(str(exc), "gateway_invalid") from exc
+    return own_machine.model_copy(update={"public_key": key})
+
+
 def _write_docker_bundle(
-    topology: LabConfig, workspace: Path, *, project: str, publish: str
+    topology: LabConfig, workspace: Path, *, project: str, publish: str,
+    own_machine: lab_gateway.GatewayOptions | None = None,
 ) -> tuple[list[str], dict[str, object]]:
     """Write the compose project; returns the generator's warnings and the node-coverage summary
     (compose_generator.coverage_from_fallback_notes) — which nodes this exact build includes,
     separate from the general warnings list so the caller can make it impossible to miss."""
-    files, artifacts = build_bundle(topology, publish=publish, project=project, port_free=host_port_free)
+    private_key: str | None = None
+    if own_machine is not None and own_machine.enabled and not own_machine.public_key:
+        private_key, public = lab_gateway.generate_keypair()
+        own_machine = own_machine.model_copy(update={"public_key": public})
+    try:
+        files, artifacts = build_bundle(
+            topology, publish=publish, project=project, port_free=host_port_free, own_machine=own_machine
+        )
+    except lab_gateway.GatewayError as exc:
+        raise BuildPrereqError(str(exc), "gateway_invalid") from exc
     coverage = coverage_from_fallback_notes(topology, artifacts.fallback_notes)
     workspace.mkdir(parents=True, exist_ok=True)
+    if private_key is not None and lab_gateway.INFO_FILE in files:
+        info = json.loads(files[lab_gateway.INFO_FILE])
+        info["key_generated"] = True
+        files[lab_gateway.INFO_FILE] = json.dumps(info, indent=2)
     for rel, content in files.items():
         target = workspace / rel
         target.parent.mkdir(parents=True, exist_ok=True)
         hostenv.write_guest_file(target, content, rel)
+    if private_key is not None:
+        key_file = lab_gateway.key_path(workspace)
+        key_file.parent.mkdir(parents=True, exist_ok=True)
+        key_file.write_bytes(private_key.encode())  # bytes: OpenSSH refuses a key with CRLF line ends
+        with contextlib.suppress(OSError):
+            key_file.chmod(0o600)
     # Windows guests whose installer is already downloaded start from a copy of it.
     seeds_path = workspace / ".labforge-seeds.json"
     existing = json.loads(seeds_path.read_text(encoding="utf-8")) if seeds_path.exists() else []
@@ -419,6 +467,7 @@ def start_build(
     *,
     replace: bool = False,
     publish: str = "loopback",
+    own_machine: lab_gateway.GatewayOptions | None = None,
 ) -> tuple[Lab, Path]:
     """Create the lab, write its bundle and start the build.
 
@@ -430,7 +479,7 @@ def start_build(
     * ``DestroyFailed`` if ``replace`` could not tear the old lab down.
     """
     result = start_build_detailed(
-        topology, session, workspace_root, replace=replace, publish=publish
+        topology, session, workspace_root, replace=replace, publish=publish, own_machine=own_machine
     )
     return result.lab, result.workspace
 
@@ -442,8 +491,10 @@ def start_build_detailed(
     *,
     replace: bool = False,
     publish: str = "loopback",
+    own_machine: lab_gateway.GatewayOptions | None = None,
 ) -> BuildResult:
     use_docker = topology.provider is Provider.DOCKER
+    own_machine = _prepare_own_machine(own_machine, use_docker=use_docker)
     if use_docker:
         problem = docker_runtime.prereq_problem() or preflight.blocking_problem(topology)
         if problem:
@@ -501,7 +552,9 @@ def start_build_detailed(
                     + "; ".join(conflicts)
                     + ". Change the network CIDR or destroy the other lab."
                 )
-            warnings, node_coverage = _write_docker_bundle(topology, workspace, project=project, publish=publish)
+            warnings, node_coverage = _write_docker_bundle(
+                topology, workspace, project=project, publish=publish, own_machine=own_machine
+            )
             # A Windows guest downloads and installs Windows on its first start.
             wait = 5400 if has_windows_guests(topology) else 900
             argv = docker_runtime.up_command(project, wait_timeout=wait, workspace=workspace)

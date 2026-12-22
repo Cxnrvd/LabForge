@@ -196,6 +196,37 @@ async function requestZip(path: string, body: unknown): Promise<Blob> {
   return await response.blob();
 }
 
+export interface OwnMachineOptions {
+  enabled: boolean;
+  /** "loopback", "all", or one address of this computer. */
+  bind: string;
+  /** One public key line. Empty means LabForge makes a key pair. */
+  public_key: string | null;
+}
+
+export interface HostAddress {
+  ip: string;
+  interface: string;
+  kind: "vmware" | "virtualbox" | "lan" | "docker";
+  label: string;
+}
+
+export interface GatewayInfo {
+  user: string;
+  address: string | null;
+  bind: string;
+  port: number;
+  subnet: string;
+  gateway_ip: string | null;
+  has_key: boolean;
+  reachable: boolean;
+  from_a_vm: boolean;
+  clashes: string[];
+  commands: { key: string | null; test: string; sshuttle: string; socks: string };
+  hosts: string[];
+  limits: string[];
+}
+
 export interface HostMetrics {
   memory: { total_mb: number | null; used_mb: number | null; percent: number | null };
   cpu: { percent: number | null; cores: number | null };
@@ -863,21 +894,34 @@ export const api = {
   evidenceOptions: (labId: number) => request<EvidenceOption[]>(`/lab-insights/${labId}/evidence-options`),
   evidencePack: (labId: number, body: { include: string[]; hash_files: boolean }) =>
     requestZip(`/lab-insights/${labId}/evidence-pack`, body),
-  buildLab: (topology: LabConfig, options: { replace?: boolean } = {}) =>
+  hostAddresses: () => request<{ addresses: HostAddress[] }>("/host/addresses"),
+  labGateway: (labId: number) => request<GatewayInfo>(`/labs/${labId}/gateway`),
+  labGatewayKey: async (labId: number): Promise<Blob> => {
+    const response = await fetch(`${API_PREFIX}/labs/${labId}/gateway/key`, { headers: authHeaders() });
+    if (!response.ok) throw { detail: "No key was made for this lab.", code: "no_key" } satisfies ApiError;
+    return await response.blob();
+  },
+  buildLab: (topology: LabConfig, options: { replace?: boolean; ownMachine?: OwnMachineOptions | null } = {}) =>
     request<{ lab_id: number; workspace_path: string; pid: number | null }>(
       "/labs/build",
       {
         method: "POST",
-        body: JSON.stringify({ topology, replace: options.replace ?? false }),
+        body: JSON.stringify({
+          topology,
+          replace: options.replace ?? false,
+          ...(options.ownMachine?.enabled
+            ? { own_machine: { ...options.ownMachine, public_key: options.ownMachine.public_key?.trim() || null } }
+            : {}),
+        }),
       },
     ),
   /**
    * Build, and if a lab with the same name is already running ask before
    * tearing it down and starting over (the API answers 409 lab_exists).
    */
-  buildLabConfirmed: async (topology: LabConfig) => {
+  buildLabConfirmed: async (topology: LabConfig, ownMachine: OwnMachineOptions | null = null) => {
     try {
-      return await api.buildLab(topology);
+      return await api.buildLab(topology, { ownMachine });
     } catch (err) {
       const e = err as ApiError;
       if (e?.code !== "lab_exists") throw err;
@@ -887,7 +931,7 @@ export const api = {
           `${e.detail}\n\nReplace it? The running lab, its containers/VMs and its data will be destroyed first.`,
         );
       if (!ok) throw err;
-      return await api.buildLab(topology, { replace: true });
+      return await api.buildLab(topology, { replace: true, ownMachine });
     }
   },
   destroyLab: (labId: number, options: { force?: boolean } = {}) =>

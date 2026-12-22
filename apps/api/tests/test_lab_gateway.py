@@ -1,0 +1,302 @@
+"""Bring your own machine: the gateway container, its key, its connection info and what breaks it."""
+
+from __future__ import annotations
+
+import json
+import os
+import stat
+
+import pytest
+import yaml
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+from labforge_schema import LabConfig
+from sqlalchemy.pool import StaticPool
+from sqlmodel import Session, SQLModel, create_engine
+
+from labforge_core.api.routers import host as host_router
+from labforge_core.api.routers import labs as labs_router
+from labforge_core.models import Lab, get_session
+from labforge_core.services import build_runner, compose_generator, lab_gateway
+from labforge_core.services.build_runner import BuildPrereqError
+from labforge_core.services.lab_gateway import GatewayError, GatewayOptions
+
+_, PUB = lab_gateway.generate_keypair()
+
+
+def _opts(**kw) -> GatewayOptions:
+    return GatewayOptions(enabled=True, public_key=PUB, **kw)
+
+
+# ------------------------------------------------------------------ keys
+
+
+def test_generated_keypair_is_a_valid_openssh_pair():
+    private, public = lab_gateway.generate_keypair()
+    assert private.startswith("-----BEGIN OPENSSH PRIVATE KEY-----") and private.endswith("\n")
+    assert "\r" not in private
+    assert lab_gateway.clean_public_key(public).startswith("ssh-ed25519 ")
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        "",
+        "   ",
+        "hello world",
+        f'command="touch /tmp/x" {PUB}',  # an option in front would run a command on login
+        'from="*" ' + PUB,
+        PUB + "\n" + PUB,  # two keys
+        "-----BEGIN OPENSSH PRIVATE KEY-----\nabc\n-----END OPENSSH PRIVATE KEY-----",
+        "ssh-ed25519",
+        "ssh-ed25519 not-base64-at-all",
+    ],
+)
+def test_bad_public_keys_are_refused_with_a_reason(bad):
+    with pytest.raises(GatewayError):
+        lab_gateway.clean_public_key(bad)
+
+
+def test_a_pasted_key_loses_its_comment_and_trailing_options_cannot_sneak_in():
+    cleaned = lab_gateway.clean_public_key(PUB + " kali@my-vm")
+    assert cleaned == " ".join(PUB.split()[:2])
+    assert "\n" not in cleaned
+
+
+# ------------------------------------------------------------------ options and addresses
+
+
+@pytest.mark.parametrize("bind", ["loopback", "all", "192.168.150.1", " 10.0.0.5 "])
+def test_bind_values_accepted(bind):
+    assert GatewayOptions(enabled=True, bind=bind).bind in ("loopback", "all", "192.168.150.1", "10.0.0.5")
+
+
+@pytest.mark.parametrize("bind", ["", "0.0.0.0", "999.1.1.1", "localhost", "169.254.1.1", "224.0.0.1", "192.168.1.0/24"])
+def test_bind_values_refused(bind):
+    with pytest.raises(ValueError):
+        GatewayOptions(enabled=True, bind=bind)
+
+
+def test_an_address_that_is_not_on_this_computer_is_refused_with_advice(monkeypatch):
+    monkeypatch.setattr(lab_gateway, "host_addresses", lambda: [{"ip": "10.0.0.5", "interface": "eth0", "kind": "lan", "label": "x"}])
+    lab_gateway.check_bind("10.0.0.5")
+    lab_gateway.check_bind("loopback")
+    with pytest.raises(GatewayError, match="not an address of this computer"):
+        lab_gateway.check_bind("192.168.150.1")
+
+
+def test_adapters_are_labelled_and_vmware_comes_first(monkeypatch):
+    import socket
+    from collections import namedtuple
+
+    A = namedtuple("A", "family address")
+    monkeypatch.setattr("psutil.net_if_addrs", lambda: {
+        "Ethernet": [A(socket.AF_INET, "192.168.1.20")],
+        "vEthernet (WSL)": [A(socket.AF_INET, "172.20.0.1")],
+        "VMware Network Adapter VMnet8": [A(socket.AF_INET, "192.168.150.1"), A(socket.AF_INET6, "fe80::1")],
+        "lo": [A(socket.AF_INET, "127.0.0.1")],
+        "Wi-Fi": [A(socket.AF_INET, "169.254.9.9")],
+    })
+    rows = lab_gateway.host_addresses()
+    assert [r["kind"] for r in rows] == ["vmware", "lan", "docker"]
+    assert rows[0]["ip"] == "192.168.150.1"
+
+
+# ------------------------------------------------------------------ compose
+
+
+def test_the_gateway_is_one_published_ssh_port_on_the_lab_network(two_node_topology):
+    art = compose_generator.render(two_node_topology, own_machine=_opts(bind="192.168.150.1"))
+    doc = yaml.safe_load(art.compose_yaml)
+    svc = doc["services"]["labgw"]
+    assert svc["ports"] == ["192.168.150.1:2222:22"]
+    taken = {s["networks"]["labforge"]["ipv4_address"] for n, s in doc["services"].items() if n != "labgw"}
+    assert svc["networks"]["labforge"]["ipv4_address"] not in taken | {"192.168.56.20", "192.168.56.10", "192.168.56.1"}
+    assert art.extra_files["build/labgw/authorized_keys"].decode().strip() == PUB
+    sshd = art.extra_files["build/labgw/sshd_config"].decode()
+    assert "PasswordAuthentication no" in sshd and "AllowUsers labgw" in sshd
+    info = json.loads(art.extra_files[lab_gateway.INFO_FILE])
+    assert info["port"] == 2222 and info["subnet"] == "192.168.56.0/24" and info["bind"] == "192.168.150.1"
+
+
+def test_default_bind_is_this_computer_only(two_node_topology):
+    doc = yaml.safe_load(compose_generator.render(two_node_topology, own_machine=_opts()).compose_yaml)
+    assert doc["services"]["labgw"]["ports"] == ["127.0.0.1:2222:22"]
+
+
+def test_all_adapters_warns_loudly(two_node_topology):
+    art = compose_generator.render(two_node_topology, own_machine=_opts(bind="all"))
+    assert any("every network adapter" in w for w in art.warnings)
+
+
+def test_off_by_default_and_when_disabled(two_node_topology):
+    for opts in (None, GatewayOptions(enabled=False, public_key=PUB)):
+        art = compose_generator.render(two_node_topology, own_machine=opts)
+        assert "labgw" not in yaml.safe_load(art.compose_yaml)["services"]
+        assert lab_gateway.INFO_FILE not in art.extra_files
+
+
+def test_a_busy_port_moves_to_the_next_free_one_and_none_free_is_a_clear_error(two_node_topology):
+    art = compose_generator.render(two_node_topology, own_machine=_opts(), port_free=lambda p: p != 2222)
+    assert json.loads(art.extra_files[lab_gateway.INFO_FILE])["port"] == 2223
+    with pytest.raises(GatewayError, match="No free port"):
+        compose_generator.render(two_node_topology, own_machine=_opts(), port_free=lambda p: False)
+
+
+def test_the_gateway_does_not_take_the_lab_dns_address():
+    topo = LabConfig.model_validate({
+        "name": "dns-lab", "network_cidr": "10.50.0.0/24", "provider": "docker", "edges": [],
+        "dns": {"zones": [{"id": "z1", "domain": "corp.test"}], "records": []},
+        "nodes": [{"id": "a", "type": "server", "label": "a", "position": {"x": 0, "y": 0},
+                   "config": {"os": "ubuntu_2204", "ip": "10.50.0.10", "hostname": "a",
+                              "credentials": {"username": "u", "password": "LabPass123!"}, "packs": [], "cves": []}}],
+    })
+    doc = yaml.safe_load(compose_generator.render(topo, own_machine=_opts()).compose_yaml)
+    ips = [s["networks"]["labforge"]["ipv4_address"] for s in doc["services"].values() if "networks" in s and isinstance(s["networks"], dict)]
+    assert len(ips) == len(set(ips)) and "labdns" in doc["services"] and "labgw" in doc["services"]
+
+
+def test_a_full_network_leaves_the_gateway_out_with_an_error_not_a_bad_compose_file():
+    nodes = [{"id": f"n{i}", "type": "server", "label": f"h{i}", "position": {"x": 0, "y": 0},
+              "config": {"os": "ubuntu_2204", "ip": f"10.60.0.{i + 2}", "hostname": f"h{i}",
+                         "credentials": {"username": "u", "password": "LabPass123!"}, "packs": [], "cves": []}} for i in range(2)]
+    topo = LabConfig.model_validate({"name": "tiny", "network_cidr": "10.60.0.0/30", "provider": "docker", "edges": [], "nodes": nodes})
+    with pytest.raises(GatewayError, match="no free address"):
+        compose_generator.render(topo, own_machine=_opts())
+
+
+def test_an_internal_only_lab_cannot_have_a_gateway_and_says_so(two_node_topology, monkeypatch):
+    # An analysis role makes the network internal-only. Fake that, since it is decided deep in render.
+    topo = two_node_topology.model_copy(deep=True)
+    topo.nodes[0].config.roles = ["malware-analysis"]
+    art = compose_generator.render(topo, own_machine=_opts())
+    assert art.isolated
+    assert "labgw" not in yaml.safe_load(art.compose_yaml)["services"]
+    assert any("internal-only" in w and "gateway" in w for w in art.warnings)
+
+
+def test_publish_none_still_publishes_the_gateway_port_but_says_so(two_node_topology):
+    art = compose_generator.render(two_node_topology, publish="none", own_machine=_opts())
+    assert "labgw" in yaml.safe_load(art.compose_yaml)["services"]
+    assert any("not published, but the gateway port is" in w for w in art.warnings)
+
+
+# ------------------------------------------------------------------ build runner
+
+
+def test_a_vm_lab_is_refused_with_a_reason():
+    with pytest.raises(BuildPrereqError) as e:
+        build_runner._prepare_own_machine(_opts(), use_docker=False)
+    assert e.value.code == "gateway_docker_only"
+
+
+def test_bad_key_or_address_is_caught_before_a_lab_exists(monkeypatch):
+    monkeypatch.setattr(lab_gateway, "host_addresses", lambda: [])
+    with pytest.raises(BuildPrereqError) as e:
+        build_runner._prepare_own_machine(GatewayOptions(enabled=True, bind="10.1.1.1"), use_docker=True)
+    assert e.value.code == "gateway_invalid"
+    with pytest.raises(BuildPrereqError) as e2:
+        build_runner._prepare_own_machine(GatewayOptions(enabled=True, public_key="nonsense"), use_docker=True)
+    assert e2.value.code == "gateway_invalid"
+    assert build_runner._prepare_own_machine(GatewayOptions(enabled=False, bind="10.9.9.9"), use_docker=True) is None
+
+
+def test_the_bundle_writes_a_generated_key_with_unix_line_ends(two_node_topology, tmp_path):
+    ws = tmp_path / "ws"
+    build_runner._write_docker_bundle(
+        two_node_topology, ws, project="lf1-two", publish="loopback", own_machine=GatewayOptions(enabled=True)
+    )
+    key = lab_gateway.key_path(ws)
+    raw = key.read_bytes()
+    assert raw.startswith(b"-----BEGIN OPENSSH PRIVATE KEY-----") and b"\r" not in raw
+    if os.name != "nt":
+        assert stat.S_IMODE(key.stat().st_mode) == 0o600
+    info = json.loads((ws / lab_gateway.INFO_FILE).read_text())
+    assert info["key_generated"] is True
+    # The public half the container trusts is the half of this very key.
+    pub = (ws / "build/labgw/authorized_keys").read_text().strip()
+    assert pub.startswith("ssh-ed25519 ")
+
+
+def test_a_pasted_key_means_no_private_key_is_stored(two_node_topology, tmp_path):
+    ws = tmp_path / "ws"
+    build_runner._write_docker_bundle(two_node_topology, ws, project="lf1-two", publish="loopback", own_machine=_opts())
+    assert not lab_gateway.key_path(ws).exists()
+    assert json.loads((ws / lab_gateway.INFO_FILE).read_text())["key_generated"] is False
+
+
+# ------------------------------------------------------------------ connection info and routes
+
+
+def _workspace(tmp_path, *, generated=True, bind="192.168.150.1"):
+    tmp_path.mkdir(parents=True, exist_ok=True)
+    (tmp_path / lab_gateway.INFO_FILE).write_text(json.dumps({
+        "user": "labgw", "bind": bind, "bind_ip": bind, "port": 2222, "gateway_ip": "10.77.0.250",
+        "subnet": "10.77.0.0/24", "key_generated": generated}))
+    (tmp_path / "hosts").write_text("10.77.0.10\tweb\n10.77.0.5\tkali\n")
+    if generated:
+        lab_gateway.key_path(tmp_path).parent.mkdir(parents=True, exist_ok=True)
+        lab_gateway.key_path(tmp_path).write_text("KEY\n")
+    return tmp_path
+
+
+def test_connect_info_gives_runnable_commands_and_honest_limits(tmp_path):
+    info = lab_gateway.connect_info(_workspace(tmp_path))
+    assert info is not None
+    assert info["commands"]["sshuttle"].startswith("sshuttle -r labgw@192.168.150.1:2222")
+    assert info["commands"]["sshuttle"].endswith("10.77.0.0/24")
+    assert "-p 2222" in info["commands"]["test"] and "~/labforge_gateway_key" in info["commands"]["test"]
+    assert info["hosts"] == ["10.77.0.10\tweb", "10.77.0.5\tkali"]
+    assert info["reachable"] is False and info["from_a_vm"] is True and info["has_key"] is True
+    assert any("nmap -sT -Pn" in x for x in info["limits"])
+
+
+def test_connect_info_with_a_pasted_key_points_at_the_users_own_key(tmp_path):
+    info = lab_gateway.connect_info(_workspace(tmp_path, generated=False))
+    assert info is not None and info["has_key"] is False
+    assert "<path to your private key>" in info["commands"]["test"] and info["commands"]["key"] is None
+
+
+def test_this_computer_only_is_flagged_as_not_reachable_from_a_vm(tmp_path):
+    info = lab_gateway.connect_info(_workspace(tmp_path, bind="loopback"))
+    assert info is not None and info["from_a_vm"] is False and info["address"] == "127.0.0.1"
+
+
+def test_a_lab_without_a_gateway_has_no_info(tmp_path):
+    assert lab_gateway.connect_info(tmp_path) is None
+
+
+@pytest.fixture
+def client(tmp_path):
+    engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
+    SQLModel.metadata.create_all(engine)
+    session = Session(engine)
+    with_gw = _workspace(tmp_path / "gw")
+    (tmp_path / "plain").mkdir()
+    session.add(Lab(id=1, topology_slug="a", name="A", provider="docker", workspace_path=str(with_gw)))
+    session.add(Lab(id=2, topology_slug="b", name="B", provider="docker", workspace_path=str(tmp_path / "plain")))
+    session.commit()
+    app = FastAPI()
+    app.include_router(labs_router.router, prefix="/api/v1")
+    app.include_router(host_router.router, prefix="/api/v1")
+    app.dependency_overrides[get_session] = lambda: session
+    return TestClient(app)
+
+
+def test_routes_info_key_and_missing(client):
+    assert client.get("/api/v1/labs/1/gateway").json()["port"] == 2222
+    r = client.get("/api/v1/labs/1/gateway/key")
+    assert r.status_code == 200 and r.text == "KEY\n" and "attachment" in r.headers["content-disposition"]
+    assert r.headers["cache-control"] == "no-store"
+    assert client.get("/api/v1/labs/2/gateway").json()["detail"]["code"] == "no_gateway"
+    assert client.get("/api/v1/labs/2/gateway/key").status_code == 404
+    assert client.get("/api/v1/labs/99/gateway").status_code == 404
+    assert "addresses" in client.get("/api/v1/host/addresses").json()
+
+
+def test_a_network_that_overlaps_the_lab_subnet_is_reported(tmp_path, monkeypatch):
+    monkeypatch.setattr(lab_gateway, "host_addresses", lambda: [
+        {"ip": "10.77.0.1", "interface": "vmnet8", "kind": "vmware", "label": "VMware network"},
+        {"ip": "192.168.1.5", "interface": "en0", "kind": "lan", "label": "Your network"}])
+    info = lab_gateway.connect_info(_workspace(tmp_path))
+    assert info is not None and info["clashes"] == ["10.77.0.1 (VMware network)"]

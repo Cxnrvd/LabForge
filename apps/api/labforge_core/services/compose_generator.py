@@ -43,7 +43,7 @@ from labforge_schema import LabConfig, NodeType, Provider, TopologyNode
 from labforge_core.packs import PackError
 from labforge_core.packs.artifacts import load_lock
 from labforge_core.packs.render import NodePlan, docker_service, plan_topology, verify_script
-from labforge_core.services import hostenv, lab_dns, windows_oem
+from labforge_core.services import hostenv, lab_dns, lab_gateway, windows_oem
 from labforge_core.services.docker_roles import (
     DOCKER_ROLES,
     OS_FALLBACK_IMAGE,
@@ -277,6 +277,7 @@ def render(
     publish: str = "loopback",
     project: str | None = None,
     port_free: Callable[[int], bool] | None = None,
+    own_machine: lab_gateway.GatewayOptions | None = None,
 ) -> ComposeArtifacts:
     if publish not in {"none", "loopback"}:
         raise ValueError(f"publish must be 'none' or 'loopback', got {publish!r}")
@@ -565,17 +566,43 @@ def render(
         "labels": {"labforge.managed": "true", "labforge.project": proj},
     }
     dns_svc = lab_dns.service(topology, proj)
+    lab_dns_ip: str | None = None
     if dns_svc is not None:
         svc, dns_files, dns_warnings = dns_svc
         svc["image"] = f"labforge/{lab_dns.BUILD_DIR}:{_content_tag(dns_files)}"
         services[lab_dns.SERVICE] = svc
         extra_files.update(dns_files)
         warnings.extend(dns_warnings)
+        lab_dns_ip = str(svc["networks"]["labforge"]["ipv4_address"])
         if topology.dns.point_all_at_lab_dns:
-            dns_ip = svc["networks"]["labforge"]["ipv4_address"]
             for name, other in services.items():
                 if name != lab_dns.SERVICE and "dns" not in other and "network_mode" not in other:
-                    other["dns"] = [dns_ip]
+                    other["dns"] = [lab_dns_ip]
+
+    if own_machine is not None and own_machine.enabled:
+        if isolated:
+            warnings.append(
+                "The gateway for your own machine was left out: this lab's network is internal-only (it has an "
+                "analysis role), and an internal network cannot publish a port to this computer."
+            )
+        else:
+            taken_ips = {lab_dns_ip} if lab_dns_ip else set()
+            low, high = lab_gateway.PORT_RANGE
+            gw_port = next(
+                (p for p in range(low, high + 1) if p not in taken_ports and (port_free is None or port_free(p))), None
+            )
+            if gw_port is None:
+                raise lab_gateway.GatewayError(f"No free port between {low} and {high} for the gateway. Close a program that uses them.")
+            taken_ports.add(gw_port)
+            gw_svc, gw_files, gw_warnings = lab_gateway.service(
+                topology, proj, own_machine, host_port=gw_port, taken_ips=taken_ips
+            )
+            services[lab_gateway.SERVICE] = gw_svc
+            for rel, data in gw_files.items():
+                extra_files[rel] = data
+            warnings.extend(gw_warnings)
+            if publish == "none":
+                warnings.append("Lab ports are not published, but the gateway port is, because you asked for it.")
 
     if isolated:
         network["internal"] = True
@@ -837,9 +864,10 @@ def build_bundle(
     include_readme: bool = True,
     include_hosts_file: bool = True,
     port_free: Callable[[int], bool] | None = None,
+    own_machine: lab_gateway.GatewayOptions | None = None,
 ) -> tuple[dict[str, str | bytes], ComposeArtifacts]:
     """Everything that goes in the project directory, ready to write or zip."""
-    artifacts = render(topology, publish=publish, project=project, port_free=port_free)
+    artifacts = render(topology, publish=publish, project=project, port_free=port_free, own_machine=own_machine)
     files: dict[str, str | bytes] = {"docker-compose.yml": artifacts.compose_yaml}
     files.update(artifacts.env_files)
     for hostname, note in artifacts.fallback_notes.items():
