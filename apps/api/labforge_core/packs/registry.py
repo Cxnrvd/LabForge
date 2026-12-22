@@ -69,7 +69,15 @@ class Pack:
 
     def supports(self, os: OsType, provider: Provider) -> bool:
         if provider is Provider.DOCKER:
-            return self.supports_docker()
+            # A Windows guest runs as the dockur/windows service, not a pack image, so a pack with a
+            # Windows platform attaches to it for its oem content and win_fact checks even when it
+            # declares no docker image of its own.
+            if self.supports_docker():
+                return True
+            from labforge_schema.topology import OsType as _OsType  # local import to avoid cycles
+
+            return os in (_OsType.WINDOWS_10, _OsType.WINDOWS_11, _OsType.WINDOWS_SERVER_2019,
+                          _OsType.WINDOWS_SERVER_2022) and self.spec.platforms.windows is not None
         return self.supports_os(os)
 
 

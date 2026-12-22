@@ -204,6 +204,30 @@ def _parse_ps_json(text: str) -> list[dict]:
     return rows
 
 
+def published_port(workspace: Path, service: str, container_port: int) -> int | None:
+    """The loopback port that Docker published for ``service:container_port``, or None."""
+    project = read_project(workspace)
+    if not project:
+        return None
+    try:
+        proc = _run(
+            ["docker", "compose", "-p", project, "port", service, str(container_port)],
+            cwd=workspace, timeout=10,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    if proc.returncode != 0:
+        return None
+    # Output is ``<host>:<port>`` (or empty); the host is loopback in LabForge's publish mode.
+    text = (proc.stdout or "").strip()
+    if ":" not in text:
+        return None
+    try:
+        return int(text.rsplit(":", 1)[1])
+    except ValueError:
+        return None
+
+
 def ps(workspace: Path, project: str | None = None) -> list[dict]:
     """Per-container state: ``[{service, state, health, name}]``. Empty on failure."""
     project = project or read_project(workspace)

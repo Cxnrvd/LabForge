@@ -43,7 +43,7 @@ from labforge_schema import LabConfig, NodeType, Provider, TopologyNode
 from labforge_core.packs import PackError
 from labforge_core.packs.artifacts import load_lock
 from labforge_core.packs.render import NodePlan, docker_service, plan_topology, verify_script
-from labforge_core.services import hostenv, lab_dns, lab_gateway, windows_oem
+from labforge_core.services import hostenv, lab_dns, lab_gateway, windows_oem, windows_report
 from labforge_core.services.docker_roles import (
     DOCKER_ROLES,
     OS_FALLBACK_IMAGE,
@@ -99,6 +99,8 @@ CUSTOM_ISO_TARGET = "/custom.iso"
 WINDOWS_DISK = "64G"
 WINDOWS_WEB_PORT = 8006  # browser console (VNC) shown in the README
 WINDOWS_RDP_PORT = 3389
+# The in-guest LabForge report service (see services/windows_report.py) listens here.
+WINDOWS_REPORT_PORT = windows_report.REPORT_PORT
 
 def project_name(label: str) -> str:
     """Make a valid Compose project name (lowercase alnum, ``-`` and ``_``)."""
@@ -266,8 +268,14 @@ def _windows_service(
         warnings.append(
             f"{host} is a Windows guest: roles ({', '.join(other_roles)}) are not applied in the docker runtime"
         )
-    extra_files[f"oem/{host}/install.bat"] = windows_oem.install_bat(with_setup=bool(elastic_ip)).encode()
-    configs = [{"source": f"oem-{host}", "target": "/oem/install.bat", "mode": 0o444}]
+    extra_files[f"oem/{host}/install.bat"] = windows_oem.install_bat(with_setup=bool(elastic_ip), with_report=True).encode()
+    extra_files[f"oem/{host}/report.ps1"] = windows_report.report_ps1().encode()
+    extra_files[f"oem/{host}/report.bat"] = windows_report.report_launcher_bat().encode()
+    configs = [
+        {"source": f"oem-{host}", "target": "/oem/install.bat", "mode": 0o444},
+        {"source": f"oem-{host}-report", "target": "/oem/report.ps1", "mode": 0o444},
+        {"source": f"oem-{host}-report-bat", "target": "/oem/report.bat", "mode": 0o444},
+    ]
     if elastic_ip:
         extra_files[f"oem/{host}/setup.ps1"] = windows_oem.setup_ps1(hostname=host, elastic_ip=elastic_ip).encode()
         configs.append({"source": f"oem-{host}-setup", "target": "/oem/setup.ps1", "mode": 0o444})
@@ -406,7 +414,9 @@ def render(
                     f"{host} uses {gateway}, which Docker reserves as the network gateway; pick another address"
                 )
             named_volumes.add(f"{host}-storage")
-            config_docs[f"oem-{host}"] = {"content": _compose_literal(windows_oem.install_bat(with_setup=bool(elastic_ip)))}
+            config_docs[f"oem-{host}"] = {"content": _compose_literal(windows_oem.install_bat(with_setup=bool(elastic_ip), with_report=True))}
+            config_docs[f"oem-{host}-report"] = {"content": _compose_literal(windows_report.report_ps1())}
+            config_docs[f"oem-{host}-report-bat"] = {"content": _compose_literal(windows_report.report_launcher_bat())}
             if elastic_ip:
                 config_docs[f"oem-{host}-setup"] = {
                     "content": _compose_literal(windows_oem.setup_ps1(hostname=host, elastic_ip=elastic_ip))
@@ -414,7 +424,7 @@ def render(
             if publish == "loopback":
                 mappings = []
                 rendered_ports = []
-                for container_port in (WINDOWS_WEB_PORT, WINDOWS_RDP_PORT):
+                for container_port in (WINDOWS_WEB_PORT, WINDOWS_RDP_PORT, WINDOWS_REPORT_PORT):
                     host_port = _pick_host_port(container_port, taken_ports, port_free)
                     mappings.append((host_port, container_port))
                     rendered_ports.append(f"127.0.0.1:{host_port}:{container_port}")
