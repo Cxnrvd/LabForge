@@ -168,6 +168,7 @@ from the API.
 
 Loaded from `packages/schema/templates/`:
 
+- `account-compromise-chain` — SSH victim + Wazuh SIEM; end-to-end account compromise detection with Atomic Red Team coverage (~6 GB, Docker-only)
 - `basic-ad` — DC + 2 Windows 10 workstations + Kali attacker (~10 GB)
 - `cve-lab-log4shell` — Apache + Log4j 2.14 + Kali, Docker-only (~4 GB)
 - `dfir-lab` — Windows endpoint + Sysmon/Winlogbeat → Splunk + Kali (~10 GB)
@@ -178,6 +179,7 @@ Loaded from `packages/schema/templates/`:
 - `red-team-range` — DMZ + AD + firewall, full kill-chain practice (~15 GB)
 - `smart-factory` — OpenPLC + HMI + IP cameras + Wazuh, all Linux (~12 GB)
 - `telecom-ad-rts` — AD Red Team Specialist-style telecom range: perimeter FW, IIS, DNS, AD forest + MSSQL (~17 GB)
+- `the-beacon` — C2 beacon detection drill: Sliver implant on a target with a Wazuh+Sysmon analyst stack watching (~8 GB, Docker-only)
 - `wan-sim` — 3-branch multi-subnet routing simulation (~5 GB)
 - `wifi-lab` — real `hostapd` AP on passed-through hardware; switch live between open/WEP/WPA2/WPA3/WPS/hidden-SSID/MAC-filter/Enterprise scenarios from the dashboard, with a Wazuh SIEM watching (~11 GB, VMware)
 
