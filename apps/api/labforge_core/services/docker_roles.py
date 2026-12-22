@@ -231,7 +231,7 @@ _ROLES: tuple[DockerRole, ...] = (
             "/var/ossec/bin/agent_groups -a -g default -q >/dev/null 2>&1; "
             "[ -d default.lf-old ] && cp -an default.lf-old/. default/ 2>/dev/null; "
             "rm -rf default.lf-old; true; }; }; }",
-            interval=5, retries=150, start=15,
+            interval=5, retries=240, start=15,
         ),
         depends_on=("wazuh-indexer", "wazuh-secadmin"),
         note="Needs a Wazuh indexer and dashboard to be useful; wired to both for the "
