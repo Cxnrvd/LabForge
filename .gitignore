@@ -96,3 +96,7 @@ docs/labs/malware-triage.md
 # Markdown notes and docs stay on the local machine. README.md is the only one that is pushed.
 *.md
 !README.md
+
+apps/desktop/dist/
+*.db-shm
+*.db-wal

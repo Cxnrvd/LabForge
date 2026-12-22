@@ -10,7 +10,8 @@
     "dev": "node scripts/dev.mjs",
     "build:web": "pnpm --filter @labforge/web build",
     "lint": "pnpm --filter @labforge/web lint",
-    "typecheck": "pnpm --filter @labforge/web typecheck"
+    "typecheck": "pnpm --filter @labforge/web typecheck",
+    "desktop": "pnpm --filter @labforge/desktop start"
   },
   "devDependencies": {
     "concurrently": "^9.0.0"
