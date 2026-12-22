@@ -76,6 +76,29 @@ pnpm dev                  # → API on :8010, web on :3000
 
 Open <http://127.0.0.1:3000>, pick a template, hit **Generate Lab**.
 
+### Open it like an app
+
+The desktop shell ships with a `labforge` launcher that starts the services and opens a window
+in one command. Link it on PATH once:
+
+```bash
+cd apps/desktop
+pnpm link --global
+```
+
+From then on:
+
+```bash
+labforge                # open the window with both services
+labforge --attach       # open the window and attach to services already running
+labforge --api-only     # FastAPI on :8100, nothing else
+labforge --no-ui        # run both services headless (prints the URL)
+labforge -h             # full flag list
+```
+
+Closing the terminal (or Ctrl-C) stops every subprocess it started. The launcher is
+`apps/desktop/bin/labforge.js`.
+
 ### Apple Silicon (Mac) VM builds
 
 Install VMware Fusion, Vagrant 2.4+, the Vagrant VMware plugin and its Utility
