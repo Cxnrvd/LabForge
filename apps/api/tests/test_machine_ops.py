@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import os
 import subprocess
 
 import pytest
@@ -17,6 +18,8 @@ def _proc(out: str = "", rc: int = 0, err: str = "") -> subprocess.CompletedProc
 @pytest.fixture
 def machine(monkeypatch):
     """A fake machine that runs the script for real in a throwaway shell, so paths and quoting are tested."""
+    if os.name == "nt":
+        pytest.skip("runs a script that needs a POSIX system")
     calls: list[str] = []
 
     def fake(workspace, host, script, *, use_docker, timeout):

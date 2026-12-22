@@ -237,7 +237,7 @@ _ROLES: tuple[DockerRole, ...] = (
             "INDEXER_URL": "https://{peer:wazuh-indexer}:9200",
             "WAZUH_API_URL": "https://{peer:wazuh-manager}",
         },
-        healthcheck=_hc("curl -sk https://localhost -o /dev/null", interval=10, retries=60, start=30),
+        healthcheck=_hc("curl -sk https://localhost -o /dev/null", interval=10, retries=120, start=30),
         volumes=("./wazuh-certs:/etc/wazuh-dashboard/certs:ro",),
         depends_on=("wazuh-indexer", "wazuh-manager", "wazuh-secadmin"),
         note="Login is the indexer's demo admin/admin account. Not integration-tested.",

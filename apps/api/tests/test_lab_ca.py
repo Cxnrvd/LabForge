@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import os
+
 import pytest
 from cryptography import x509
 from fastapi.testclient import TestClient
@@ -29,7 +31,8 @@ def test_issue_signs_with_the_ca_and_names_the_domain(cfg):
     assert leaf.issuer == ca.subject
     san = leaf.extensions.get_extension_for_class(x509.SubjectAlternativeName).value
     assert san.get_values_for_type(x509.DNSName) == ["www.acme.lab"]
-    assert oct((cfg / "ca" / "ca.key").stat().st_mode & 0o777) == "0o600"
+    if os.name != "nt":  # Windows has no POSIX file modes
+        assert oct((cfg / "ca" / "ca.key").stat().st_mode & 0o777) == "0o600"
     assert lab_ca.ca_info()["sha256"].count(":") == 31
 
 
