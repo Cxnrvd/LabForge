@@ -1,0 +1,180 @@
+{
+  "category": "DFIR",
+  "difficulty": "advanced",
+  "id": "qilin-affiliate-replay",
+  "name": "Qilin Affiliate Replay (Docker, Wazuh SIEM)",
+  "description": "Hunt lab shaped after a Qilin ransomware affiliate intrusion. A Kali affiliate starts on the same segment (stand-in for a VPN appliance breach), pivots through a Windows Server 2019 domain controller with Sysmon and Winlogbeat, and ends on a Linux Samba file server dressed as the ESXi-style final target that Qilin affiliates are known to encrypt. A Wazuh indexer + manager + dashboard + secadmin + cert-gen stack watches the whole chain so you can trace initial access, credential dumping, SMB enumeration and mass-file touches to ATT&CK TIDs. The Windows node downloads Windows on first boot (about 35 to 45 minutes once, then kept in a local volume). Everything is fictional; real Qilin tooling is not shipped.",
+  "network_cidr": "10.80.30.0/24",
+  "provider": "docker",
+  "version": "1.0",
+  "nodes": [
+    {
+      "id": "wazuh-indexer",
+      "type": "server",
+      "label": "Wazuh indexer",
+      "position": { "x": -300, "y": -200 },
+      "config": {
+        "os": "ubuntu_2204",
+        "ip": "10.80.30.10",
+        "hostname": "wazuh-indexer",
+        "cves": [],
+        "roles": ["wazuh-indexer"],
+        "memory_mb": 2048,
+        "cpus": 2,
+        "credentials": { "username": "admin", "password": "LabForge!2026" },
+        "vlan": null,
+        "gateway": "10.80.30.1"
+      }
+    },
+    {
+      "id": "wazuh-certgen",
+      "type": "server",
+      "label": "Wazuh cert generator",
+      "position": { "x": -300, "y": -360 },
+      "config": {
+        "os": "ubuntu_2204",
+        "ip": "10.80.30.13",
+        "hostname": "wazuh-certgen",
+        "cves": [],
+        "roles": ["wazuh-certgen"],
+        "memory_mb": 256,
+        "cpus": 1,
+        "credentials": { "username": "admin", "password": "LabForge!2026" },
+        "vlan": null,
+        "gateway": "10.80.30.1"
+      }
+    },
+    {
+      "id": "wazuh-secadmin",
+      "type": "server",
+      "label": "Wazuh security bootstrap",
+      "position": { "x": 0, "y": -360 },
+      "config": {
+        "os": "ubuntu_2204",
+        "ip": "10.80.30.14",
+        "hostname": "wazuh-secadmin",
+        "cves": [],
+        "roles": ["wazuh-secadmin"],
+        "memory_mb": 256,
+        "cpus": 1,
+        "credentials": { "username": "admin", "password": "LabForge!2026" },
+        "vlan": null,
+        "gateway": "10.80.30.1"
+      }
+    },
+    {
+      "id": "wazuh-manager",
+      "type": "server",
+      "label": "Wazuh manager",
+      "position": { "x": 0, "y": -200 },
+      "config": {
+        "os": "ubuntu_2204",
+        "ip": "10.80.30.11",
+        "hostname": "wazuh-manager",
+        "cves": [],
+        "roles": ["wazuh-manager"],
+        "memory_mb": 1536,
+        "cpus": 2,
+        "credentials": { "username": "admin", "password": "LabForge!2026" },
+        "vlan": null,
+        "gateway": "10.80.30.1"
+      }
+    },
+    {
+      "id": "wazuh-dashboard",
+      "type": "server",
+      "label": "Wazuh dashboard",
+      "position": { "x": 300, "y": -200 },
+      "config": {
+        "os": "ubuntu_2204",
+        "ip": "10.80.30.12",
+        "hostname": "wazuh-dashboard",
+        "cves": [],
+        "roles": ["wazuh-dashboard"],
+        "memory_mb": 1024,
+        "cpus": 1,
+        "credentials": { "username": "admin", "password": "LabForge!2026" },
+        "vlan": null,
+        "gateway": "10.80.30.1"
+      }
+    },
+    {
+      "id": "dc",
+      "type": "server",
+      "label": "Domain controller (lab.local)",
+      "position": { "x": -200, "y": 100 },
+      "config": {
+        "os": "windows_server_2019",
+        "ip": "10.80.30.20",
+        "hostname": "lab-dc",
+        "cves": [],
+        "roles": ["AD-Domain-Services", "DNS", "sysmon", "winlogbeat"],
+        "memory_mb": 4096,
+        "cpus": 2,
+        "credentials": { "username": "Administrator", "password": "LabForge!2026" },
+        "vlan": null,
+        "gateway": "10.80.30.1"
+      },
+      "attack_tags": [
+        { "tactic": "credential_access", "technique": "T1003.001", "note": "LSASS dump by affiliate after lateral SMB login" },
+        { "tactic": "discovery", "technique": "T1087.002", "note": "Domain account enumeration via BloodHound SharpHound" }
+      ]
+    },
+    {
+      "id": "fileserver",
+      "type": "target",
+      "label": "esxi-style file server",
+      "position": { "x": 200, "y": 100 },
+      "config": {
+        "os": "ubuntu_2204",
+        "ip": "10.80.30.30",
+        "hostname": "esxi-target",
+        "cves": [],
+        "roles": ["samba"],
+        "memory_mb": 1024,
+        "cpus": 1,
+        "credentials": { "username": "svc-backup", "password": "ChangeMeOnce!" },
+        "vlan": null,
+        "gateway": "10.80.30.1"
+      },
+      "attack_tags": [
+        { "tactic": "lateral_movement", "technique": "T1021.002", "note": "SMB login with harvested service-account credentials" },
+        { "tactic": "impact", "technique": "T1486", "note": "Mass file rename and encrypt pattern on the Samba share stands in for Qilin's ESXi encryptor" }
+      ]
+    },
+    {
+      "id": "affiliate",
+      "type": "target",
+      "label": "affiliate (Kali)",
+      "position": { "x": 0, "y": 280 },
+      "config": {
+        "os": "kali_rolling",
+        "ip": "10.80.30.40",
+        "hostname": "affiliate",
+        "cves": [],
+        "roles": ["impacket", "bloodhound", "crackmapexec", "nmap"],
+        "memory_mb": 2048,
+        "cpus": 2,
+        "credentials": { "username": "kali", "password": "kali" },
+        "vlan": null,
+        "gateway": "10.80.30.1"
+      },
+      "attack_tags": [
+        { "tactic": "initial_access", "technique": "T1133", "note": "External remote service: stand-in for a VPN-appliance credential compromise" },
+        { "tactic": "discovery", "technique": "T1046", "note": "Nmap sweep of 10.80.30.0/24 for SMB and RDP" },
+        { "tactic": "lateral_movement", "technique": "T1021.002", "note": "SMB lateral movement to the domain controller and the file server" }
+      ]
+    }
+  ],
+  "edges": [
+    { "id": "e1", "source": "wazuh-certgen", "target": "wazuh-indexer", "protocol": "custom", "port": 9200, "label": "issues TLS certificates" },
+    { "id": "e2", "source": "dc", "target": "wazuh-manager", "protocol": "custom", "port": 1514, "label": "winlogbeat -> manager" },
+    { "id": "e3", "source": "fileserver", "target": "wazuh-manager", "protocol": "custom", "port": 1514, "label": "wazuh agent -> manager" },
+    { "id": "e4", "source": "wazuh-manager", "target": "wazuh-indexer", "protocol": "custom", "port": 9200, "label": "alerts indexed" },
+    { "id": "e5", "source": "wazuh-dashboard", "target": "wazuh-indexer", "protocol": "custom", "port": 9200, "label": "dashboard queries" },
+    { "id": "e6", "source": "wazuh-dashboard", "target": "wazuh-manager", "protocol": "custom", "port": 55000, "label": "dashboard -> manager API" },
+    { "id": "e7", "source": "wazuh-secadmin", "target": "wazuh-indexer", "protocol": "custom", "port": 9200, "label": "security init" },
+    { "id": "e8", "source": "affiliate", "target": "dc", "protocol": "custom", "port": 445, "label": "SMB lateral" },
+    { "id": "e9", "source": "affiliate", "target": "fileserver", "protocol": "custom", "port": 445, "label": "SMB to the ESXi-style target" }
+  ]
+}
