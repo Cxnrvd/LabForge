@@ -190,6 +190,7 @@ const topologyNameRegex = /^[A-Za-z0-9 \-_.,!?():]+$/;
 // it's spliced into. Version suffixes in the bundled templates use spaces (vendor/product
 // names), so those stay allowed; shell and PowerShell metacharacters do not.
 const roleRegex = /^[A-Za-z0-9][A-Za-z0-9._-]*(@[A-Za-z0-9][A-Za-z0-9._ -]*)?$/;
+const customIsoRoleRegex = /^custom-iso@[^\x00-\x1f"'`$;&|<>*?]+$/;
 
 export const Credentials = z.object({
   username: z.string().min(1).max(64),
@@ -225,7 +226,7 @@ export const NodeConfig = z.object({
     .max(63)
     .regex(hostnameRegex, "Invalid hostname"),
   cves: z.array(z.string().regex(cveRegex, "Must be CVE-YYYY-NNNN")).default([]),
-  roles: z.array(z.string().regex(roleRegex, "Invalid role: use letters, digits, '.', '_', '-', and an optional '@version'")).default([]),
+  roles: z.array(z.string().refine((r) => roleRegex.test(r) || customIsoRoleRegex.test(r), "Invalid role: use letters, digits, '.', '_', '-', and an optional '@version'")).default([]),
   packs: z.array(PackRef).max(32).default([]),
   memory_mb: z.number().int().min(256).max(65536).default(2048),
   cpus: z.number().int().min(1).max(32).default(2),

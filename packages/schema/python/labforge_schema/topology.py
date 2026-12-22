@@ -172,6 +172,8 @@ _TOPOLOGY_NAME_RE = re.compile(r"^[A-Za-z0-9 \-_.,!?():]+$")
 # the bundled templates use spaces (vendor/product names), so those stay allowed; shell and
 # PowerShell metacharacters do not.
 _ROLE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*(@[A-Za-z0-9][A-Za-z0-9._ -]*)?$")
+# custom-iso@<path to an ISO on this computer>: a path has slashes, colons and spaces, but no shell or markup characters.
+_CUSTOM_ISO_ROLE_RE = re.compile(r"^custom-iso@[^\x00-\x1f\"'`$;&|<>*?]+$")
 
 
 class NodeInterface(BaseModel):
@@ -313,7 +315,7 @@ class NodeConfig(BaseModel):
     @classmethod
     def _validate_roles(cls, v: list[str]) -> list[str]:
         for role in v:
-            if not _ROLE_RE.match(role):
+            if not (_ROLE_RE.match(role) or _CUSTOM_ISO_ROLE_RE.match(role)):
                 raise ValueError(
                     f"Invalid role {role!r}: use letters, digits, '.', '_', '-', and an "
                     "optional '@version' (spaces allowed in the version only)"

@@ -4,6 +4,7 @@ atomic_tests:
   - name: Failed SSH logins with a wrong password
     description: Tries to sign in over SSH to this machine with a password that is wrong, the way a guessing attack starts. Each try writes a failed login line to the auth log.
     supported_platforms: [linux]
+    wazuh_rules: [5503, 5716, 5710, 5760]
     executor:
       name: sh
       elevation_required: true

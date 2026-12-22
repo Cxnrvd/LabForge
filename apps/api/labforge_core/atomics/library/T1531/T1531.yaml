@@ -4,6 +4,7 @@ atomic_tests:
   - name: Create and then delete a local user
     description: Adds a throwaway account and removes it again. Deleting accounts is how an attacker locks defenders out. The auth log records the new account and its removal.
     supported_platforms: [linux]
+    wazuh_rules: [5903]
     executor:
       name: sh
       elevation_required: true

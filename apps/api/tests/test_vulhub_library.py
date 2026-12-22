@@ -109,3 +109,23 @@ def test_zerologon_has_a_pinned_samba_stand_in_labelled_equivalent():
     assert pack.spec.fidelity == "equivalent" and "CVE-2020-1472" in pack.spec.cves
     assert pack.spec.platforms.docker.build == "docker"
     assert next(p.id for p in reg.for_cve("CVE-2020-1472")) == "zerologon-samba"
+
+
+def test_scripts_in_pack_build_files_always_get_lf_line_endings(monkeypatch):
+    import pathlib
+
+    from labforge_core.packs.render import docker_service, plan_node
+    from tests.test_packs import _topology
+
+    real = pathlib.Path.read_bytes
+
+    def crlf(self):
+        data = real(self)
+        return data.replace(b"\n", b"\r\n") if self.suffix == ".cgi" else data
+
+    monkeypatch.setattr(pathlib.Path, "read_bytes", crlf)
+    topo = _topology("docker", packs=[{"id": "vulhub-bash-cve-2014-6271"}])
+    (use,) = plan_node(topo.nodes[0], topo).uses
+    svc = docker_service(use, topo.nodes[0], topo)
+    cgi = [v for k, v in svc.files.items() if k.endswith(".cgi")]
+    assert cgi and all(b"\r" not in c for c in cgi)

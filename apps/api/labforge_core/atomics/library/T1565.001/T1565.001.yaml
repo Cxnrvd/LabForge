@@ -4,6 +4,7 @@ atomic_tests:
   - name: Change a watched system file
     description: Appends a comment line to /etc/sudoers, a file the account-compromise lab's agent watches for changes. Only that lab raises an alert for it. The cleanup restores the original file.
     supported_platforms: [linux]
+    wazuh_rules: [550]
     executor:
       name: sh
       elevation_required: true

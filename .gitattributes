@@ -17,3 +17,7 @@ apps/api/labforge_core/docker_roles/**/triage text eol=lf
 *.png binary
 *.ico binary
 *.gif binary
+# Demo files copied into Docker images (CGI scripts, web roots, configs) must be LF on every OS.
+apps/api/labforge_core/packs/library/** text eol=lf
+apps/api/labforge_core/packs/library/**/files/** -text
+*.cgi text eol=lf

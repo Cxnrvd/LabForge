@@ -67,6 +67,9 @@ def load_catalog() -> list[dict[str, Any]]:
                     "name": str(t.get("name") or f"Test {i}"),
                     "description": str(t.get("description") or "").strip(),
                     "platforms": [str(p).lower() for p in t.get("supported_platforms") or []],
+                    # Wazuh rule ids that count as detection even when the alert carries no MITRE tag
+                    # (the manager only tags alerts once its MITRE database has loaded).
+                    "wazuh_rules": [str(x) for x in t.get("wazuh_rules") or []],
                     "executor": str(ex.get("name") or "sh"),
                     "elevation": bool(ex.get("elevation_required")),
                     "inputs": [{"name": k, "description": str((v or {}).get("description") or ""),
@@ -142,7 +145,7 @@ def run(workspace: Path, hostname: str, test_id: str, values: dict[str, str] | N
     record: dict[str, Any] = {
         "id": uuid.uuid4().hex[:8], "host": hostname, "test_id": test_id, "technique": test["technique"],
         "name": test["name"], "command": script, "exit_code": proc.returncode, "output": output,
-        "cleaned_up": cleaned, "started": started, "detection": {"state": "waiting", "alerts": []},
+        "cleaned_up": cleaned, "started": started, "wazuh_rules": test.get("wazuh_rules", []), "detection": {"state": "waiting", "alerts": []},
     }
     history = _load_history(workspace)
     _save_history(workspace, [record, *history])
@@ -193,7 +196,10 @@ def judge(record: dict[str, Any], alerts: list[dict[str, Any]], *, now: float,
     start = float(record["started"]) - 5
     base = record["technique"].split(".")[0]
     mine = [a for a in alerts if a["agent"] == record["host"] and a["time"] >= start]
-    hits = [a for a in mine if any(m == record["technique"] or m.split(".")[0] == base for m in a["mitre"])]
+    rules = {str(x) for x in record.get("wazuh_rules") or []}
+    hits = [a for a in mine
+            if any(m == record["technique"] or m.split(".")[0] == base for m in a["mitre"])
+            or str(a["rule_id"]) in rules]
     if hits:
         shown = sorted(hits, key=lambda a: -a["level"])[:5]
         return {"state": "detected", "alerts": [{k: a[k] for k in ("rule_id", "description", "level")} for a in shown], "other_alerts": len(mine) - len(hits)}
@@ -245,7 +251,7 @@ def explain_miss(record: dict[str, Any], alerts: list[dict[str, Any]],
         return {"cause": "agent_silent", "message": f"The manager has alerts, but none from {host}. Its agent is probably not connected."}
     after = [a for a in from_host if a["time"] >= start]
     if not after:
-        return {"cause": "host_quiet", "message": f"{host} has sent alerts before, but none since the test started. Wazuh's default rules probably do not cover this command, so it raised nothing. Try a technique that writes to the auth or system log, add a rule, or check the agent is still connected."}
+        return {"cause": "host_quiet", "message": f"{host} has sent alerts before, but none since the test started. Wazuh's default rules probably do not cover this command, so it raised nothing. Try a technique that writes to the auth or system log, or add a rule for it."}
     return {"cause": "no_rule_match", "message": f"The agent works ({len(after)} alerts from {host} since the test), but none name {technique}. The test ran, and your rules do not cover it."}
 
 
