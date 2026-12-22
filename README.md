@@ -96,6 +96,11 @@ Reference an ISO by its bare filename in a node's roles (for example
 `custom-iso@windows-2019.iso`) and LabForge resolves it under `images/isos/`. An absolute path
 still works for files anywhere else on disk. The Doctor page lists what is present.
 
+**Shortcut for Windows:** if you drop a file called `windows-2019.iso`, `windows-2022.iso`,
+`windows-10.iso` or `windows-11.iso` into `images/isos/`, every Windows lab of that version
+installs from that file by default, no `custom-iso` role needed. Delete the file to go back to
+downloading a fresh ISO.
+
 ### Open it like an app
 
 The desktop shell ships with a `labforge` launcher that starts the services and opens a window
