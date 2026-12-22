@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+import os
 from functools import lru_cache
 from pathlib import Path
 
-from pydantic import Field
+from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -92,8 +93,20 @@ class Settings(BaseSettings):
     # future snapshot stores. Defaults to ``~/LabForge``; set ``LABFORGE_DATA_DIR=D:\\LabForge``
     # (for example) to keep everything on another drive. Sub-paths resolve under this.
     data_dir: Path = Field(default_factory=lambda: default_data_dir())
-    # User-placed bootable media. If unset, resolves to ``<data_dir>/images``.
+    # User-placed bootable media. If ``LABFORGE_IMAGES_DIR`` is unset, resolves to
+    # ``<data_dir>/images`` (so changing LABFORGE_DATA_DIR also moves the image library).
     images_dir: Path = Field(default_factory=lambda: default_images_dir())
+
+    @model_validator(mode="after")
+    def _derive_images_dir_from_data_dir(self) -> Settings:
+        # If the caller did not set images_dir explicitly (neither the LABFORGE_IMAGES_DIR env
+        # var nor a direct kwarg), keep it rooted under the resolved data_dir so a
+        # LABFORGE_DATA_DIR override moves the image library with it. pydantic resolves
+        # default_factory before env values of other fields are applied, so without this
+        # LABFORGE_DATA_DIR alone would never reach images_dir.
+        if "images_dir" not in self.model_fields_set and "LABFORGE_IMAGES_DIR" not in os.environ:
+            self.images_dir = self.data_dir / "images"
+        return self
 
     # Vagrant box handling. ``box_overrides`` maps an OS id to a box name, e.g.
     # LABFORGE_BOX_OVERRIDES='{"windows_10": "myorg/win10-lab"}'. With

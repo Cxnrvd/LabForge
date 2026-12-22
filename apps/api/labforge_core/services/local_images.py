@@ -11,6 +11,7 @@ short README explaining each subfolder, scans it, and exposes a cached catalog.
 
 from __future__ import annotations
 
+import contextlib
 import os
 import threading
 import time
@@ -84,11 +85,18 @@ def images_dir() -> Path:
 def _ensure_layout() -> Path:
     root = images_dir()
     root.mkdir(parents=True, exist_ok=True)
+    # Each subfolder in its own try so a weird state in one (a stray file with the same name,
+    # a permission glitch from an antivirus scanner) doesn't block the others.
+    # Each subfolder in its own suppress-OSError so a weird state in one (a stray file with the
+    # same name, an antivirus-held handle) doesn't block the others. Any missing folder is
+    # retried on the next scan.
     for _kind, (folder, _ext) in KINDS.items():
-        (root / folder).mkdir(parents=True, exist_ok=True)
+        with contextlib.suppress(OSError):
+            (root / folder).mkdir(parents=True, exist_ok=True)
     readme = root / "README.md"
     if not readme.exists():
-        readme.write_text(README, encoding="utf-8")
+        with contextlib.suppress(OSError):
+            readme.write_text(README, encoding="utf-8")
     return root
 
 

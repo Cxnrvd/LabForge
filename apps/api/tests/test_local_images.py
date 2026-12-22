@@ -91,3 +91,24 @@ def test_default_data_and_images_dirs_resolve_under_home() -> None:
 
     assert default_data_dir() == Path.home() / "LabForge"
     assert default_images_dir() == Path.home() / "LabForge" / "images"
+
+
+def test_images_dir_follows_data_dir_when_only_data_dir_is_overridden(tmp_path, monkeypatch):
+    # The bug Round 10 caught: setting LABFORGE_DATA_DIR alone used to leave images_dir on
+    # the home directory because default_factory resolves before other fields are applied.
+    from labforge_core import settings
+
+    monkeypatch.setenv("LABFORGE_DATA_DIR", str(tmp_path))
+    monkeypatch.delenv("LABFORGE_IMAGES_DIR", raising=False)
+    s = settings.Settings()
+    assert s.data_dir == tmp_path
+    assert s.images_dir == tmp_path / "images"
+
+
+def test_explicit_images_dir_still_wins_when_data_dir_is_set(tmp_path, monkeypatch):
+    from labforge_core import settings
+
+    monkeypatch.setenv("LABFORGE_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("LABFORGE_IMAGES_DIR", str(tmp_path / "elsewhere"))
+    s = settings.Settings()
+    assert s.images_dir == tmp_path / "elsewhere"
