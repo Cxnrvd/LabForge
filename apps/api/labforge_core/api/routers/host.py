@@ -6,7 +6,14 @@ from typing import Annotated, Any
 
 from fastapi import APIRouter, Query
 
-from labforge_core.services import docker_runtime, hostenv, hostmetrics, preflight, provider_check
+from labforge_core.services import (
+    docker_runtime,
+    hostenv,
+    hostmetrics,
+    lab_gateway,
+    preflight,
+    provider_check,
+)
 
 router = APIRouter(prefix="/host", tags=["host"])
 
@@ -64,3 +71,9 @@ def host_providers(
         hostenv.reset_vm_status_cache()
         docker_runtime.reset_cache()
     return {"providers": provider_check.providers()}
+
+
+@router.get("/addresses")
+def host_addresses() -> dict[str, Any]:
+    """This computer's network addresses, so a VM can be pointed at the right one."""
+    return {"addresses": lab_gateway.host_addresses()}

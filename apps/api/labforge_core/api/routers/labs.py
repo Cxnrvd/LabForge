@@ -498,6 +498,7 @@ def trigger_build(
             session,
             replace=payload.replace,
             publish=payload.publish,
+            own_machine=payload.own_machine,
         )
     except BuildPrereqError as exc:
         raise HTTPException(
@@ -630,6 +631,56 @@ def build_phases(
         # Log parsing can leave a late machine at "provisioning"; a succeeded build means all are up.
         per_vm = dict.fromkeys(per_vm, "ready")
     return BuildPhases(per_vm=per_vm, overall=snap.get("phase", "unknown"))
+
+
+@router.get("/{lab_id}/gateway")
+def lab_gateway_info(
+    lab_id: LabId,
+    session: Annotated[Session, Depends(get_session)],
+) -> dict[str, object]:
+    """How to connect your own machine to this lab, or 404 when the lab was launched without a gateway."""
+    from labforge_core.services import lab_gateway
+
+    lab = session.get(Lab, lab_id)
+    if lab is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={"detail": f"Lab {lab_id} not found", "code": "not_found"},
+        )
+    info = lab_gateway.connect_info(_resolve_workspace(lab))
+    if info is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={"detail": "This lab was launched without a gateway for your own machine", "code": "no_gateway"},
+        )
+    return info
+
+
+@router.get("/{lab_id}/gateway/key", dependencies=_AUTH)
+def lab_gateway_key(
+    lab_id: LabId,
+    session: Annotated[Session, Depends(get_session)],
+) -> Response:
+    """The private key LabForge made for the gateway (only when you did not paste your own public key)."""
+    from labforge_core.services import lab_gateway
+
+    lab = session.get(Lab, lab_id)
+    if lab is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={"detail": f"Lab {lab_id} not found", "code": "not_found"},
+        )
+    path = lab_gateway.key_path(_resolve_workspace(lab))
+    if not path.is_file():
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={"detail": "No key was made for this lab. You gave your own public key, so use your own private key.", "code": "no_key"},
+        )
+    return Response(
+        path.read_bytes(),
+        media_type="text/plain",
+        headers={"Content-Disposition": 'attachment; filename="labforge_gateway_key"', "Cache-Control": "no-store"},
+    )
 
 
 @router.get("/{lab_id}/health-detail")
