@@ -101,8 +101,8 @@ def _render_role_script(role: str) -> bytes:
 
 # Docker Desktop on a busy machine takes several times longer than a Linux CI box: starting a
 # container took 17 s and apt-get minutes while other labs were building. Scale every wait
-# (LABFORGE_TEST_TIMEOUT_SCALE, default 3 on Windows and macOS, 1 elsewhere) rather than fail on slowness.
-_SCALE = float(os.environ.get("LABFORGE_TEST_TIMEOUT_SCALE", "3" if sys.platform in ("win32", "darwin") else "1"))
+# (LABFORGE_TEST_TIMEOUT_SCALE, default 5 on Windows, 3 on macOS, 1 elsewhere) rather than fail on slowness.
+_SCALE = float(os.environ.get("LABFORGE_TEST_TIMEOUT_SCALE", "5" if sys.platform == "win32" else "3" if sys.platform == "darwin" else "1"))
 
 
 def _t(seconds: int) -> int:

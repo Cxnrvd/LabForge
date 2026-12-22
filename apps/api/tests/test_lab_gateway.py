@@ -236,7 +236,7 @@ def _workspace(tmp_path, *, generated=True, bind="192.168.150.1"):
     (tmp_path / "hosts").write_text("10.77.0.10\tweb\n10.77.0.5\tkali\n")
     if generated:
         lab_gateway.key_path(tmp_path).parent.mkdir(parents=True, exist_ok=True)
-        lab_gateway.key_path(tmp_path).write_text("KEY\n")
+        lab_gateway.key_path(tmp_path).write_bytes(b"KEY\n")
     return tmp_path
 
 

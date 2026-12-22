@@ -42,3 +42,17 @@ def test_a_cve_with_a_vulhub_pack_becomes_a_real_container_not_a_stub():
     topo = _topology("docker", cves=["CVE-2015-5254"])
     doc = render(topo).compose_yaml
     assert "vulhub/activemq@sha256:" in doc
+
+
+def test_docker_build_warns_about_a_cve_with_no_pack():
+    from labforge_core.services import compose_generator
+    from tests.test_packs import _topology
+    topo = _topology("docker", cves=["CVE-2099-12345"])
+    warnings = compose_generator.render(topo).warnings
+    assert any("CVE-2099-12345" in w and "no pack" in w for w in warnings)
+
+
+def test_install_tag_is_stable_and_short(tmp_path):
+    from labforge_core.services import docker_runtime
+    first = docker_runtime.install_tag(tmp_path)
+    assert len(first) == 4 and docker_runtime.install_tag(tmp_path) == first

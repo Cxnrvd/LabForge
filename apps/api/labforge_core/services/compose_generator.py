@@ -319,6 +319,14 @@ def render(
         primary_by_host[node.config.hostname] = primary
         plan = plans.get(node.id)
         warnings.extend(plan.warnings if plan else [])
+        if plan:
+            from labforge_core.provisioners.cve_lookup import resolve_cve_payload
+            for cve in plan.unresolved_cves:
+                payload = resolve_cve_payload(cve)
+                if not payload.known:
+                    warnings.append(f"{node.config.hostname}: {cve} has no pack yet, so nothing for it was built (only a note)")
+                elif not payload.fully_provisioned:
+                    warnings.append(f"{node.config.hostname}: {cve} is notes only, nothing vulnerable was set up")
 
     gateway = str(next(ipaddress.ip_network(topology.network_cidr, strict=False).hosts()))
 

@@ -546,8 +546,17 @@ def start_build_detailed(
 
     warnings: list[str] = []
     try:
-        project = project_name(f"lf{lab.id}-{slug}")
+        tag = docker_runtime.install_tag(root) if use_docker else ""
+        project = project_name(f"lf{lab.id}-{tag}-{slug}" if tag else f"lf{lab.id}-{slug}")
         if use_docker:
+            taken = docker_runtime.foreign_resources(project)
+            if taken:
+                raise BuildPrereqError(
+                    f"Docker already has containers or networks named for {project} that LabForge did not "
+                    "create in this workspace. Nothing was changed. Remove them yourself or use a different "
+                    "workspace folder.",
+                    "docker_project_in_use",
+                )
             conflicts = docker_runtime.subnet_conflicts(topology.network_cidr, own_project=project)
             if conflicts:
                 raise SubnetConflictError(
