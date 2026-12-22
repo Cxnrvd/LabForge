@@ -15,9 +15,9 @@ from labforge_core.services import docker_runtime
 
 # (words that must all appear in the service name) -> (usual minutes low, high, note)
 _SLOW: list[tuple[tuple[str, ...], tuple[int, int]]] = [
-    (("wazuh", "dashboard"), (10, 15)),
-    (("wazuh", "indexer"), (3, 6)),
-    (("wazuh", "manager"), (3, 6)),
+    (("wazuh", "dashboard"), (2, 5)),
+    (("wazuh", "indexer"), (1, 3)),
+    (("wazuh", "manager"), (2, 5)),
     (("elasticsearch",), (2, 5)),
     (("kibana",), (3, 8)),
     (("splunk",), (3, 8)),

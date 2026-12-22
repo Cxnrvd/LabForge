@@ -29,7 +29,7 @@ from labforge_core.services import (
 
 
 def test_usual_minutes_known_for_wazuh_dashboard_only_by_name():
-    assert lab_health.usual_minutes("wazuh-dashboard") == (10, 15)
+    assert lab_health.usual_minutes("wazuh-dashboard") == (2, 5)
     assert lab_health.usual_minutes("web01") is None
 
 
@@ -68,7 +68,7 @@ def test_detail_sorts_problems_first_and_counts(monkeypatch, tmp_path):
     assert [s["service"] for s in out["services"]] == ["wazuh-dashboard", "web"]
     assert out["counts"] == {"starting": 1, "ready": 1}
     dash = out["services"][0]
-    assert dash["remaining_min"] == pytest.approx(9, abs=0.2)
+    assert dash["remaining_min"] == 0
     assert dash["logs"] == ["indexer not ready"]
 
 

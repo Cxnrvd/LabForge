@@ -12,6 +12,7 @@ from __future__ import annotations
 import ipaddress
 import json
 import re
+import secrets
 import shutil
 import subprocess
 import sys
@@ -137,6 +138,31 @@ def read_project(workspace: Path) -> str | None:
         if value:
             return value
     return None
+
+
+def install_tag(root: Path) -> str:
+    """A short random id kept in the workspace root, so two LabForge installs on one Docker
+    never share a project name (each would otherwise start at lab 1 and collide)."""
+    path = root / ".labforge-install"
+    try:
+        value = path.read_text(encoding="utf-8").strip()
+        if re.fullmatch(r"[a-z0-9]{4,8}", value):
+            return value
+    except OSError:
+        pass
+    value = secrets.token_hex(2)
+    try:
+        root.mkdir(parents=True, exist_ok=True)
+        path.write_text(value + "\n", encoding="utf-8")
+    except OSError:
+        pass
+    return value
+
+
+def foreign_resources(project: str) -> list[str]:
+    """Containers or networks already carrying this project name before we built anything."""
+    left = resources_left(project)
+    return [x for kind in ("containers", "networks") for x in left[kind] if x != "<unknown>"]
 
 
 def is_docker_workspace(workspace: Path) -> bool:

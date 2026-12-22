@@ -218,11 +218,13 @@ _ROLES: tuple[DockerRole, ...] = (
             "INDEXER_PASSWORD": "admin",
             "FILEBEAT_SSL_VERIFICATION_MODE": "none",
         },
-        # Besides "authd is up", this puts the 'default' agent group back if wazuh-db lost it
+        # It waits for the wazuh-db socket (which shows up minutes after authd, and agents that register
+        # before it get no group). Besides "authd is up", this puts the 'default' agent group back if wazuh-db lost it
         # (its folder exists but the database has no row, so every agent stays "Unknown" and
         # the manager logs "Unable to find the id of the group 'default'"). It is a no-op when
         # the group is there.
         healthcheck=_hc(
+            "test -S /var/ossec/queue/db/wdb && "
             "/var/ossec/bin/wazuh-control status | grep -q 'wazuh-authd is running' && "
             "{ /var/ossec/bin/agent_groups -l 2>/dev/null | grep -qw default || "
             "{ cd /var/ossec/etc/shared && { [ -d default ] && mv default default.lf-old; "
