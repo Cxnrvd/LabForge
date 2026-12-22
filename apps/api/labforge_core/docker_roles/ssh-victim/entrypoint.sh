@@ -57,4 +57,8 @@ else
     echo "WAZUH_MANAGER_IP not set: starting sshd without agent enrollment" >&2
 fi
 
-exec /usr/sbin/sshd -D -e
+# Without -e, sshd logs via syslog (AUTH facility), which rsyslog writes to /var/log/auth.log.
+# With -e everything goes to stderr instead and the only auth record is the single PAM failure
+# line, so a brute-force burst leaves one line in auth.log and Wazuh's sshd rules (5503, 5710,
+# 5716, 5760) never fire.
+exec /usr/sbin/sshd -D
