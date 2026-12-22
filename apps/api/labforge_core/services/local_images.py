@@ -165,11 +165,17 @@ def find(kind: str, name: str) -> Path | None:
 
     The match is a basename comparison, case-insensitive. Returns ``None`` when nothing matches,
     so the caller can fall back to its download path.
+
+    Drops the 15 s cache and rescans when a cached miss would be the answer, because the user
+    may have just dropped the file and the install flow should not fail for 15 s.
     """
     if not name:
         return None
     needle = os.path.basename(name).lower()
     for item in scan():
+        if item.kind == kind and item.name.lower() == needle:
+            return item.path
+    for item in scan(force=True):
         if item.kind == kind and item.name.lower() == needle:
             return item.path
     return None
