@@ -18,9 +18,13 @@ verify:
 - type: tcp
   name: Listening on 8080
   port: 8080
+- type: command
+  name: Struts 2.3.30 core library is present
+  command: find / -xdev -name 'struts2-core*.jar' 2>/dev/null | head -1
+  expect_regex: struts2-core-2\.3\.30\.jar
 notes: From Vulhub (struts2/s2-045), MIT licensed, (c) phith0n. Image vulhub/struts2:2.3.30
   pinned to sha256:b992e080d8e5ad332bf526ae26124d28f56ca4fc9e0eaa91510dbee9870eb2c8.
-  The check only proves the service is listening; read the Vulhub page for the request
-  that shows the flaw.
+  The checks read the vulnerable version inside the container and that the port is
+  listening; read the Vulhub page for the request that shows the flaw.
 tags:
 - vulhub

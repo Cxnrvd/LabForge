@@ -1,0 +1,20 @@
+attack_technique: T1531
+display_name: Account Access Removal
+atomic_tests:
+  - name: Create and then delete a local user
+    description: Adds a throwaway account and removes it again. Deleting accounts is how an attacker locks defenders out. The auth log records the new account and its removal.
+    supported_platforms: [linux]
+    executor:
+      name: sh
+      elevation_required: true
+      command: |
+        useradd -m -s /bin/sh #{username}
+        userdel -r #{username} 2>/dev/null
+        echo "user #{username} created and deleted"
+      cleanup_command: |
+        userdel -r #{username} 2>/dev/null || true
+    input_arguments:
+      username:
+        description: The throwaway account name
+        type: string
+        default: lf-atomic-gone

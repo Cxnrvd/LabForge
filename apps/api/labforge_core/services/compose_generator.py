@@ -91,6 +91,11 @@ WINDOWS_MIN_RAM_MB = 2048
 # A Windows node with the role ``golden-image@<name>`` starts from that saved local disk
 # (see services/images.py) instead of downloading and installing Windows.
 GOLDEN_ROLE = "golden-image"
+# A Windows node with the role ``custom-iso@<path to an .iso on this computer>`` installs from that ISO
+# instead of downloading one, so a person who owns an older or deliberately unpatched Windows image can
+# use it. The dockurr/windows image looks for /custom.iso at its root.
+CUSTOM_ISO_ROLE = "custom-iso"
+CUSTOM_ISO_TARGET = "/custom.iso"
 WINDOWS_DISK = "64G"
 WINDOWS_WEB_PORT = 8006  # browser console (VNC) shown in the README
 WINDOWS_RDP_PORT = 3389
@@ -219,6 +224,30 @@ def host_port_free(port: int) -> bool:
     return True
 
 
+def custom_iso_path(node: TopologyNode) -> str | None:
+    """The ISO path from a ``custom-iso@<path>`` role, or None."""
+    for raw in node.config.roles:
+        name, path = parse_role(raw)
+        if name == CUSTOM_ISO_ROLE and path:
+            return path
+    return None
+
+
+def custom_iso_problem(path: str) -> str | None:
+    """Why this path cannot be used as an install ISO, or None. Docker would otherwise create a
+    folder at a missing path and the guest would fail with an unclear message."""
+    p = Path(path).expanduser()
+    if not p.is_absolute():
+        return f"{path} is not a full path. Give the full path of the ISO file on this computer."
+    if not p.is_file():
+        return f"{path} is not a file on this computer."
+    if p.suffix.lower() not in {".iso", ".img"}:
+        return f"{path} does not look like an install image (expected .iso or .img)."
+    if p.stat().st_size < 100 * 1024 * 1024:
+        return f"{path} is smaller than 100 MB, too small for a Windows install image."
+    return None
+
+
 def _windows_service(
     node: TopologyNode,
     warnings: list[str],
@@ -232,7 +261,7 @@ def _windows_service(
             f"{host} asks for {ram} MB, below the {WINDOWS_MIN_RAM_MB} MB a Windows guest needs; using {WINDOWS_MIN_RAM_MB} MB"
         )
         ram = WINDOWS_MIN_RAM_MB
-    other_roles = [r for r in node.config.roles if parse_role(r)[0] != GOLDEN_ROLE]
+    other_roles = [r for r in node.config.roles if parse_role(r)[0] not in (GOLDEN_ROLE, CUSTOM_ISO_ROLE)]
     if other_roles:
         warnings.append(
             f"{host} is a Windows guest: roles ({', '.join(other_roles)}) are not applied in the docker runtime"
@@ -268,6 +297,17 @@ def _windows_service(
         # container and the workspace path means nothing to the Docker engine.
         "configs": configs,
     }
+    iso = custom_iso_path(node)
+    if iso and custom_iso_problem(iso) is None:
+        service["volumes"] = [
+            *service["volumes"],  # type: ignore[misc]
+            {"type": "bind", "source": str(Path(iso).expanduser()), "target": CUSTOM_ISO_TARGET, "read_only": True},
+        ]
+        env.pop("VERSION", None)
+        warnings.append(
+            f"{host} installs from your own image ({iso}). LabForge cannot tell what patch level it has, "
+            "so check it inside the machine."
+        )
     return service, env
 
 

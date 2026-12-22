@@ -1,0 +1,15 @@
+attack_technique: T1565.001
+display_name: Data Manipulation - Stored Data Manipulation
+atomic_tests:
+  - name: Change a watched system file
+    description: Appends a comment line to /etc/sudoers, a file the account-compromise lab's agent watches for changes. Only that lab raises an alert for it. The cleanup restores the original file.
+    supported_platforms: [linux]
+    executor:
+      name: sh
+      elevation_required: true
+      command: |
+        cp -p /etc/sudoers /tmp/lf-sudoers.bak
+        echo '# changed by a LabForge atomic test' >> /etc/sudoers
+        tail -n 1 /etc/sudoers
+      cleanup_command: |
+        [ -f /tmp/lf-sudoers.bak ] && cp -p /tmp/lf-sudoers.bak /etc/sudoers && rm -f /tmp/lf-sudoers.bak || true

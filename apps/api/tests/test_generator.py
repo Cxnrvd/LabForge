@@ -109,16 +109,16 @@ def test_coverage_warnings_flag_an_unmatched_role_and_a_notes_only_cve():
             ip="192.168.56.10",
             hostname="srv",
             roles=["not-a-real-role"],
-            cves=["CVE-2020-1472"],  # Zerologon: known but notes-only
+            cves=["CVE-2019-0708"],  # Zerologon: known but notes-only
             credentials=Credentials(username="vagrant", password="vagrant"),
         ),
     )
     topology = LabConfig(name="warn-test", network_cidr="192.168.56.0/24", nodes=[node])
     artifacts = generate_artifacts(topology)
     assert any("not-a-real-role" in w and "no curated installer" in w for w in artifacts.warnings)
-    assert any("CVE-2020-1472" in w and "notes only" in w for w in artifacts.warnings)
+    assert any("CVE-2019-0708" in w and "notes only" in w for w in artifacts.warnings)
     assert "## Warnings" in artifacts.readme
-    assert "not-a-real-role" in artifacts.readme or "CVE-2020-1472" in artifacts.readme
+    assert "not-a-real-role" in artifacts.readme or "CVE-2019-0708" in artifacts.readme
 
 
 def test_readme_cve_status_distinguishes_real_notes_only_and_unknown():
@@ -143,14 +143,14 @@ def test_readme_cve_status_distinguishes_real_notes_only_and_unknown():
             os=OsType.UBUNTU_2204,
             ip="192.168.56.10",
             hostname="srv",
-            cves=["CVE-2021-44228", "CVE-2020-1472", "CVE-1999-9999"],
+            cves=["CVE-2021-44228", "CVE-2019-0708", "CVE-1999-9999"],
             credentials=Credentials(username="vagrant", password="vagrant"),
         ),
     )
     topology = LabConfig(name="cve-status-test", network_cidr="192.168.56.0/24", nodes=[node])
     readme = generate_artifacts(topology).readme
     assert "CVE-2021-44228` — a real vulnerable target is set up" in readme
-    assert "CVE-2020-1472` — notes only, nothing is set up" in readme
+    assert "CVE-2019-0708` — notes only, nothing is set up" in readme
     assert "CVE-1999-9999` — no curated provisioner" in readme
 
 

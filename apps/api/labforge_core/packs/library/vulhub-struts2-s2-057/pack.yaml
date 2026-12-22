@@ -12,9 +12,9 @@ exposes:
   label: Struts2
 platforms:
   docker:
-    image: vulhub/struts2@sha256:e4bd7fe092236b3dd3de45e3899293314b2ec38be228d25a6118c5db64f737e2
     ports:
     - 8080
+    build: docker
 verify:
 - type: tcp
   name: Listening on 8080

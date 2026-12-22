@@ -488,8 +488,19 @@ def blocking_problem(topology: Any) -> tuple[str, str] | None:
 
     Only memory, KVM and disk block a build; ports are moved automatically and the rest warn.
     """
-    from labforge_core.services.compose_generator import WINDOWS_MIN_RAM_MB, is_windows_guest
+    from labforge_core.services.compose_generator import (
+        WINDOWS_MIN_RAM_MB,
+        custom_iso_path,
+        custom_iso_problem,
+        is_windows_guest,
+    )
 
+    for n in topology.nodes:
+        iso = custom_iso_path(n)
+        if iso is not None and is_windows_guest(n):
+            why = custom_iso_problem(iso)
+            if why:
+                return "custom_iso_missing", f"{n.config.hostname}: {why} Nothing was built."
     windows = sum(1 for n in topology.nodes if is_windows_guest(n))
     need = sum(
         max(n.config.memory_mb, WINDOWS_MIN_RAM_MB) if is_windows_guest(n) else n.config.memory_mb

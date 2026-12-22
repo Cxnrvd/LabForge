@@ -1,0 +1,62 @@
+id: zerologon-samba
+kind: cve
+cves: [CVE-2020-1472]
+title: "Zerologon stand-in: Samba 4.9.5 domain controller"
+description: >
+  A Samba Active Directory domain controller from the Debian 10 archive as it stood on 3 August 2020 (Samba 4.9.5,
+  before the 2020 fix), set to "server schannel = auto". Samba 4.8 and later only has the Zerologon flaw when
+  that setting is "auto" or "no", because the default is "yes", so this lab sets it, the way an
+  older or hand-tuned domain controller would be. It is Samba and not Windows: logs, tools and the event IDs differ. A Windows domain controller is the
+  higher-fidelity target; this is the one that can be built and pinned without a Windows licence.
+fidelity: equivalent
+params:
+  realm:
+    type: str
+    default: LAB.LOCAL
+    description: Kerberos realm (upper case). The NetBIOS domain is the part before the first dot.
+  admin_pass:
+    type: secret
+    default_from: credentials.password
+    description: Password of the domain Administrator account
+exposes:
+  - {port: 389, proto: tcp, label: LDAP}
+  - {port: 445, proto: tcp, label: SMB}
+  - {port: 88, proto: tcp, label: Kerberos}
+  - {port: 135, proto: tcp, label: RPC endpoint mapper}
+attack_tags:
+  - {tactic: privilege_escalation, technique: T1210, note: Netlogon secure channel with a zeroed challenge}
+  - {tactic: credential_access, technique: T1003.006, note: DCSync after the machine password is blanked}
+telemetry:
+  - "samba log: /var/log/samba (Netlogon authentication lines for the DC's own machine account)"
+  - "a failing then succeeding ServerAuthenticate3 for the DC account from one host, many times in a row"
+platforms:
+  docker:
+    build: docker
+    ports: [53, 88, 135, 139, 389, 445, 464, 636, 3268]
+    environment:
+      LF_REALM: "{{ params.realm }}"
+      LF_ADMIN_PASSWORD: "{{ params.admin_pass }}"
+    healthcheck:
+      test: "bash -c 'exec 3<>/dev/tcp/127.0.0.1/389'"
+      start: 40
+verify:
+  - type: tcp
+    name: Domain controller answering LDAP on 389
+    port: 389
+  - type: command
+    name: Samba is older than the Zerologon fix (4.9.5)
+    command: samba --version
+    expect_regex: "^Version 4\\.9\\.5"
+  - type: command
+    name: Netlogon secure channel is not forced (server schannel = auto)
+    command: testparm -sv 2>/dev/null | grep -i 'server schannel'
+    expect_regex: "[Aa]uto"
+  - type: command
+    name: The domain is provisioned
+    command: samba-tool domain info 127.0.0.1
+    expect_regex: "[Ff]orest"
+notes: |
+  The Samba advisory (CVE-2020-1472) says 4.8 and later is vulnerable when "server schannel" is "no" or
+  "auto", and lists 4.12.7, 4.11.13 and 4.10.18 as the fixed releases. This pack sets "auto" on 4.9.5. The checks above only read the version and
+  setting, they send nothing to the Netlogon service. Equivalent, not real: a defender here sees
+  Samba's logs, not Windows Netlogon events 5827 to 5831 or event 4742.

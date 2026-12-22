@@ -1,0 +1,26 @@
+attack_technique: T1110.001
+display_name: Brute Force - Password Guessing
+atomic_tests:
+  - name: Failed SSH logins with a wrong password
+    description: Tries to sign in over SSH to this machine with a password that is wrong, the way a guessing attack starts. Each try writes a failed login line to the auth log.
+    supported_platforms: [linux]
+    executor:
+      name: sh
+      elevation_required: true
+      command: |
+        printf '#!/bin/sh\necho wrong-password-from-labforge\n' > /tmp/lf-askpass.sh
+        chmod +x /tmp/lf-askpass.sh
+        for i in $(seq 1 #{attempts}); do
+          SSH_ASKPASS=/tmp/lf-askpass.sh SSH_ASKPASS_REQUIRE=force ssh -o StrictHostKeyChecking=no -o PreferredAuthentications=password -o PubkeyAuthentication=no -o NumberOfPasswordPrompts=1 -o ConnectTimeout=5 #{username}@127.0.0.1 true 2>&1 | tail -1
+        done
+      cleanup_command: |
+        rm -f /tmp/lf-askpass.sh
+    input_arguments:
+      username:
+        description: The account to guess against
+        type: string
+        default: jdoe
+      attempts:
+        description: How many wrong passwords to try
+        type: integer
+        default: "3"

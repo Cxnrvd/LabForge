@@ -30,6 +30,19 @@ if [ -n "$WAZUH_MANAGER_IP" ]; then
     sed -i 's#</syscheck>#  <directories realtime="yes" check_all="yes">/etc/passwd,/etc/sudoers</directories>\n  </syscheck>#' \
         /var/ossec/etc/ossec.conf
 
+    # The agent package only reads dpkg.log and its own logs. Without this it never sees the SSH,
+    # sudo and account lines that rsyslog writes to auth.log, so none of this lab's login activity
+    # would reach the SIEM.
+    cat >> /var/ossec/etc/ossec.conf <<'CONF'
+
+<ossec_config>
+  <localfile>
+    <log_format>syslog</log_format>
+    <location>/var/log/auth.log</location>
+  </localfile>
+</ossec_config>
+CONF
+
     # agent-auth talks to the manager's authd (port 1515) and writes this agent's registration
     # key itself; retried because the manager's healthcheck can report healthy a few seconds
     # before authd actually accepts connections.
