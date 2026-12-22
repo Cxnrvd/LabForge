@@ -59,11 +59,26 @@ if (HELP) {
 const children = new Set();
 let shuttingDown = false;
 
+// Shell-quote one Windows argument. cmd.exe keeps arguments wrapped in double quotes verbatim
+// except for " and ^, so escape those. Everything else passes through cleanly, and our args in
+// this file are simple path/flag text, so this is a safe-enough quoter for them.
+function quoteWinArg(a) {
+  const s = String(a);
+  if (s === "") return '""';
+  if (!/[\s"^&|<>%!]/.test(s)) return s;
+  return '"' + s.replace(/\^/g, "^^").replace(/"/g, '^"') + '"';
+}
+
 function spawnChild(label, cmd, args, cwd, env) {
   const stdio = VERBOSE ? "inherit" : ["ignore", "pipe", "pipe"];
-  // shell: true on Windows so `pnpm` and `uv` resolve to their .cmd shims; windowsHide keeps
-  // stray console windows from flashing up.
-  const child = spawn(cmd, args, { cwd, env: { ...process.env, ...env }, stdio, shell: IS_WIN, windowsHide: true });
+  // On Windows, build the whole command as one string and pass no args array. Node's DEP0190
+  // warns against mixing shell:true with an args array (it joins without escaping). shell:true
+  // itself we still need so .cmd shims like pnpm.cmd and uv.cmd resolve.
+  const child = IS_WIN
+    ? spawn([quoteWinArg(cmd), ...args.map(quoteWinArg)].join(" "), {
+        cwd, env: { ...process.env, ...env }, stdio, shell: true, windowsHide: true,
+      })
+    : spawn(cmd, args, { cwd, env: { ...process.env, ...env }, stdio });
   children.add(child);
   child.on("exit", (code, signal) => {
     children.delete(child);
@@ -149,13 +164,13 @@ function runDesktop(extra) {
       shutdown(1);
       return;
     }
-    // pnpm on Windows is pnpm.cmd, so the same shell: true dance as spawnChild.
-    const shell = spawn("pnpm", ["-s", "start", ...extra], {
-      cwd: DESKTOP,
-      stdio: VERBOSE ? "inherit" : "ignore",
-      shell: IS_WIN,
-      windowsHide: true,
-    });
+    // Same DEP0190-safe pattern as spawnChild: one string on Windows, args array elsewhere.
+    const pnpmArgs = ["-s", "start", ...extra];
+    const shell = IS_WIN
+      ? spawn([quoteWinArg("pnpm"), ...pnpmArgs.map(quoteWinArg)].join(" "), {
+          cwd: DESKTOP, stdio: VERBOSE ? "inherit" : "ignore", shell: true, windowsHide: true,
+        })
+      : spawn("pnpm", pnpmArgs, { cwd: DESKTOP, stdio: VERBOSE ? "inherit" : "ignore" });
     children.add(shell);
     shell.on("error", (err) => { process.stderr.write(`pnpm start failed: ${err.message}\n`); shutdown(1); });
     shell.on("exit", (code) => {
