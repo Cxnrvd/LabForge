@@ -141,6 +141,7 @@ function runDesktop(extra) {
   const args = ["bin/ensure-electron.js"];
   const electron = spawn(process.execPath, args, { cwd: DESKTOP, stdio: VERBOSE ? "inherit" : "ignore" });
   children.add(electron);
+  electron.on("error", (err) => { process.stderr.write(`ensure-electron failed: ${err.message}\n`); shutdown(1); });
   electron.on("exit", (code) => {
     children.delete(electron);
     if (code !== 0) {
@@ -148,8 +149,15 @@ function runDesktop(extra) {
       shutdown(1);
       return;
     }
-    const shell = spawn("pnpm", ["-s", "start", ...extra], { cwd: DESKTOP, stdio: VERBOSE ? "inherit" : "ignore" });
+    // pnpm on Windows is pnpm.cmd, so the same shell: true dance as spawnChild.
+    const shell = spawn("pnpm", ["-s", "start", ...extra], {
+      cwd: DESKTOP,
+      stdio: VERBOSE ? "inherit" : "ignore",
+      shell: IS_WIN,
+      windowsHide: true,
+    });
     children.add(shell);
+    shell.on("error", (err) => { process.stderr.write(`pnpm start failed: ${err.message}\n`); shutdown(1); });
     shell.on("exit", (code) => {
       children.delete(shell);
       shutdown(code ?? 0);
