@@ -236,6 +236,16 @@ def _looks_like_bare_name(path: str) -> bool:
     return not (len(path) >= 2 and path[1] == ":")
 
 
+# Default Windows ISO filenames the user may drop into images/isos/. A matching file on disk
+# makes dockur skip the download and install from the local copy; no custom-iso role needed.
+_WINDOWS_ISO_IMPLICIT: dict[str, str] = {
+    "windows_10": "windows-10.iso",
+    "windows_11": "windows-11.iso",
+    "windows_server_2019": "windows-2019.iso",
+    "windows_server_2022": "windows-2022.iso",
+}
+
+
 def custom_iso_path(node: TopologyNode) -> str | None:
     """The ISO path from a ``custom-iso@<path>`` role, or None.
 
@@ -254,6 +264,22 @@ def custom_iso_path(node: TopologyNode) -> str | None:
                     return str(found)
             return path
     return None
+
+
+def implicit_windows_iso(node: TopologyNode) -> str | None:
+    """A local ISO LabForge found by itself for this Windows node, or None.
+
+    Convention: if the user has dropped ``images/isos/windows-<version>.iso`` into their
+    image library, use it as the install image even when no ``custom-iso`` role is set. This
+    is the 'you downloaded the ISO once, reuse it on every lab' path.
+    """
+    from labforge_core.services import local_images
+
+    expected = _WINDOWS_ISO_IMPLICIT.get(node.config.os.value)
+    if not expected:
+        return None
+    found = local_images.find("iso", expected)
+    return str(found) if found is not None else None
 
 
 def custom_iso_problem(path: str) -> str | None:
@@ -336,17 +362,29 @@ def _windows_service(
         # container and the workspace path means nothing to the Docker engine.
         "configs": configs,
     }
+    # The explicit custom-iso role wins; otherwise, if the user has already dropped the
+    # matching ISO into their image library, LabForge skips dockur's download and installs
+    # from that file.
     iso = custom_iso_path(node)
+    implicit = iso is None
+    if iso is None:
+        iso = implicit_windows_iso(node)
     if iso and custom_iso_problem(iso) is None:
         service["volumes"] = [
             *service["volumes"],  # type: ignore[misc]
             {"type": "bind", "source": str(Path(iso).expanduser()), "target": CUSTOM_ISO_TARGET, "read_only": True},
         ]
         env.pop("VERSION", None)
-        warnings.append(
-            f"{host} installs from your own image ({iso}). LabForge cannot tell what patch level it has, "
-            "so check it inside the machine."
-        )
+        if implicit:
+            warnings.append(
+                f"{host} is installing from your local image library ({iso}). Delete the file "
+                "from images/isos/ to make LabForge download a fresh ISO instead."
+            )
+        else:
+            warnings.append(
+                f"{host} installs from your own image ({iso}). LabForge cannot tell what patch level it has, "
+                "so check it inside the machine."
+            )
     return service, env
 
 

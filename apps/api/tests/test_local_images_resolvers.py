@@ -72,3 +72,22 @@ def test_local_box_file_matches_slugified_name(tmp_images_dir: Path) -> None:
 
     assert images_svc._local_box_file("bento/ubuntu-22.04") is not None
     assert images_svc._local_box_file("other/missing") is None
+
+
+def test_windows_node_without_a_custom_iso_role_uses_the_implicit_local_iso(tmp_images_dir: Path) -> None:
+    from labforge_core.services import compose_generator, local_images
+
+    (tmp_images_dir / "isos").mkdir(parents=True, exist_ok=True)
+    iso = tmp_images_dir / "isos" / "windows-2019.iso"
+    iso.write_bytes(b"x" * 100)
+    local_images.scan(force=True)
+
+    node = _win_node("whatever-other-role@foo")  # no custom-iso
+    assert compose_generator.implicit_windows_iso(node) == str(iso)
+
+
+def test_implicit_lookup_returns_none_when_no_matching_file(tmp_images_dir: Path) -> None:
+    from labforge_core.services import compose_generator
+
+    node = _win_node("golden-image@mine")
+    assert compose_generator.implicit_windows_iso(node) is None
