@@ -334,7 +334,18 @@ async def post_heartbeat(
         and payload.lab_status != lab.status
         and (_aware(captured_at) - _aware(lab.updated_at)).total_seconds() < 20
     )
-    if not stale_grace:
+    # A heartbeat whose lab_status is "unknown" (the field's default when the daemon has no
+    # reading, e.g. docker not reachable, no containers yet) carries no information and used
+    # to stomp a terminal 'failed' back to 'unknown' on the next poll. Treat "unknown" as
+    # no-info. Same for the terminal 'failed' and 'destroy_failed' states: an explicit next
+    # step (rebuild, delete) clears them, never a heartbeat.
+    heartbeat_downgrade = (
+        lab.status in ("failed", "destroy_failed")
+        and payload.lab_status
+        and payload.lab_status in ("unknown", "building", "stopped")
+    )
+    uninformative = payload.lab_status == "unknown"
+    if not stale_grace and not heartbeat_downgrade and not uninformative:
         lab.status = payload.lab_status or lab.status
         lab.updated_at = captured_at
     session.add(lab)

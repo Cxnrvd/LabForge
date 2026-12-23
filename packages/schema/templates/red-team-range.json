@@ -23,7 +23,6 @@
         "cves": [],
         "roles": [
           "impacket",
-          "bloodhound",
           "nmap"
         ],
         "memory_mb": 2048,
