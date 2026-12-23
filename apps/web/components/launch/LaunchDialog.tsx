@@ -294,6 +294,38 @@ export function LaunchDialog(): React.ReactElement {
           </div>
         )}
 
+        <section aria-label="SIEM" className="rounded-xl border border-border bg-card/50 p-3">
+          <div className="mb-2 flex items-center justify-between">
+            <h3 className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">SIEM</h3>
+            <span className="text-xs text-muted-foreground">Which SIEM the victim nodes enrol with at boot.</span>
+          </div>
+          <div className="grid gap-2 sm:grid-cols-4">
+            {([
+              { id: null, label: "Template default", hint: "Use whatever the template picked (usually Wazuh)." },
+              { id: "wazuh" as const, label: "Wazuh", hint: "The default. ssh-victim and phantom-victim enrol at boot." },
+              { id: "splunk" as const, label: "Splunk", hint: "Skip Wazuh enrolment. Add splunk-forwarder sidecars yourself for now." },
+              { id: "elastic" as const, label: "Elastic", hint: "Skip Wazuh enrolment. Add elastic-agent sidecars yourself for now." },
+            ]).map((opt) => {
+              const active = (meta.siem ?? null) === opt.id;
+              return (
+                <button
+                  key={opt.label}
+                  type="button"
+                  onClick={() => setMeta({ siem: opt.id })}
+                  aria-pressed={active}
+                  className={cn(
+                    "rounded-lg border p-2 text-left text-xs transition-colors",
+                    active ? "border-foreground bg-muted" : "border-border hover:bg-muted/60",
+                  )}
+                >
+                  <div className="text-sm font-semibold">{opt.label}</div>
+                  <div className="mt-1 text-[11px] text-muted-foreground">{opt.hint}</div>
+                </button>
+              );
+            })}
+          </div>
+        </section>
+
         <section aria-label="Machines">
           <div className="mb-2 flex items-baseline justify-between">
             <h3 className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">Machines</h3>
