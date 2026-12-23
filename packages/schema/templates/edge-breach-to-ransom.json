@@ -261,8 +261,7 @@
         "roles": [
           "impacket",
           "crackmapexec",
-          "nmap",
-          "metasploit"
+          "nmap"
         ],
         "memory_mb": 2048,
         "cpus": 2,
