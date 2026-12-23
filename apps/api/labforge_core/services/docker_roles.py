@@ -671,6 +671,15 @@ OS_FALLBACK_IMAGE: dict[str, str] = {
     "kali_rolling": "kalilinux/kali-rolling:latest",
 }
 
+# For OS values where the bare image ships no useful tooling (Kali rolling is minimal,
+# the attacker packages are not in the base image), ship a Dockerfile under
+# labforge_core/docker_roles/<build_dir>/ that extends the bare image. The compose generator
+# uses `build:` here instead of `image:`, so the extra layer is built with the lab.
+OS_FALLBACK_BUILD: dict[str, str] = {
+    # Kali rolling + impacket, netexec, bloodhound.py, nmap, responder, dnsrecon.
+    "kali_rolling": "kali-attacker",
+}
+
 
 def parse_role(role: str) -> tuple[str, str | None]:
     """Split ``name@version`` into its parts."""

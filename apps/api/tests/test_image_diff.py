@@ -16,7 +16,9 @@ ES = "docker.elastic.co/elasticsearch/elasticsearch:8.15.3"
 KIBANA = "docker.elastic.co/kibana/kibana:8.15.3"
 LOG = "labforge/log-replay:a4d32c15deda"
 ANALYST = "labforge/analyst-workstation:193b94e6f790"
-KALI = "kalilinux/kali-rolling:latest"
+# Kali templates build labforge/kali-attacker (kali-rolling + attacker toolset) rather
+# than pulling the bare image, so the required image is the labforge build.
+KALI = "labforge/kali-attacker:ee70ec12043b"
 TEMPLATE = "ransomware-intrusion-lab"
 
 

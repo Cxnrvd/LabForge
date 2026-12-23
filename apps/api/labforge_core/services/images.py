@@ -245,6 +245,12 @@ def _build_catalog() -> dict[str, Spec]:
     # with a Windows node still lists it (and sizes its download) in list_images and in the plan.
     for base_id, (_tag, label) in WINDOWS_BASES.items():
         specs[base_id] = Spec(base_id, "windows-base", f"{label} base", "dockurr/windows")
+    # Bare Kali image, shown as a known pullable even though no template points at it
+    # directly any more: it is the FROM base for labforge/kali-attacker and the dashboard's
+    # image library still lets operators pre-pull it.
+    specs["kalilinux/kali-rolling:latest"] = Spec(
+        "kalilinux/kali-rolling:latest", "docker", "kalilinux/kali-rolling", "latest",
+    )
     for template in list_templates():
         if template.provider.value != "docker":
             continue  # VM boxes are listed from _box_requirements, never as Docker images
