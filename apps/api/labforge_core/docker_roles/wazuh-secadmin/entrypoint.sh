@@ -1,12 +1,14 @@
 #!/bin/bash
-# One-time bootstrap of wazuh-indexer's security index from the demo internal_users.yml/roles.yml
-# already bundled in the wazuh-indexer image (securityadmin.sh never runs this automatically in
-# this image version — the usual single-host deployment runs it once by hand after the indexer
-# is up, which is what this container does for every lab run instead).
+# One-time bootstrap of wazuh-indexer's security index. Starts from the demo internal_users.yml
+# bundled in the wazuh-indexer image, but rewrites admin's and kibanaserver's bcrypt hashes to
+# the lab's own LABFORGE_PASSWORD before running securityadmin.sh. Otherwise the indexer keeps
+# admin/admin and the dashboard (which Compose feeds the lab password) 401s forever.
 set -euo pipefail
 
 CERTS=/certs
 OUT="$CERTS/.secadmin-ready"
+SEC_DIR=/usr/share/wazuh-indexer/opensearch-security
+HASH_SH=/usr/share/wazuh-indexer/plugins/opensearch-security/tools/hash.sh
 
 if [ -f "$OUT" ]; then
     echo "security index already bootstrapped, skipping"
@@ -19,6 +21,30 @@ for i in $(seq 1 30); do
     fi
     sleep 2
 done
+
+# Rewrite the admin and kibanaserver hashes to LABFORGE_PASSWORD so the dashboard and every
+# other consumer of the lab's own creds can authenticate. hash.sh is a Java wrapper around
+# bcrypt and does not interpret shell metacharacters; -p takes the plaintext verbatim.
+if [ -n "${LABFORGE_PASSWORD:-}" ] && [ -x "$HASH_SH" ] && [ -f "$SEC_DIR/internal_users.yml" ]; then
+    NEW_HASH=$(bash "$HASH_SH" -p "$LABFORGE_PASSWORD" 2>/dev/null | tail -n 1)
+    if [ -n "$NEW_HASH" ]; then
+        python3 - <<PY || echo "warn: could not rewrite internal_users.yml hashes"
+import re, sys
+p = "$SEC_DIR/internal_users.yml"
+h = """$NEW_HASH"""
+src = open(p).read()
+# Replace hash: "..." under each top-level user block for admin and kibanaserver.
+for user in ("admin", "kibanaserver"):
+    src = re.sub(
+        r'(^' + user + r':\n(?:[ \t]+[^\n]*\n)*?[ \t]+hash:[ \t]+")[^"]*(")',
+        r'\g<1>' + h + r'\g<2>',
+        src, flags=re.MULTILINE,
+    )
+open(p, 'w').write(src)
+print("rewrote admin and kibanaserver hashes in " + p)
+PY
+    fi
+fi
 
 # The indexer answers on 9200 well before its security plugin accepts a config load, and
 # securityadmin exits non-zero until it does. Retry here instead of exiting, because a container

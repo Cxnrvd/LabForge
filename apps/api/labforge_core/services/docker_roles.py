@@ -266,10 +266,20 @@ _ROLES: tuple[DockerRole, ...] = (
             "INDEXER_URL": "https://{peer:wazuh-indexer}:9200",
             "WAZUH_API_URL": "https://{peer:wazuh-manager}",
         },
-        healthcheck=_hc("curl -sk https://localhost -o /dev/null", interval=10, retries=120, start=30),
+        # A plain `curl -sk https://localhost` returns 0 on any HTTP response, including the
+        # 503 'server is not ready yet' page the dashboard serves until the OpenSearch init
+        # completes. Check for an HTTP 200 or 302 on /app/login instead so the lab stays on
+        # 'starting' until the UI is genuinely usable.
+        healthcheck=_hc(
+            "curl -sk -o /dev/null -w '%{http_code}' https://localhost/app/login | grep -Eq '^(200|302)$'",
+            interval=10, retries=120, start=30,
+        ),
         volumes=("./wazuh-certs:/etc/wazuh-dashboard/certs:ro",),
         depends_on=("wazuh-indexer", "wazuh-manager", "wazuh-secadmin"),
-        note="Login is the indexer's demo admin/admin account. Not integration-tested.",
+        note="Login is the lab's own LABFORGE_USER / LABFORGE_PASSWORD (admin and the node's "
+             "credentials.password). wazuh-secadmin now rewrites the indexer's demo admin and "
+             "kibanaserver hashes to that password before running securityadmin.sh. Not "
+             "integration-tested.",
     ),
     DockerRole("bloodhound", image="specterops/bloodhound:latest", ports=(8080,),
                note="Needs Postgres and Neo4j; not wired up."),

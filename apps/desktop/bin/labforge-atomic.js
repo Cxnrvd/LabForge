@@ -160,6 +160,14 @@ async function runAtomic(opts) {
     process.stdout.write(`PASS  ${opts.test}  ${det.rule_id || ""} ${det.rule_description || ""}\n`);
     process.exit(0);
   }
+  // Separate 'nothing mapped' (not a failure, just no detection authored for this atomic)
+  // from 'we have a rule for this but it did not fire' (a real detection miss). The history
+  // endpoint sets detection.wazuh_rules to [] when no rule is mapped to the technique.
+  const unmapped = det && Array.isArray(det.wazuh_rules) && det.wazuh_rules.length === 0;
+  if (unmapped) {
+    process.stdout.write(`SKIP  ${opts.test}  no rule mapped for this atomic (run id ${latest.id || "?"})\n`);
+    process.exit(0);
+  }
   process.stdout.write(`FAIL  ${opts.test}  no SIEM correlation within ${opts.wait}s (run id ${latest.id || "?"})\n`);
   process.exit(1);
 }
