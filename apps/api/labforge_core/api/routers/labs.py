@@ -142,13 +142,17 @@ def _reconcile_stale_statuses(session: Session, rows: Sequence[Lab]) -> None:
 
     changed = False
     for lab in rows:
-        if not lab.workspace_path or lab.status not in ("stopped", "building"):
+        if not lab.workspace_path or lab.status not in ("stopped", "building", "partial"):
             continue
         workspace = Path(lab.workspace_path)
         if not workspace.exists():
             continue
-        if lab.status == "building":
+        if lab.status in ("building", "partial"):
             snap = read_build_status(workspace)
+            # Partial labs (one slow service, often a Windows guest's first boot) promote
+            # to 'running' as soon as the build phase reports success. Without this a lab
+            # that eventually comes up healthy stays stuck on 'partial' until someone
+            # hits /build/status directly.
             if snap["phase"] == "succeeded":
                 lab.status = "running"
                 lab.updated_at = datetime.now(UTC)
