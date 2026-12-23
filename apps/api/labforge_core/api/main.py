@@ -42,6 +42,7 @@ from labforge_core.api.routers import (
     templates,
     topologies,
     vendors,
+    vmnet,
     workshops,
 )
 from labforge_core.api.routers import lab_insights as lab_insights_router
@@ -296,3 +297,4 @@ for _hub_router in (
 ):
     app.include_router(_hub_router, prefix=API_PREFIX)
 app.include_router(system.router, prefix=API_PREFIX)
+app.include_router(vmnet.router, prefix=API_PREFIX)

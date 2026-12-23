@@ -118,18 +118,48 @@ def _mask_to_prefix(mask: str) -> int:
 
 
 def _parse_dhcp(text: str) -> list[HostVmnet]:
-    nets: list[HostVmnet] = []
+    """Pull host-only subnets from vmnetdhcp.conf.
+
+    VMware Workstation has used two header styles for the comment that names each
+    subnet's adapter, and newer versions emit neither. We try the explicit comment
+    first, then a sequential-numbering fallback: VMware assigns subnets to vmnet1,
+    vmnet2 (and so on), skipping vmnet8 which is reserved for the NAT adapter.
+    """
+    nets: list[tuple[str | None, str, int]] = []
     current: str | None = None
     for line in text.splitlines():
         m = re.match(r"^#\s*VMnet(\d+)\b", line, re.IGNORECASE)
         if m:
             current = f"vmnet{m.group(1)}"
             continue
+        # Newer Workstation emits `# Virtual ethernet segment N` instead of `# VMnet N`.
+        m = re.match(r"^#\s*Virtual ethernet segment\s+(\d+)\b", line, re.IGNORECASE)
+        if m:
+            current = f"vmnet{m.group(1)}"
+            continue
         m = re.match(r"^subnet\s+(\d+\.\d+\.\d+\.\d+)\s+netmask\s+(\d+\.\d+\.\d+\.\d+)", line, re.IGNORECASE)
         if m:
-            nets.append(HostVmnet(name=current or "vmnet?", subnet=m.group(1), prefix=_mask_to_prefix(m.group(2)), role="host-only"))
+            nets.append((current, m.group(1), _mask_to_prefix(m.group(2))))
             current = None
-    return nets
+    # Sequential fallback for any subnet whose comment did not name a vmnet. Numbers
+    # start at 1 and skip 8 (reserved for NAT), so the first unnamed host-only subnet
+    # becomes vmnet1 on a default install where the comments are absent.
+    used = {name for name, _s, _p in nets if name}
+    counter = 1
+    out: list[HostVmnet] = []
+    for name, subnet, prefix in nets:
+        if name is None:
+            while True:
+                candidate = f"vmnet{counter}"
+                counter += 1
+                if counter == 8:
+                    counter = 9  # skip NAT
+                if candidate not in used:
+                    used.add(candidate)
+                    name = candidate
+                    break
+        out.append(HostVmnet(name=name, subnet=subnet, prefix=prefix, role="host-only"))
+    return out
 
 
 def _parse_nat(text: str) -> HostVmnet | None:
@@ -291,7 +321,13 @@ def _which_cidr(ip: str, cidrs: Iterable[str]) -> str | None:
 
 
 def write_plan_file(plan: RemapPlan, workspace: Path) -> Path:
-    """Drop ``vmnet-plan.json`` into the workspace for the UI and build-time forensics."""
+    """Drop ``vmnet-plan.json`` into the workspace for the UI and build-time forensics.
+
+    Called during ``start_build_detailed`` between topology validation and artifact write,
+    so the workspace folder may not exist yet. Create it if missing rather than crashing
+    the whole build on a FileNotFoundError before any artifact lands.
+    """
+    workspace.mkdir(parents=True, exist_ok=True)
     path = workspace / "vmnet-plan.json"
     path.write_text(json.dumps(plan.to_dict(), indent=2) + "\n", encoding="utf-8")
     return path
