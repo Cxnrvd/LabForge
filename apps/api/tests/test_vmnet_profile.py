@@ -1,0 +1,135 @@
+"""Subnet-remapper unit tests.
+
+Drives :mod:`labforge_core.services.vmnet_profile` against the ``apps/api/tests/fixtures/vmnet``
+sample configs. Nothing here touches a real VMware install; fixtures are selected via the
+``LABFORGE_VMNET_CONF_DIR`` env var the service respects for tests.
+"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+from labforge_schema import LabConfig
+
+from labforge_core.services import vmnet_profile
+
+FIXTURES = Path(__file__).parent / "fixtures" / "vmnet"
+
+
+def _topology(network: str, extra_zone: str | None = None) -> dict[str, object]:
+    """Minimum valid LabConfig dict with one node on ``network`` and optional second zone."""
+    base = network.split("/")[0].rsplit(".", 1)[0]
+    nodes = [
+        {
+            "id": "n1",
+            "label": "attacker",
+            "type": "workstation",
+            "config": {
+                "os": "ubuntu_2204",
+                "ip": f"{base}.10",
+                "hostname": "attacker",
+                "memory_mb": 2048,
+                "cpus": 2,
+                "credentials": {"username": "labadmin", "password": "LabForgeTest1"},
+            },
+            "position": {"x": 0, "y": 0},
+        }
+    ]
+    doc: dict[str, object] = {
+        "name": "Test lab",
+        "network_cidr": network,
+        "provider": "vmware",
+        "nodes": nodes,
+    }
+    if extra_zone:
+        zone_base = extra_zone.split("/")[0].rsplit(".", 1)[0]
+        doc["zones"] = [{
+            "id": "z1", "label": "dmz", "cidr": extra_zone,
+            "shape": "rectangle",
+            "position": {"x": 0, "y": 0},
+            "size": {"width": 400, "height": 240},
+        }]
+        nodes[0]["config"]["interfaces"] = [{"zone_id": "z1", "ip": f"{zone_base}.10"}]  # type: ignore[index]
+    return doc
+
+
+def _with_fixture(monkeypatch: pytest.MonkeyPatch, name: str) -> None:
+    monkeypatch.setenv("LABFORGE_VMNET_CONF_DIR", str(FIXTURES / name))
+
+
+def test_default_install_exact_match_is_noop(monkeypatch: pytest.MonkeyPatch) -> None:
+    _with_fixture(monkeypatch, "default-install")
+    topo = LabConfig.model_validate(_topology("192.168.95.0/24"))
+    out, plan = vmnet_profile.remap_topology(topo)
+    assert plan.is_complete
+    assert [m.host_vmnet for m in plan.mappings] == ["vmnet1"]
+    assert out.network_cidr == "192.168.95.0/24"
+    assert out.nodes[0].config.ip == "192.168.95.10"
+
+
+def test_default_install_remaps_mismatched_cidr(monkeypatch: pytest.MonkeyPatch) -> None:
+    _with_fixture(monkeypatch, "default-install")
+    topo = LabConfig.model_validate(_topology("192.168.150.0/24"))
+    out, plan = vmnet_profile.remap_topology(topo)
+    assert plan.is_complete
+    # Host-only wins, so vmnet1 at 192.168.95.0/24.
+    assert plan.mappings[0].host_vmnet == "vmnet1"
+    assert out.network_cidr == "192.168.95.0/24"
+    assert out.nodes[0].config.ip == "192.168.95.10"
+
+
+def test_extra_hostonly_prefers_matching_existing(monkeypatch: pytest.MonkeyPatch) -> None:
+    _with_fixture(monkeypatch, "extra-hostonly")
+    topo = LabConfig.model_validate(_topology("192.168.150.0/24"))
+    out, plan = vmnet_profile.remap_topology(topo)
+    # vmnet2 already covers 192.168.150.0/24, so remap is a no-op.
+    assert out.network_cidr == "192.168.150.0/24"
+    assert plan.mappings[0].host_vmnet == "vmnet2"
+
+
+def test_two_networks_pick_two_distinct_vmnets(monkeypatch: pytest.MonkeyPatch) -> None:
+    _with_fixture(monkeypatch, "extra-hostonly")
+    topo = LabConfig.model_validate(_topology("10.10.10.0/24", extra_zone="10.20.20.0/24"))
+    _out, plan = vmnet_profile.remap_topology(topo)
+    chosen = {m.host_vmnet for m in plan.mappings}
+    assert len(chosen) == 2
+    assert chosen <= {"vmnet1", "vmnet2", "vmnet8"}
+
+
+def test_hard_fail_when_prefix_does_not_match_any_vmnet(monkeypatch: pytest.MonkeyPatch) -> None:
+    _with_fixture(monkeypatch, "default-install")
+    topo = LabConfig.model_validate(_topology("10.42.0.0/16"))
+    with pytest.raises(vmnet_profile.RemapFailed) as exc:
+        vmnet_profile.remap_topology(topo)
+    assert "10.42.0.0/16" in str(exc.value)
+    assert exc.value.plan.unmapped == ("10.42.0.0/16",)
+
+
+def test_non_vmware_provider_is_noop(monkeypatch: pytest.MonkeyPatch) -> None:
+    _with_fixture(monkeypatch, "ten-dot")
+    doc = _topology("192.168.150.0/24")
+    doc["provider"] = "docker"
+    topo = LabConfig.model_validate(doc)
+    out, plan = vmnet_profile.remap_topology(topo)
+    assert out is topo
+    assert plan.mappings == ()
+
+
+def test_no_vmware_install_detected_is_noop(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.setenv("LABFORGE_VMNET_CONF_DIR", str(tmp_path))
+    topo = LabConfig.model_validate(_topology("192.168.150.0/24"))
+    out, plan = vmnet_profile.remap_topology(topo)
+    assert out is topo
+    assert plan.mappings == ()
+
+
+def test_write_plan_file(tmp_path: Path) -> None:
+    plan = vmnet_profile.RemapPlan(
+        mappings=(vmnet_profile.NetworkMap("192.168.150.0/24", "192.168.95.0/24", "vmnet1", "host-only"),),
+    )
+    out = vmnet_profile.write_plan_file(plan, tmp_path)
+    data = json.loads(out.read_text(encoding="utf-8"))
+    assert data["mappings"][0]["host_vmnet"] == "vmnet1"
+    assert data["unmapped"] == []
