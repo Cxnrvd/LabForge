@@ -29,6 +29,7 @@ from labforge_schema import LabConfig, ScenarioStory, WalkthroughStep
 class VerifyResult:
     ok: bool
     detail: str
+    output: str = ""
 
 
 def _append_custody(
@@ -57,7 +58,6 @@ def _append_custody(
             fh.write(line)
     except OSError:
         return
-    output: str = ""
 
 
 def current_step(story: ScenarioStory, stage_index: int, step_index: int) -> WalkthroughStep | None:
@@ -70,11 +70,26 @@ def current_step(story: ScenarioStory, stage_index: int, step_index: int) -> Wal
     return None
 
 
+class _ExecTimeout(Exception):
+    """Raised when docker compose exec took longer than its timeout.
+
+    Caught at the run_verify call boundary and reported as a soft verdict ("timed out
+    waiting for the container") rather than an uncaught 500. Students expect a slow
+    container (first boot, big apt layer, Wazuh enrolment) to show a readable message,
+    not the API falling over.
+    """
+
+
 def _docker_exec(workspace: Path, node: str, argv: list[str], timeout: int = 20) -> subprocess.CompletedProcess[str]:
     """Run ``docker compose exec -T <node> <argv>`` in the lab's workspace. The workspace
-    holds the generated compose file so the node name matches the service name."""
+    holds the generated compose file so the node name matches the service name. Raises
+    ``_ExecTimeout`` instead of letting ``subprocess.TimeoutExpired`` bubble up; the caller
+    reports that as a soft fail rather than a 500."""
     cmd = ["docker", "compose", "exec", "-T", node, *argv]
-    return subprocess.run(cmd, cwd=workspace, capture_output=True, text=True, timeout=timeout, check=False)
+    try:
+        return subprocess.run(cmd, cwd=workspace, capture_output=True, text=True, timeout=timeout, check=False)
+    except subprocess.TimeoutExpired as exc:
+        raise _ExecTimeout(f"docker compose exec {node} timed out after {timeout}s") from exc
 
 
 def _service_down(proc: subprocess.CompletedProcess[str]) -> bool:
@@ -89,6 +104,13 @@ def _service_down(proc: subprocess.CompletedProcess[str]) -> bool:
 def run_verify(workspace: Path, step: WalkthroughStep) -> VerifyResult:
     """Run the step's verify check, if any. A step with no verify block is treated as
     informational: the caller marks it done directly."""
+    try:
+        return _run_verify(workspace, step)
+    except _ExecTimeout as exc:
+        return VerifyResult(False, "timed out waiting for the container", str(exc))
+
+
+def _run_verify(workspace: Path, step: WalkthroughStep) -> VerifyResult:
     verify = step.verify or {}
     kind = verify.get("kind") if isinstance(verify, dict) else None
     if not kind:
