@@ -1,0 +1,47 @@
+{
+  "slug": "insider-exfil",
+  "title": "Leaving on Good Terms",
+  "description": "An engineer hands in their resignation on a Friday. By Monday, their last two weeks of commits look wrong, and a cold-storage dump of the customer database is sitting in an unfamiliar S3 bucket. The exercise is about how calmly the team can act with no clear bad actor and no clear line crossed.",
+  "prompts": [
+    "What can we tell the engineer, and what can we not, while this is live?",
+    "At what point does HR enter the room, and what do they bring?",
+    "What is the lightest-touch step we can take today that preserves options for tomorrow?"
+  ],
+  "messages": [
+    {
+      "title": "Resignation",
+      "body": "A senior engineer resigns on Friday afternoon, four weeks notice, moving to a direct competitor. Their manager is on holiday. They ask to work remotely for the notice period to 'wrap up on documentation.'",
+      "at": 0
+    },
+    {
+      "title": "Big commit",
+      "body": "A Monday morning commit scan flags 3,400 added lines across 48 files with no linked ticket. All of it is documentation of internal APIs, some of it rewriting examples to use real customer data.",
+      "at": 600
+    },
+    {
+      "title": "S3 bucket",
+      "body": "Cloud-posture scan reports a new public S3 bucket, 'eng-notes-holiday', created yesterday, 11 GB. Contents are ZIP files named after internal services. The engineer created it from their work laptop while on VPN.",
+      "at": 1500
+    },
+    {
+      "title": "The lawyer in the room",
+      "body": "In-house counsel asks whether the bucket contains 'personal data', 'customer data', 'trade secrets', or 'all of the above.' The answer changes the notification clock from 72 hours to right now.",
+      "at": 2400
+    },
+    {
+      "title": "The 1:1",
+      "body": "The engineer asks for a 1:1 'to talk about transition.' They have blocked an hour at 14:00. HR asks whether anyone from security should sit in, and if so, whether they should be introduced as such.",
+      "at": 3000
+    },
+    {
+      "title": "The other side",
+      "body": "The engineer's new employer posts a public thank-you on LinkedIn naming them specifically. Three of our engineers reply with congratulations before noon.",
+      "at": 3600
+    },
+    {
+      "title": "The missing laptop",
+      "body": "Asset management says the engineer has a second company laptop assigned, last seen 11 months ago. They do not recall it. Their manager says 'yeah, we never collected that one.'",
+      "at": 4500
+    }
+  ]
+}
