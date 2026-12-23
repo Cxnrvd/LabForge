@@ -42,5 +42,5 @@ RUN javac -cp "log4j-core-2.14.1.jar:log4j-api-2.14.1.jar" VulnApp.java \
 USER log4shell
 EXPOSE 8080
 HEALTHCHECK --interval=5s --retries=30 --start-period=15s \
-    CMD ["sh", "-c", "exec 3<>/dev/tcp/127.0.0.1/8080 && exec 3<&-"]
+    CMD ["bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8080 && exec 3<&-"]
 CMD ["java", "-cp", ".:log4j-core-2.14.1.jar:log4j-api-2.14.1.jar", "VulnApp"]
