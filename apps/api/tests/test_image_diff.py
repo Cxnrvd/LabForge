@@ -18,7 +18,7 @@ LOG = "labforge/log-replay:a4d32c15deda"
 ANALYST = "labforge/analyst-workstation:193b94e6f790"
 # Kali templates build labforge/kali-attacker (kali-rolling + attacker toolset) rather
 # than pulling the bare image, so the required image is the labforge build.
-KALI = "labforge/kali-attacker:ee70ec12043b"
+KALI = "labforge/kali-attacker:96bc4844f2dc"
 TEMPLATE = "ransomware-intrusion-lab"
 
 

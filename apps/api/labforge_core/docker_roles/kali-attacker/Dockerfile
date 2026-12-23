@@ -17,6 +17,8 @@ RUN apt-get update \
        crackmapexec \
        responder \
        dnsrecon \
+       sshpass \
+       netcat-openbsd \
        ca-certificates \
        curl \
     && rm -rf /var/lib/apt/lists/*

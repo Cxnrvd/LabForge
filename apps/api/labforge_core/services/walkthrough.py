@@ -64,7 +64,11 @@ def run_verify(workspace: Path, step: WalkthroughStep) -> VerifyResult:
     kind = verify.get("kind") if isinstance(verify, dict) else None
     if not kind:
         return VerifyResult(False, "no verify handler on this step")
-    node = step.on_node or verify.get("on_node", "")
+    # The step's on_node is where the operator runs the command; the verify's on_node is
+    # where the lab checks the result. For steps where the command is a shell on an
+    # attacker box that lands a file on a victim, these differ, so the verify's value
+    # wins. When only one is set, that one is used.
+    node = verify.get("on_node") or step.on_node
     if not node:
         return VerifyResult(False, "verify needs on_node")
 
