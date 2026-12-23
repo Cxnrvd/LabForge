@@ -21,8 +21,10 @@ if [ ! -f "$DB" ]; then
     chown www-data:www-data "$WEB/sites/default/settings.php"
     chmod 666 "$WEB/sites/default/settings.php"
 
+    # Drupal's db-url parser wants driver://host/database. For SQLite, use the
+    # pseudo-host `localhost` and a double slash before the absolute path.
     drush --root="$WEB" \
-        --db-url="sqlite://$DB" \
+        --db-url="sqlite://localhost/$DB" \
         site:install standard \
         --account-name="$DRUPAL_ADMIN_USER" \
         --account-pass="$DRUPAL_ADMIN_PASS" \
