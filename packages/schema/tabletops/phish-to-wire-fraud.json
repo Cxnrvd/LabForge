@@ -1,0 +1,47 @@
+{
+  "slug": "phish-to-wire-fraud",
+  "title": "Phish to Wire Fraud",
+  "description": "A plausible invoice lands in AP's inbox. A junior clerk clicks through, a password is given up, and 48 hours later a six-figure wire is in flight. The exercise walks a team through the hour the fraud is discovered.",
+  "prompts": [
+    "Where in the process do we add a second human check, if anywhere?",
+    "Who has authority to freeze outbound wires right now, and who after hours?",
+    "How do we keep the junior clerk in the room without making them the story?"
+  ],
+  "messages": [
+    {
+      "title": "The invoice",
+      "body": "A PDF invoice from 'Westlake Logistics' arrives at ap@firm.example, matched to an open PO. The remit-to bank has changed since last month; a helpful note at the bottom says 'new ACH, please update.'",
+      "at": 0
+    },
+    {
+      "title": "Password reset",
+      "body": "An hour after the invoice is paid, the AP clerk gets a 'password expired' message and resets through a link sent to their work address. They do not mention this to anyone.",
+      "at": 300
+    },
+    {
+      "title": "Rule added",
+      "body": "A new mailbox rule on the clerk's account forwards every message from 'Westlake' and any subject line containing 'wire' or 'remit' to a Gmail address, then marks them as read and moves them to Archive.",
+      "at": 900
+    },
+    {
+      "title": "Two days later, Treasury call",
+      "body": "Treasury calls AP: the vendor on PO-5581 is chasing payment. AP checks their sent items and sees nothing. Their boss checks the ERP; the payment went two days ago to the new bank.",
+      "at": 1800
+    },
+    {
+      "title": "Bank response",
+      "body": "The bank says the receiving account has already drained twice. A recall can be filed, but they need a police report number and a written statement within 2 hours for any chance of a hold.",
+      "at": 2400
+    },
+    {
+      "title": "Legal weighs in",
+      "body": "In-house legal asks whether the clerk's account is 'compromised for the purposes of our policy' because they clicked a link but no attacker-owned device was seen on the network. The answer changes who gets notified.",
+      "at": 3300
+    },
+    {
+      "title": "A second clerk",
+      "body": "A different AP clerk says they had 'the same email' three weeks ago and did nothing. They cannot find it; it was deleted on retention. Their mailbox has no forwarding rule, but a sign-in from the same IP range as this week's does appear.",
+      "at": 3900
+    }
+  ]
+}

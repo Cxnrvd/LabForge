@@ -1048,6 +1048,8 @@ export const api = {
   reorderTabletop: (id: string, order: string[]) => request<Tabletop>(`/tabletops/${id}/reorder`, { method: "POST", body: JSON.stringify({ order }) }),
   addTabletopDecision: (id: string, text: string) => request<Tabletop>(`/tabletops/${id}/decisions`, { method: "POST", body: JSON.stringify({ text }) }),
   tabletopNotesUrl: (id: string) => `/api/v1/tabletops/${id}/notes.md`,
+  bundledTabletops: () => request<{ bundled: BundledTabletop[] }>("/tabletops/bundled"),
+  cloneBundledTabletop: (slug: string) => request<Tabletop>("/tabletops/bundled/clone", { method: "POST", body: JSON.stringify({ slug }) }),
   coverage: (p: { lab?: number; scenario?: string }) => {
     const qs = new URLSearchParams();
     if (p.lab) qs.set("lab_id", String(p.lab));
@@ -1446,6 +1448,14 @@ export interface TabletopSummary {
   messages: number;
   created: number;
   status: "draft" | "running" | "finished";
+}
+
+export interface BundledTabletop {
+  slug: string;
+  title: string;
+  description: string;
+  messages: number;
+  prompts: number;
 }
 
 export interface Tabletop {

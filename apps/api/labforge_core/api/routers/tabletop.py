@@ -57,6 +57,22 @@ def list_tabletops() -> dict[str, Any]:
     return {"tabletops": svc.list_all()}
 
 
+@router.get("/bundled")
+def list_bundled() -> dict[str, Any]:
+    """Starter exercises shipped in-tree; the UI shows these on the empty state."""
+    return {"bundled": svc.list_bundled()}
+
+
+class CloneBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    slug: str
+
+
+@router.post("/bundled/clone", status_code=status.HTTP_201_CREATED)
+def clone_bundled(body: CloneBody) -> dict[str, Any]:
+    return _call(svc.clone_bundled, body.slug)  # type: ignore[no-any-return]
+
+
 @router.post("", status_code=status.HTTP_201_CREATED)
 def create(body: Definition) -> dict[str, Any]:
     return _call(svc.create, body.title, body.description, [m.model_dump() for m in body.messages], body.prompts)  # type: ignore[no-any-return]

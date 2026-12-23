@@ -15,13 +15,14 @@ import { Chip } from "@/components/ui/chip";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { EmptyState } from "@/components/ui/empty-state";
 import { notify } from "@/components/ui/toaster";
-import { api, type ApiError, type TabletopDraft, type TabletopSummary } from "@/lib/api/client";
+import { api, type ApiError, type BundledTabletop, type TabletopDraft, type TabletopSummary } from "@/lib/api/client";
 
 const STATUS = { draft: "Not run", running: "Running", finished: "Finished" } as const;
 
 export default function TabletopListPage(): React.ReactElement {
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ["tabletops"], queryFn: api.tabletops, retry: 0 });
+  const bundled = useQuery({ queryKey: ["tabletops", "bundled"], queryFn: api.bundledTabletops, retry: 0 });
   const [creating, setCreating] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
   const [removing, setRemoving] = React.useState<TabletopSummary | null>(null);
@@ -33,6 +34,11 @@ export default function TabletopListPage(): React.ReactElement {
     },
     onError: (e) => setError(e.detail),
   });
+  const clone = useMutation<unknown, ApiError, string>({
+    mutationFn: api.cloneBundledTabletop,
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ["tabletops"] }),
+    onError: (e) => void notify.error("Could not start from a template", { description: e.detail }),
+  });
   const remove = useMutation<unknown, ApiError, string>({
     mutationFn: api.deleteTabletop,
     onSuccess: () => {
@@ -42,6 +48,27 @@ export default function TabletopListPage(): React.ReactElement {
     onError: (e) => void notify.error("Could not delete", { description: e.detail }),
   });
   const list = q.data?.tabletops ?? [];
+  const starters: BundledTabletop[] = bundled.data?.bundled ?? [];
+  const starterRow = starters.length > 0 && (
+    <section aria-label="Start from a template" className="mb-6 rounded-xl border border-line bg-elev p-4">
+      <div className="mb-2 flex items-baseline justify-between gap-3">
+        <h2 className="text-sm font-semibold">Start from a template</h2>
+        <span className="text-xs text-ink-mute">These stay read-only; cloning makes a draft you can edit.</span>
+      </div>
+      <ul className="grid list-none gap-2 p-0 sm:grid-cols-2 lg:grid-cols-3">
+        {starters.map((s) => (
+          <li key={s.slug} className="flex flex-col gap-2 rounded-md border border-line bg-bg-1 p-3">
+            <div className="text-[13px] font-medium">{s.title}</div>
+            <p className="line-clamp-3 text-xs text-ink-dim">{s.description}</p>
+            <div className="mt-auto flex items-center justify-between pt-1">
+              <span className="text-xs text-ink-mute">{s.messages} messages · {s.prompts} prompts</span>
+              <Button size="sm" variant="outline" disabled={clone.isPending} onClick={() => clone.mutate(s.slug)}>Use</Button>
+            </div>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
   return (
     <>
       <PageToolbars noTabs noActions />
@@ -55,10 +82,11 @@ export default function TabletopListPage(): React.ReactElement {
             </Button>
           }
         />
+        {starterRow}
         {q.isError ? (
           <p role="alert" className="text-sm text-err-fg">Could not load the exercises. Check that the API is running.</p>
         ) : q.isSuccess && list.length === 0 ? (
-          <EmptyState title="No tabletop exercises yet" description="Write the messages you want to send, with the time each one is due, then run it with your team." action={{ label: "New tabletop", onClick: () => setCreating(true) }} />
+          <EmptyState title="No tabletop exercises yet" description="Pick a starter above, or write your own. A tabletop is a list of messages the facilitator sends as the story unfolds, with the decisions the team makes written down as they go." action={{ label: "New tabletop", onClick: () => setCreating(true) }} />
         ) : (
           <ul className="grid list-none gap-3 p-0 sm:grid-cols-2 lg:grid-cols-3">
             {list.map((t) => (

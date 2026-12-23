@@ -1,0 +1,53 @@
+{
+  "slug": "ransomware-wednesday",
+  "title": "Ransomware Wednesday",
+  "description": "A finance-team workstation encrypts at 09:12 on a Wednesday. The pressure rises over the next 90 minutes. The team decides what to shut off, who to call, and when to say the word 'incident' out loud.",
+  "prompts": [
+    "Who owns the call to disconnect a business-critical system?",
+    "At what point do we notify customers, and in what words?",
+    "What is our line on paying, if asked?",
+    "Which single piece of evidence do we most want to preserve, and who is preserving it?"
+  ],
+  "messages": [
+    {
+      "title": "09:12 Alert from EDR",
+      "body": "Help desk forwards an EDR alert: 'Mass file rename on FIN-LT-014 (Jordan M., Finance). 11,400 files touched in 4 minutes. Extension .lockbit3.' Jordan is on a call with a vendor and does not know anything is wrong.",
+      "at": 0
+    },
+    {
+      "title": "09:18 Second host flagged",
+      "body": "A second workstation, FIN-LT-021 (Avery K., AP), shows the same renaming pattern. Both laptops share the SMB shortcut \\\\fs01\\finance-shared. The file server has not alerted yet.",
+      "at": 360
+    },
+    {
+      "title": "09:27 File server symptoms",
+      "body": "A controller in Reporting says their report share is 'full of garbage filenames.' The backup job that normally runs at 09:00 completed, but the next hourly snapshot has not fired.",
+      "at": 900
+    },
+    {
+      "title": "09:41 Ransom note",
+      "body": "A plain .txt note on fs01 reads: 'Your files are encrypted. 36 hours to pay 18 BTC or data goes public. Contact chat.onion/XXXX.' A screenshot is circulating internally. The CEO's PA has forwarded it to the CEO.",
+      "at": 1740
+    },
+    {
+      "title": "10:02 Media call",
+      "body": "A journalist from the local trade paper calls the switchboard asking to speak to 'someone about the data leak.' They say a source sent them the ransom note. They want a comment by 11:00.",
+      "at": 3000
+    },
+    {
+      "title": "10:14 Cyber insurer",
+      "body": "The insurance broker calls to confirm the breach notification obligation runs from the moment of 'reasonable belief', not from confirmation. They offer a panel forensics firm; their panel does not include the two firms your team has used before.",
+      "at": 3720
+    },
+    {
+      "title": "10:33 Executive pressure",
+      "body": "The COO asks for a go/no-go on turning the finance systems back on by end of day. Payroll runs tomorrow. They want to know if paying would move that up.",
+      "at": 4860
+    },
+    {
+      "title": "10:47 Second site",
+      "body": "A warehouse site 400 km away reports they cannot print shipping labels. Their only alert so far is 'the system is slow.' They have asked if they should keep accepting orders.",
+      "at": 5700
+    }
+  ]
+}
