@@ -88,6 +88,8 @@ export interface LabMeta {
   provider: "virtualbox" | "vmware" | "libvirt" | "docker";
   /** Edges become real firewall rules on each VM. */
   enforce_edges?: boolean;
+  /** SIEM pick at victim nodes. Unset keeps the historical Wazuh default. */
+  siem?: "wazuh" | "splunk" | "elastic" | "none" | null;
   dns?: LabConfig["dns"];
   /** Scenario Story: staged narrative pinned to attack_stage'd nodes. */
   story?: LabConfig["story"];
@@ -919,6 +921,7 @@ export const useTopologyStore = create<TopologyState>()(
             network_cidr: topology.network_cidr,
             provider: topology.provider,
             enforce_edges: topology.enforce_edges ?? false,
+            siem: topology.siem ?? null,
             dns: topology.dns,
             story: topology.story ?? null,
           },
@@ -967,6 +970,7 @@ export const useTopologyStore = create<TopologyState>()(
           network_cidr: meta.network_cidr,
           provider: meta.provider,
           enforce_edges: meta.enforce_edges ?? false,
+          siem: meta.siem ?? null,
           dns: meta.dns ?? { zones: [], records: [], point_all_at_lab_dns: true },
           version: "1.0" as const,
           nodes: topologyNodes,
