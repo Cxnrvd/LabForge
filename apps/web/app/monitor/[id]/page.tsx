@@ -32,6 +32,7 @@ import { ProveItCard } from "@/components/monitor/ProveItCard";
 import { LabHealthPanel } from "@/components/monitor/LabHealthPanel";
 import { PackChecks } from "@/components/monitor/PackChecks";
 import { ScenarioPanel } from "@/components/monitor/ScenarioPanel";
+import { WalkthroughPanel } from "@/components/monitor/WalkthroughPanel";
 import { LabHeader } from "@/components/monitor/live/lab-header";
 import { GuidePanel } from "@/components/monitor/live/guide-panel";
 import { LabSnapshotDialog } from "@/components/monitor/live/lab-snapshot-dialog";
@@ -88,7 +89,7 @@ interface FeedRow {
   message: string;
 }
 
-type ViewTab = "live" | "topology" | "events" | "timeline" | "network" | "checks" | "scenario" | "evidence" | "journal" | "process" | "logs";
+type ViewTab = "live" | "topology" | "events" | "timeline" | "network" | "checks" | "scenario" | "walkthrough" | "evidence" | "journal" | "process" | "logs";
 
 const TABS: { id: ViewTab; label: string }[] = [
   { id: "live", label: "Live" },
@@ -98,6 +99,7 @@ const TABS: { id: ViewTab; label: string }[] = [
   { id: "network", label: "Network" },
   { id: "checks", label: "Checks" },
   { id: "scenario", label: "Scenario" },
+  { id: "walkthrough", label: "Walkthrough" },
   { id: "evidence", label: "Evidence" },
   { id: "journal", label: "Journal" },
   { id: "process", label: "Process" },
@@ -862,6 +864,10 @@ export default function BuildMonitorPage() {
           initialScenario={searchParams?.get("scenario") ?? undefined}
           hostnames={(topologyQ.data?.nodes ?? []).map((n) => n.config.hostname).sort()}
         />
+      )}
+
+      {view === "walkthrough" && (
+        <WalkthroughPanel labId={id} labStatus={labQ.data?.status} />
       )}
 
       {view === "evidence" && (

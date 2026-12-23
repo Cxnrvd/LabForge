@@ -636,6 +636,55 @@ export interface ScenarioDebrief {
   total?: number;
 }
 
+export interface WalkthroughStep {
+  title: string;
+  body: string;
+  command: string;
+  on_node: string;
+  verify: Record<string, unknown>;
+  hint: string;
+}
+
+export interface WalkthroughArtefact {
+  path: string;
+  on_node: string;
+  description: string;
+}
+
+export interface WalkthroughStage {
+  index: number;
+  title: string;
+  narrative: string;
+  techniques: string[];
+  detect_hint: string;
+  expect: string[];
+  steps: WalkthroughStep[];
+  artefacts: WalkthroughArtefact[];
+}
+
+export interface WalkthroughStory {
+  slug: string;
+  headline: string;
+  stages: WalkthroughStage[];
+  source_url: string;
+  source_title: string;
+  authors: string[];
+  prerequisites: string[];
+}
+
+export interface WalkthroughProgressRow {
+  stage_index: number;
+  step_index: number;
+  completed_at: string | null;
+  verified_at: string | null;
+  note: string;
+}
+
+export interface WalkthroughResponse {
+  story: WalkthroughStory | Record<string, never>;
+  progress: WalkthroughProgressRow[];
+}
+
 export interface ScenarioGrade {
   score: number;
   total: number;
@@ -775,6 +824,18 @@ export const api = {
     if (!r.ok) throw { detail: `${r.status} ${r.statusText}`, code: "request_failed" } satisfies ApiError;
     return r.text();
   },
+  getWalkthrough: (labId: number) =>
+    request<WalkthroughResponse>(`/labs/${labId}/walkthrough`),
+  advanceWalkthroughStep: (labId: number, stage_index: number, step_index: number) =>
+    request<{ ok: boolean; completed_at: string }>(`/labs/${labId}/walkthrough/advance`, {
+      method: "POST",
+      body: JSON.stringify({ stage_index, step_index }),
+    }),
+  verifyWalkthroughStep: (labId: number, stage_index: number, step_index: number) =>
+    request<{ ok: boolean; detail: string; output: string }>(`/labs/${labId}/walkthrough/verify`, {
+      method: "POST",
+      body: JSON.stringify({ stage_index, step_index }),
+    }),
   gradeScenario: (labId: number, answers: Record<string, string>) =>
     request<ScenarioGrade>(`/labs/${labId}/scenario/grade`, { method: "POST", body: JSON.stringify({ answers }) }),
   labPacks: (labId: number) => request<LabPacks>(`/labs/${labId}/packs`),
