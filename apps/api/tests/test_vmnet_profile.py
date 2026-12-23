@@ -11,8 +11,11 @@ import json
 from pathlib import Path
 
 import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
 from labforge_schema import LabConfig
 
+from labforge_core.api.routers import vmnet as vmnet_router
 from labforge_core.services import vmnet_profile
 
 FIXTURES = Path(__file__).parent / "fixtures" / "vmnet"
@@ -133,3 +136,67 @@ def test_write_plan_file(tmp_path: Path) -> None:
     data = json.loads(out.read_text(encoding="utf-8"))
     assert data["mappings"][0]["host_vmnet"] == "vmnet1"
     assert data["unmapped"] == []
+
+
+@pytest.fixture
+def vmnet_client() -> TestClient:
+    app = FastAPI()
+    app.include_router(vmnet_router.router, prefix="/api/v1")
+    return TestClient(app)
+
+
+def test_api_plan_raw_remaps(vmnet_client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    _with_fixture(monkeypatch, "default-install")
+    r = vmnet_client.post("/api/v1/vmnet/plan/raw", json=_topology("192.168.150.0/24"))
+    assert r.status_code == 200, r.text
+    data = r.json()
+    assert data["complete"] is True
+    assert data["mappings"][0]["host_vmnet"] == "vmnet1"
+
+
+def test_api_plan_raw_returns_incomplete_on_hard_fail(vmnet_client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    _with_fixture(monkeypatch, "default-install")
+    r = vmnet_client.post("/api/v1/vmnet/plan/raw", json=_topology("10.42.0.0/16"))
+    assert r.status_code == 200
+    data = r.json()
+    assert data["complete"] is False
+    assert data["unmapped"] == ["10.42.0.0/16"]
+
+
+def test_api_plan_raw_rejects_bad_topology(vmnet_client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    _with_fixture(monkeypatch, "default-install")
+    r = vmnet_client.post("/api/v1/vmnet/plan/raw", json={"not": "a topology"})
+    assert r.status_code == 422
+    assert r.json()["detail"]["code"] == "bad_topology"
+
+
+def test_api_host_lists_vmnets(vmnet_client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    _with_fixture(monkeypatch, "default-install")
+    r = vmnet_client.get("/api/v1/vmnet/host")
+    assert r.status_code == 200
+    names = [n["name"] for n in r.json()["vmnets"]]
+    assert "vmnet1" in names and "vmnet8" in names
+
+
+def test_dhcp_parser_names_subnets_without_comment(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Workstation 17+ ships vmnetdhcp.conf with no `# VMnet N` comments; number them."""
+    (tmp_path / "vmnetdhcp.conf").write_text(
+        "# Virtual ethernet segment 1\n"
+        "subnet 192.168.95.0 netmask 255.255.255.0 { range 192.168.95.128 192.168.95.254; }\n"
+        "\n"
+        "subnet 10.250.50.0 netmask 255.255.255.0 { range 10.250.50.128 10.250.50.254; }\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("LABFORGE_VMNET_CONF_DIR", str(tmp_path))
+    nets = vmnet_profile.discover_host_vmnets("win32")
+    names = [n.name for n in nets]
+    assert names == ["vmnet1", "vmnet2"]
+
+
+def test_write_plan_creates_missing_workspace(tmp_path: Path) -> None:
+    missing = tmp_path / "does" / "not" / "exist"
+    plan = vmnet_profile.RemapPlan(
+        mappings=(vmnet_profile.NetworkMap("192.168.150.0/24", "192.168.95.0/24", "vmnet1", "host-only"),),
+    )
+    vmnet_profile.write_plan_file(plan, missing)
+    assert (missing / "vmnet-plan.json").is_file()

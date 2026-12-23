@@ -20,33 +20,41 @@ const os = require("node:os");
 function usage(code = 0) {
   process.stdout.write([
     "labforge-vmnet check  - report the local VMware vmnet layout",
+    "labforge-vmnet plan   - preview the subnet remap a template would use",
     "",
     "Usage:",
     "  labforge-vmnet check",
     "  labforge-vmnet check --cidr 10.80.30.0/24 [--cidr 10.81.30.0/24]",
+    "  labforge-vmnet plan  --topology <path.json> [--json]",
     "",
     "Options:",
-    "  --cidr <subnet>   Check that this /N subnet fits inside an existing vmnet;",
-    "                    repeatable, so you can test every lab at once",
-    "  --json            Machine-readable output",
+    "  --cidr <subnet>      Check that this /N subnet fits inside an existing vmnet;",
+    "                       repeatable, so you can test every lab at once",
+    "  --topology <path>    For plan: the topology JSON (a template file or exported lab)",
+    "  --api-base <url>     For plan: the LabForge API, default http://127.0.0.1:8100",
+    "  --json               Machine-readable output",
     "",
     "Reads: %ProgramData%\\VMware\\vmnetdhcp.conf and vmnetnat.conf (world-readable).",
     "       %ProgramData% defaults to C:\\ProgramData on a standard install.",
+    "plan posts the topology to /api/v1/vmnet/plan/raw; the API must be running.",
     "",
   ].join("\n"));
   process.exit(code);
 }
 
 function parseArgs(argv) {
-  const out = { cidrs: [], json: false };
+  const out = { cmd: null, cidrs: [], topology: null, apiBase: "http://127.0.0.1:8100", json: false };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
-    if (a === "check" || a === "list") continue;
+    if (!out.cmd && (a === "check" || a === "list" || a === "plan")) { out.cmd = a === "list" ? "check" : a; continue; }
     if (a === "--cidr") out.cidrs.push(argv[++i]);
+    else if (a === "--topology") out.topology = argv[++i];
+    else if (a === "--api-base") out.apiBase = argv[++i];
     else if (a === "--json") out.json = true;
     else if (a === "-h" || a === "--help") usage(0);
     else { process.stderr.write(`Unknown argument: ${a}\n`); usage(1); }
   }
+  if (!out.cmd) out.cmd = "check";
   return out;
 }
 
@@ -135,8 +143,60 @@ function report(nets, cidrs) {
   return lines.join("\n") + "\n";
 }
 
-function main() {
-  const opts = parseArgs(process.argv.slice(2));
+function planReport(plan, opts) {
+  if (opts.json) return JSON.stringify(plan, null, 2) + "\n";
+  const lines = [];
+  lines.push("Subnet remap plan:");
+  if (!plan.mappings || plan.mappings.length === 0) {
+    lines.push("  (nothing to map)");
+  } else {
+    for (const m of plan.mappings) {
+      if (m.template_cidr === m.host_cidr) {
+        lines.push(`  ${m.template_cidr.padEnd(20)}  already matches ${m.host_vmnet} (${m.network_type})`);
+      } else {
+        lines.push(`  ${m.template_cidr.padEnd(20)}  -> ${m.host_cidr.padEnd(20)} ${m.host_vmnet} (${m.network_type})`);
+      }
+    }
+  }
+  if (plan.unmapped && plan.unmapped.length) {
+    lines.push("");
+    lines.push("Not mappable (build would fail):");
+    for (const c of plan.unmapped) lines.push(`  ${c}  no existing vmnet of this size`);
+  }
+  if (plan.warnings && plan.warnings.length) {
+    lines.push("");
+    lines.push("Warnings:");
+    for (const w of plan.warnings) lines.push(`  ${w}`);
+  }
+  lines.push("");
+  lines.push(`Build would ${plan.complete ? "proceed" : "fail (vmnet_subnet_unmapped)"}.`);
+  return lines.join("\n") + "\n";
+}
+
+async function runPlan(opts) {
+  if (!opts.topology) { process.stderr.write("plan: --topology <path> is required\n"); process.exit(1); }
+  let body;
+  try { body = JSON.parse(fs.readFileSync(opts.topology, "utf8")); }
+  catch (e) { process.stderr.write(`plan: could not read ${opts.topology}: ${e.message}\n`); process.exit(1); }
+  const url = opts.apiBase.replace(/\/$/, "") + "/api/v1/vmnet/plan/raw";
+  let res;
+  try { res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }); }
+  catch (e) {
+    process.stderr.write(`plan: could not reach the LabForge API at ${opts.apiBase}: ${e.message}\n`
+      + "Start it with `labforge` (or `labforge --no-ui`) and try again.\n");
+    process.exit(3);
+  }
+  const text = await res.text();
+  if (!res.ok) {
+    process.stderr.write(`plan: API returned HTTP ${res.status}\n${text}\n`);
+    process.exit(res.status === 422 ? 1 : 3);
+  }
+  const plan = JSON.parse(text);
+  process.stdout.write(planReport(plan, opts));
+  process.exit(plan.complete ? 0 : 2);
+}
+
+function runCheck(opts) {
   if (process.platform !== "win32") {
     process.stdout.write("labforge-vmnet check is Windows-only; nothing to do on " + os.platform() + ".\n");
     process.exit(0);
@@ -160,6 +220,12 @@ function main() {
     return !nets.find((h) => subnetContains({ base: ipToInt(h.subnet), prefix: prefixFromMask(h.netmask) }, guest));
   });
   process.exit(badFit ? 2 : 0);
+}
+
+function main() {
+  const opts = parseArgs(process.argv.slice(2));
+  if (opts.cmd === "plan") { void runPlan(opts); return; }
+  runCheck(opts);
 }
 
 main();
