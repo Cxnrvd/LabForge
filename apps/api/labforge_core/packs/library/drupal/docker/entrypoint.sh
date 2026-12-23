@@ -4,8 +4,11 @@
 # install step because the SQLite file already exists.
 set -eu
 
-cd /var/www/html
-DB=/var/www/html/sites/default/private/drupal.sqlite
+# Official drupal image lays the site out at /opt/drupal; /var/www/html is a symlink
+# in that image. Drush expects to run from the project root.
+cd /opt/drupal
+DB=/opt/drupal/sites/default/private/drupal.sqlite
+mkdir -p "$(dirname "$DB")"
 
 if [ ! -f "$DB" ]; then
     # Drupal needs settings.php to be writable before site-install.
@@ -13,7 +16,7 @@ if [ ! -f "$DB" ]; then
     chown www-data:www-data sites/default/settings.php
     chmod 666 sites/default/settings.php
 
-    drush --root=/var/www/html \
+    drush --root=/opt/drupal \
         --db-url="sqlite://$DB" \
         site:install standard \
         --account-name="$DRUPAL_ADMIN_USER" \
@@ -26,14 +29,13 @@ if [ ! -f "$DB" ]; then
     chmod 444 sites/default/settings.php
 
     for module in ${DRUPAL_MODULES:-}; do
-        # composer require fetches a module release; drush enables it.
-        composer require "drupal/$module" --working-dir=/var/www/html --no-interaction || \
+        composer require "drupal/$module" --working-dir=/opt/drupal --no-interaction || \
             echo "could not fetch $module" >&2
-        drush --root=/var/www/html pm:enable "$module" --yes || \
+        drush --root=/opt/drupal pm:enable "$module" --yes || \
             echo "could not enable $module" >&2
     done
 
-    chown -R www-data:www-data /var/www/html/sites/default
+    chown -R www-data:www-data /opt/drupal/sites/default
 fi
 
 exec apache2-foreground
