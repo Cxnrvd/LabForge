@@ -60,7 +60,7 @@ def test_windows_lab_needs_a_windows_base_the_dockurr_image_kali_and_elastic():
     reqs = {r["key"]: r for r in images.topology_images(get_template("ransomware-intrusion-lab"))}
     assert reqs["windows-10"]["nodes"] == ["ws-acc-014", "ws-ops-003"]
     assert reqs["windows-10"]["ids"] == ["windows-10", "dockurr/windows:latest"]
-    assert ES in reqs and "kalilinux/kali-rolling:latest" in reqs
+    assert ES in reqs and any(k.startswith("labforge/kali-attacker:") for k in reqs)
     linux = {r["key"] for r in images.topology_images(get_template("ransomware-intrusion-linux-lab"))}
     assert "windows-10" not in linux
 
@@ -69,7 +69,8 @@ def test_listing_marks_ready_and_missing(fake):
     by_id = {e["id"]: e for e in images.list_images()["images"]}
     assert by_id[ES]["status"] == "ready" and by_id[ES]["size_mb"] == 1960
     assert by_id["windows-10"]["status"] == "missing" and by_id["windows-10"]["kind"] == "windows-base"
-    assert by_id["kalilinux/kali-rolling:latest"]["status"] == "missing"
+    kali_key = next(k for k in by_id if k.startswith("labforge/kali-attacker:"))
+    assert by_id[kali_key]["status"] == "missing"
     assert "ransomware-intrusion-lab" in by_id[ES]["used_by"]
 
 

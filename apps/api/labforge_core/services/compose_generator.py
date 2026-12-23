@@ -46,6 +46,7 @@ from labforge_core.packs.render import NodePlan, docker_service, plan_topology, 
 from labforge_core.services import hostenv, lab_dns, lab_gateway, windows_oem, windows_report
 from labforge_core.services.docker_roles import (
     DOCKER_ROLES,
+    OS_FALLBACK_BUILD,
     OS_FALLBACK_IMAGE,
     DockerRole,
     lookup,
@@ -645,14 +646,25 @@ def render(
             elif not primary.verified:
                 warnings.append(f"{host} ({primary.role_id}): preset is not covered by the integration tests")
         else:
-            image = node.config.compose_image or OS_FALLBACK_IMAGE.get(node.config.os.value)
-            if image is None:
-                notes[host] = (
-                    f"{host} ({node.config.os.value}) has no container image and no role that "
-                    "provides one. Set compose_image on the node or give it a role.\n"
-                )
-                continue
-            service["image"] = image
+            os_value = node.config.os.value
+            build_dir = OS_FALLBACK_BUILD.get(os_value) if not node.config.compose_image else None
+            if build_dir is not None:
+                # Ship docker_roles/<build_dir>/ into the compose bundle under build/<dir>/
+                # and point the service at it. Same mechanism DockerRole.build_dir uses:
+                # tag by content so an unchanged image is never rebuilt.
+                built = _read_build_dir(build_dir)
+                extra_files.update(built)
+                service["build"] = {"context": f"./build/{build_dir}"}
+                service["image"] = f"labforge/{build_dir}:{_content_tag(built)}"
+            else:
+                image = node.config.compose_image or OS_FALLBACK_IMAGE.get(os_value)
+                if image is None:
+                    notes[host] = (
+                        f"{host} ({os_value}) has no container image and no role that "
+                        "provides one. Set compose_image on the node or give it a role.\n"
+                    )
+                    continue
+                service["image"] = image
             # Bare OS images exit at once without a long-running process.
             service["command"] = ["sleep", "infinity"]
             service["tty"] = True
