@@ -256,6 +256,59 @@ _ROLES: tuple[DockerRole, ...] = (
     DockerRole("bloodhound", image="specterops/bloodhound:latest", ports=(8080,),
                note="Needs Postgres and Neo4j; not wired up."),
     DockerRole("metasploit", image="metasploitframework/metasploit-framework:latest", tty=True),
+    # Single-node k3s in a container. Rancher's k3s image starts the API server, kubelet and a
+    # local container runtime inside one container; a learner exec's in and runs `kubectl` from
+    # there. Needs privileged mode because k3s itself orchestrates containers inside the
+    # container; this is the same as docker-in-docker and is fine for a lab.
+    DockerRole(
+        "k3s",
+        image="rancher/k3s:v1.30.6-k3s1",
+        command=("server", "--disable=traefik", "--write-kubeconfig-mode=644"),
+        environment={"K3S_KUBECONFIG_OUTPUT": "/output/kubeconfig.yaml"},
+        ports=(6443,),
+        security_opt=("seccomp=unconfined",),
+        cap_add=("SYS_ADMIN", "NET_ADMIN"),
+        healthcheck=_hc("kubectl get --raw=/readyz", interval=10, retries=60, start=30),
+        note="Single-node k3s. Exec in with `docker exec -it <container> kubectl get nodes`. "
+             "Not integration-tested against a live Docker engine.",
+    ),
+    # Falco: syscall-level runtime detection for containers. Ships as a sidecar that reads the
+    # host's kernel audit stream. In a lab-on-Docker-Desktop setup it is best-effort because the
+    # kernel module path is not always reachable; learners can see the ruleset and alert shape
+    # even if the live stream is missing.
+    DockerRole(
+        "falco",
+        image="falcosecurity/falco:0.39.2",
+        cap_add=("SYS_ADMIN", "SYS_PTRACE"),
+        volumes=(
+            "/var/run/docker.sock:/host/var/run/docker.sock:ro",
+            "/proc:/host/proc:ro",
+        ),
+        environment={"HOST_ROOT": "/host"},
+        note="Container runtime detection. Alerts stream to stdout; `docker logs -f` to read "
+             "them. Kernel module path is best-effort on Docker Desktop. Not integration-tested.",
+    ),
+    # Kubernetes Goat: 22 deliberately misconfigured workloads to attack inside a cluster. The
+    # image is just a job that runs kubectl apply against the k3s node that this role is edged
+    # to, so the learner points at k3s and ends up with the full Goat catalogue.
+    DockerRole(
+        "kubernetes-goat",
+        image="bitnami/kubectl:1.30.6",
+        command=(
+            "sh",
+            "-c",
+            "until kubectl --server=https://{peer_ip:k3s}:6443 --insecure-skip-tls-verify "
+            "--token=$$K3S_TOKEN get nodes >/dev/null 2>&1; do sleep 5; done; "
+            "kubectl --server=https://{peer_ip:k3s}:6443 --insecure-skip-tls-verify "
+            "--token=$$K3S_TOKEN apply -f "
+            "https://raw.githubusercontent.com/madhuakula/kubernetes-goat/master/manifests/kubernetes-goat.yaml "
+            "&& tail -f /dev/null",
+        ),
+        depends_on=("k3s",),
+        note="Applies Madhu Akula's kubernetes-goat manifests to the paired k3s node. Goat "
+             "token read from the K3S_TOKEN env var on this node (set to k3s's own node token). "
+             "Not integration-tested against a live Docker engine.",
+    ),
     # MITRE Caldera: adversary emulation server that an operator talks to from its web UI on
     # 8888 and that drives ATT&CK-mapped operations against agents on target hosts. The agents
     # themselves are downloaded from the server at operation start, so no lab-side bootstrap is

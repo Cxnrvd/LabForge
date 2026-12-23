@@ -1,0 +1,98 @@
+{
+  "category": "DFIR",
+  "difficulty": "advanced",
+  "id": "k8s-attack-range",
+  "name": "Kubernetes Attack Range (Docker, k3s with Goat and Falco)",
+  "description": "Single-node k3s cluster seeded with Madhu Akula's Kubernetes Goat (22 deliberately misconfigured workloads covering RBAC abuse, SSRF, secrets exposure, kubelet attacks and sidecar injection), a Falco container watching the Docker socket for runtime detections, and a Kali attacker next to it. Everything runs on one Docker host; no cloud provider, no GPU. Open `docker exec -it <k3s-container> kubectl get pods -A` to work from inside the cluster, or exec into the Kali node and attack from outside. Falco rules stream to stdout; `docker logs -f` on the falco node to watch them. Not integration-tested against a live Docker engine; Falco kernel path is best-effort on Docker Desktop.",
+  "network_cidr": "10.82.30.0/24",
+  "provider": "docker",
+  "version": "1.0",
+  "nodes": [
+    {
+      "id": "k3s",
+      "type": "server",
+      "label": "k3s control plane",
+      "position": { "x": -200, "y": -60 },
+      "config": {
+        "os": "ubuntu_2204",
+        "ip": "10.82.30.10",
+        "hostname": "k3s",
+        "cves": [],
+        "roles": ["k3s"],
+        "memory_mb": 2048,
+        "cpus": 2,
+        "credentials": { "username": "root", "password": "LabForge!2026" },
+        "vlan": null,
+        "gateway": "10.82.30.1"
+      },
+      "attack_tags": [
+        { "tactic": "defense_evasion", "technique": "T1611", "note": "Container escape via kubelet / privileged pod (covered by Goat scenarios)" }
+      ]
+    },
+    {
+      "id": "goat",
+      "type": "server",
+      "label": "Kubernetes Goat seeder",
+      "position": { "x": 100, "y": -60 },
+      "config": {
+        "os": "ubuntu_2204",
+        "ip": "10.82.30.11",
+        "hostname": "goat-seed",
+        "cves": [],
+        "roles": ["kubernetes-goat"],
+        "memory_mb": 512,
+        "cpus": 1,
+        "credentials": { "username": "root", "password": "LabForge!2026" },
+        "vlan": null,
+        "gateway": "10.82.30.1"
+      }
+    },
+    {
+      "id": "falco",
+      "type": "server",
+      "label": "Falco runtime detector",
+      "position": { "x": 400, "y": -60 },
+      "config": {
+        "os": "ubuntu_2204",
+        "ip": "10.82.30.12",
+        "hostname": "falco",
+        "cves": [],
+        "roles": ["falco"],
+        "memory_mb": 512,
+        "cpus": 1,
+        "credentials": { "username": "root", "password": "LabForge!2026" },
+        "vlan": null,
+        "gateway": "10.82.30.1"
+      },
+      "attack_tags": [
+        { "tactic": "discovery", "technique": "T1613", "note": "Falco default rules watching container discovery and privileged exec" }
+      ]
+    },
+    {
+      "id": "attacker",
+      "type": "target",
+      "label": "attacker (Kali)",
+      "position": { "x": 100, "y": 150 },
+      "config": {
+        "os": "kali_rolling",
+        "ip": "10.82.30.40",
+        "hostname": "attacker",
+        "cves": [],
+        "roles": ["impacket", "nmap", "metasploit"],
+        "memory_mb": 1024,
+        "cpus": 1,
+        "credentials": { "username": "kali", "password": "kali" },
+        "vlan": null,
+        "gateway": "10.82.30.1"
+      },
+      "attack_tags": [
+        { "tactic": "credential_access", "technique": "T1552.004", "note": "Private keys and tokens in Goat's exposed secrets scenario" }
+      ]
+    }
+  ],
+  "edges": [
+    { "id": "e1", "source": "goat", "target": "k3s", "protocol": "custom", "port": 6443, "label": "kubectl apply manifests" },
+    { "id": "e2", "source": "attacker", "target": "k3s", "protocol": "custom", "port": 6443, "label": "attacker -> k8s api" },
+    { "id": "e3", "source": "falco", "target": "k3s", "protocol": "custom", "port": 6443, "label": "falco reads container activity" }
+  ]
+}

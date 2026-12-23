@@ -169,6 +169,9 @@ from the API.
 Loaded from `packages/schema/templates/`:
 
 - `account-compromise-chain` — SSH victim + Wazuh SIEM; end-to-end account compromise detection with Atomic Red Team coverage (~6 GB, Docker-only)
+- `edge-breach-to-ransom` — Kali -> weak VPN appliance -> AD DC -> ESXi-style file server, Wazuh SIEM watching the full chain; 2026 edge-first ransomware ingress pattern (~10 GB, Docker-only)
+- `identity-compromise-help-desk` — Scattered-Spider-shaped: Keycloak IdP + AD DC under a Wazuh SIEM; help-desk reset and MFA-bypass drills (~10 GB, Docker-only)
+- `k8s-attack-range` — Single-node k3s + Kubernetes Goat (22 scenarios) + Falco runtime detector + Kali (~4 GB, Docker-only)
 - `basic-ad` — DC + 2 Windows 10 workstations + Kali attacker (~10 GB)
 - `cve-lab-log4shell` — Apache + Log4j 2.14 + Kali, Docker-only (~4 GB)
 - `dfir-lab` — Windows endpoint + Sysmon/Winlogbeat → Splunk + Kali (~10 GB)

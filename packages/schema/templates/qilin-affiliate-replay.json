@@ -139,14 +139,36 @@
       },
       "attack_tags": [
         { "tactic": "lateral_movement", "technique": "T1021.002", "note": "SMB login with harvested service-account credentials" },
+        { "tactic": "impact", "technique": "T1490", "note": "Snapshot and VMDK unlock pattern on the Samba share (Qilin ESXi encryptor signature per Talos and Acronis TRU)" },
         { "tactic": "impact", "technique": "T1486", "note": "Mass file rename and encrypt pattern on the Samba share stands in for Qilin's ESXi encryptor" }
+      ]
+    },
+    {
+      "id": "vpn",
+      "type": "target",
+      "label": "VPN appliance (stand-in)",
+      "position": { "x": -200, "y": 280 },
+      "config": {
+        "os": "ubuntu_2204",
+        "ip": "10.80.30.5",
+        "hostname": "vpn-edge",
+        "cves": [],
+        "roles": ["ssh-victim"],
+        "memory_mb": 512,
+        "cpus": 1,
+        "credentials": { "username": "admin", "password": "admin" },
+        "vlan": null,
+        "gateway": "10.80.30.1"
+      },
+      "attack_tags": [
+        { "tactic": "initial_access", "technique": "T1133", "note": "VPN appliance stand-in with weak credentials: Qilin affiliates are documented buying access from IABs or hitting edge CVEs (Talos, Arctic Wolf)" }
       ]
     },
     {
       "id": "affiliate",
       "type": "target",
       "label": "affiliate (Kali)",
-      "position": { "x": 0, "y": 280 },
+      "position": { "x": 0, "y": 420 },
       "config": {
         "os": "kali_rolling",
         "ip": "10.80.30.40",
@@ -160,8 +182,10 @@
         "gateway": "10.80.30.1"
       },
       "attack_tags": [
-        { "tactic": "initial_access", "technique": "T1133", "note": "External remote service: stand-in for a VPN-appliance credential compromise" },
-        { "tactic": "discovery", "technique": "T1046", "note": "Nmap sweep of 10.80.30.0/24 for SMB and RDP" },
+        { "tactic": "initial_access", "technique": "T1133", "note": "Compromise the VPN appliance with weak creds, then pivot inward (two-leg ingress)" },
+        { "tactic": "discovery", "technique": "T1046", "note": "Nmap sweep of 10.80.30.0/24 for SMB and RDP once inside" },
+        { "tactic": "execution", "technique": "T1569.002", "note": "PsExec / Impacket smbexec staging on lab-dc before the ESXi-leg encryptor" },
+        { "tactic": "impact", "technique": "T1490", "note": "WMIC vssadmin shadow-copy deletion on lab-dc before encryption (Talos dual-deploy pattern)" },
         { "tactic": "lateral_movement", "technique": "T1021.002", "note": "SMB lateral movement to the domain controller and the file server" }
       ]
     }
@@ -174,7 +198,9 @@
     { "id": "e5", "source": "wazuh-dashboard", "target": "wazuh-indexer", "protocol": "custom", "port": 9200, "label": "dashboard queries" },
     { "id": "e6", "source": "wazuh-dashboard", "target": "wazuh-manager", "protocol": "custom", "port": 55000, "label": "dashboard -> manager API" },
     { "id": "e7", "source": "wazuh-secadmin", "target": "wazuh-indexer", "protocol": "custom", "port": 9200, "label": "security init" },
-    { "id": "e8", "source": "affiliate", "target": "dc", "protocol": "custom", "port": 445, "label": "SMB lateral" },
-    { "id": "e9", "source": "affiliate", "target": "fileserver", "protocol": "custom", "port": 445, "label": "SMB to the ESXi-style target" }
+    { "id": "e8", "source": "affiliate", "target": "vpn", "protocol": "custom", "port": 22, "label": "SSH brute force (two-leg ingress)" },
+    { "id": "e9", "source": "vpn", "target": "wazuh-manager", "protocol": "custom", "port": 1514, "label": "wazuh agent -> manager" },
+    { "id": "e10", "source": "vpn", "target": "dc", "protocol": "custom", "port": 445, "label": "SMB lateral from the breached edge" },
+    { "id": "e11", "source": "vpn", "target": "fileserver", "protocol": "custom", "port": 445, "label": "SMB to the ESXi-style target from the breached edge" }
   ]
 }
