@@ -623,3 +623,41 @@ def service_action(
         return result
     result.ok = True
     return result
+
+
+def snapshot_lab(workspace: Path, label: str, *, timeout: float = 30) -> dict:
+    """Snapshot every running container of this lab as a docker image.
+
+    For each container in the lab's compose project this calls ``docker commit`` and writes
+    the resulting image as ``labforge-snap/<project>-<service>:<label>``. Returns a dict with
+    ``snapshots`` (one entry per service: service, image, id) and ``errors`` (service, detail
+    for anything that failed; a half-successful snapshot still returns 200 so the student can
+    try again on the failed services without losing the good ones).
+    """
+    project = read_project(workspace)
+    if not project:
+        return {"snapshots": [], "errors": [{"service": "", "detail": "no .labforge-project"}]}
+    if not docker_available():
+        return {"snapshots": [], "errors": [{"service": "", "detail": "docker is not on PATH"}]}
+    rows = ps(workspace)
+    if not rows:
+        return {"snapshots": [], "errors": [{"service": "", "detail": "no containers in this lab"}]}
+    safe_label = re.sub(r"[^A-Za-z0-9._-]", "-", label).strip("-") or "stage"
+    snapshots: list[dict] = []
+    errors: list[dict] = []
+    for row in rows:
+        service = row.get("service") or ""
+        name = row.get("name") or ""
+        if not name:
+            continue
+        image = f"labforge-snap/{project}-{service}:{safe_label}"
+        try:
+            proc = _run(["docker", "commit", name, image], timeout=timeout)
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            errors.append({"service": service, "detail": str(exc)})
+            continue
+        if proc.returncode != 0:
+            errors.append({"service": service, "detail": (proc.stderr or "").strip() or "docker commit failed"})
+            continue
+        snapshots.append({"service": service, "image": image, "id": proc.stdout.strip()})
+    return {"snapshots": snapshots, "errors": errors}

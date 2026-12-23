@@ -545,6 +545,27 @@ def lab_verify_endpoint(
     return pack_verify.run_verify(workspace, use_docker=lab.provider == "docker", hostnames=hostname, only=only)
 
 
+@router.post("/{lab_id}/snapshot", dependencies=_LIFECYCLE_LIMIT)
+def lab_snapshot(
+    lab_id: LabId,
+    label: Annotated[str, Query(min_length=1, max_length=40)] = "stage",
+) -> dict[str, object]:
+    """Snapshot every running container of this lab as a labforge-snap/* docker image.
+
+    Pass label=stage-3 (or anything alphanumeric with -/./_) to tag the snapshots. Returns
+    the list of snapshots taken and any per-service errors. Docker labs only; a VM lab
+    gets a 409.
+    """
+    lab = _lookup_lab(lab_id)
+    if lab.provider != "docker":
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={"detail": "Snapshots are docker-only for now; VM snapshots coming next.", "code": "vm_snapshot_todo"},
+        )
+    workspace = _resolve_workspace(lab)
+    return docker_runtime.snapshot_lab(workspace, label)
+
+
 def _closed_ports_only(verify: dict[str, object]) -> bool:
     """True when the only failed checks are ports that are not listening yet."""
     hosts = verify.get("hosts", {}) if isinstance(verify, dict) else {}
