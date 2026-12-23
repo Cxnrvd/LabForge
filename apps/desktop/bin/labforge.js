@@ -210,6 +210,13 @@ async function main() {
   }
   runApi();
   runWeb();
+  // Tell Electron to attach to the stack we just started instead of spawning its own
+  // (which used to double up: two uvicorns, two next starts, two sets of ports).
+  process.env.LABFORGE_API_URL = process.env.LABFORGE_API_URL || "http://127.0.0.1:8100";
+  process.env.LABFORGE_WEB_URL = process.env.LABFORGE_WEB_URL || "http://127.0.0.1:3000";
+  const apiOk = await waitForUrl(process.env.LABFORGE_API_URL + "/api/v1/health", "FastAPI", 90);
+  const webOk = apiOk && await waitForUrl(process.env.LABFORGE_WEB_URL, "Next.js", 90);
+  if (!apiOk || !webOk) return shutdown(1);
   runDesktop(FLAGS.has("--dev") ? ["--", "--dev"] : []);
 }
 

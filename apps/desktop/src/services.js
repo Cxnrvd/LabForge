@@ -14,6 +14,49 @@ const httpProxy = require("http-proxy");
 
 const isWin = process.platform === "win32";
 
+// Treat the pre-built apps/web/.next as stale and rebuild when any watched source file is
+// newer than the stamp we write next to BUILD_ID. Without this, a Next production build left
+// over from an older commit can serve 500s to `next start` and the window hangs on splash.
+const WEB_WATCH = ["app", "components", "lib", "styles", "public", "package.json", "next.config.js", "next.config.mjs", "tsconfig.json"];
+
+function latestMtime(root) {
+  let newest = 0;
+  const visit = (p) => {
+    let st;
+    try { st = fs.statSync(p); } catch { return; }
+    if (st.isDirectory()) {
+      let kids;
+      try { kids = fs.readdirSync(p); } catch { return; }
+      for (const k of kids) {
+        if (k === "node_modules" || k === ".next" || k.startsWith(".")) continue;
+        visit(path.join(p, k));
+      }
+    } else if (st.mtimeMs > newest) {
+      newest = st.mtimeMs;
+    }
+  };
+  for (const item of WEB_WATCH) visit(path.join(root, item));
+  return newest;
+}
+
+function needsRebuild(webDir) {
+  const buildId = path.join(webDir, ".next", "BUILD_ID");
+  if (!fs.existsSync(buildId)) return true;
+  const stamp = path.join(webDir, ".next", ".labforge-source-mtime");
+  let stamped = 0;
+  try { stamped = Number(fs.readFileSync(stamp, "utf8").trim()) || 0; } catch { /* no stamp yet */ }
+  const latest = latestMtime(webDir);
+  // Rebuild if either (a) we have no stamp at all (the build came from somewhere else), or
+  // (b) a source file has changed since the stamp. A small 1 s epsilon avoids filesystem
+  // timestamp noise.
+  return !stamped || latest > stamped + 1000;
+}
+
+function stampBuild(webDir) {
+  const stamp = path.join(webDir, ".next", ".labforge-source-mtime");
+  try { fs.writeFileSync(stamp, String(latestMtime(webDir)), "utf8"); } catch { /* best effort */ }
+}
+
 function freePort() {
   return new Promise((resolve, reject) => {
     const srv = net.createServer();
@@ -109,11 +152,17 @@ class Services {
     if (missing.length) {
       throw new Error(`These tools are needed to run LabForge from its folder and were not found: ${missing.join(", ")}. Install them and open the app again.`);
     }
-    const apiPort = await freePort();
-    const webPort = await freePort();
+    // Attach to a stack the caller already has running (the labforge CLI's default mode
+    // does this via LABFORGE_API_URL + LABFORGE_WEB_URL) instead of spawning a second one.
+    const attachApi = process.env.LABFORGE_API_URL;
+    const attachWeb = process.env.LABFORGE_WEB_URL;
+    const attached = Boolean(attachApi && attachWeb);
+
+    const apiPort = attached ? Number(new URL(attachApi).port) : await freePort();
+    const webPort = attached ? Number(new URL(attachWeb).port) : await freePort();
     const proxyPort = await freePort();
-    const apiUrl = `http://127.0.0.1:${apiPort}`;
-    const webUrl = `http://127.0.0.1:${webPort}`;
+    const apiUrl = attached ? attachApi : `http://127.0.0.1:${apiPort}`;
+    const webUrl = attached ? attachWeb : `http://127.0.0.1:${webPort}`;
     const env = {
       ...process.env,
       LABFORGE_API_PORT: String(apiPort),
@@ -121,26 +170,32 @@ class Services {
       ...(this.dataDir ? { LABFORGE_CONFIG_DIR: process.env.LABFORGE_CONFIG_DIR || this.dataDir } : {}),
     };
 
-    this.onStatus("Starting the LabForge engine");
-    const api = this.spawn("api", "uv", ["run", "uvicorn", "labforge_core.api.main:app", "--host", "127.0.0.1", "--port", String(apiPort)], {
-      cwd: path.join(repo, "apps", "api"),
-      env,
-    });
-
-    const webDir = path.join(repo, "apps", "web");
-    const built = fs.existsSync(path.join(webDir, ".next", "BUILD_ID"));
-    if (!built) {
-      this.onStatus("Building the interface (first start only, a minute or two)");
-      const b = this.spawn("web-build", "pnpm", ["exec", "next", "build"], { cwd: webDir, env });
-      await new Promise((resolve, reject) => {
-        b.child.on("exit", (code) => (code === 0 ? resolve() : reject(new Error("Building the interface failed. The log has the details."))));
+    if (!attached) {
+      this.onStatus("Starting the LabForge engine");
+      const api = this.spawn("api", "uv", ["run", "uvicorn", "labforge_core.api.main:app", "--host", "127.0.0.1", "--port", String(apiPort)], {
+        cwd: path.join(repo, "apps", "api"),
+        env,
       });
-    }
-    this.onStatus("Starting the interface");
-    const web = this.spawn("web", "pnpm", ["exec", "next", "start", "-H", "127.0.0.1", "-p", String(webPort)], { cwd: webDir, env });
 
-    await waitFor(`${apiUrl}/api/v1/health`, { seconds: 90, alive: () => !api.exited, label: "The engine" });
-    await waitFor(webUrl, { seconds: 90, alive: () => !web.exited, label: "The interface" });
+      const webDir = path.join(repo, "apps", "web");
+      if (needsRebuild(webDir)) {
+        this.onStatus("Building the interface (first start only, a minute or two)");
+        const b = this.spawn("web-build", "pnpm", ["exec", "next", "build"], { cwd: webDir, env });
+        await new Promise((resolve, reject) => {
+          b.child.on("exit", (code) => (code === 0 ? resolve() : reject(new Error("Building the interface failed. The log has the details."))));
+        });
+        stampBuild(webDir);
+      }
+      this.onStatus("Starting the interface");
+      const web = this.spawn("web", "pnpm", ["exec", "next", "start", "-H", "127.0.0.1", "-p", String(webPort)], { cwd: webDir, env });
+
+      await waitFor(`${apiUrl}/api/v1/health`, { seconds: 90, alive: () => !api.exited, label: "The engine" });
+      await waitFor(webUrl, { seconds: 90, alive: () => !web.exited, label: "The interface" });
+    } else {
+      this.onStatus("Attaching to the running LabForge services");
+      await waitFor(`${apiUrl}/api/v1/health`, { seconds: 90, alive: () => true, label: "The engine" });
+      await waitFor(webUrl, { seconds: 90, alive: () => true, label: "The interface" });
+    }
 
     const proxy = httpProxy.createProxyServer({ ws: true, xfwd: false });
     proxy.on("error", (_err, _req, res) => {
