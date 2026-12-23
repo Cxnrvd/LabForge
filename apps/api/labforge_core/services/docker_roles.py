@@ -67,6 +67,11 @@ class DockerRole:
     # node from inside the compose network (samba, ssh-victim) set this to False, so two
     # copies of the same lab don't collide on host ports like 139 / 445 / 22.
     publish_to_host: bool = True
+    # Compose `entrypoint:` override. None = leave the image's default. A tuple is rendered
+    # as the entrypoint list; an empty tuple writes `entrypoint: []` to turn the image's
+    # entrypoint off entirely. Needed for images that set ENTRYPOINT to the binary itself
+    # (bitnamilegacy/kubectl), which otherwise swallows our shell-wrapped command as an arg.
+    entrypoint: tuple[str, ...] | None = None
     # "key=value" pairs for Compose's per-service `sysctls:` — namespaced kernel settings a
     # container may set for itself without --privileged, e.g. net.ipv4.ip_forward for a role that
     # routes or forwards traffic (pfsense/frr stand-ins).
@@ -337,9 +342,11 @@ _ROLES: tuple[DockerRole, ...] = (
         # Bitnami pulled their versioned tags from docker.io/bitnami in late 2026; the
         # legacy mirror keeps them. Pinned to 1.30.6 so the client matches the k3s node.
         image="bitnamilegacy/kubectl:1.30.6",
+        # The image's ENTRYPOINT is kubectl itself; without this override it reads our
+        # shell command as a kubectl subcommand ('unknown command "sh"'). Turn the
+        # entrypoint off and let `command:` be the whole shell invocation.
+        entrypoint=("sh", "-c"),
         command=(
-            "sh",
-            "-c",
             "until kubectl --server=https://{peer_ip:k3s}:6443 --insecure-skip-tls-verify "
             "--token=$$K3S_TOKEN get nodes >/dev/null 2>&1; do sleep 5; done; "
             "kubectl --server=https://{peer_ip:k3s}:6443 --insecure-skip-tls-verify "
