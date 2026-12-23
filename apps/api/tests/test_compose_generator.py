@@ -78,3 +78,89 @@ def test_log4shell_template_target_builds_the_real_vulnerable_app():
     assert "build/log4shell-target/VulnApp.java" in files
     assert b"log4j-core-2.14.1.jar" in files["build/log4shell-target/Dockerfile"]
     assert not any("has no container preset" in w and "vuln" in w for w in artifacts.warnings)
+
+
+def test_siem_splunk_auto_injects_shipper_sidecar():
+    """With siem=splunk and a splunk-enterprise node, each victim gets a shipper sidecar."""
+    from labforge_schema import (
+        Credentials,
+        LabConfig,
+        NodeConfig,
+        NodeType,
+        OsType,
+        Position,
+        TopologyNode,
+    )
+
+    splunk = TopologyNode(
+        id="splunk",
+        type=NodeType.SERVER,
+        label="splunk",
+        position=Position(x=0, y=0),
+        config=NodeConfig(
+            os=OsType.UBUNTU_2204,
+            ip="10.99.0.10",
+            hostname="splunk-enterprise",
+            roles=["splunk-enterprise"],
+            credentials=Credentials(username="admin", password="LabForge!2026"),
+        ),
+    )
+    victim = TopologyNode(
+        id="v",
+        type=NodeType.SERVER,
+        label="v",
+        position=Position(x=100, y=0),
+        config=NodeConfig(
+            os=OsType.UBUNTU_2204,
+            ip="10.99.0.20",
+            hostname="victim",
+            roles=["ssh-victim"],
+            credentials=Credentials(username="jdoe", password="hunter2"),
+        ),
+    )
+    topo = LabConfig(
+        name="siem-splunk",
+        network_cidr="10.99.0.0/24",
+        siem="splunk",
+        nodes=[splunk, victim],
+    )
+    artifacts = render(topo)
+    document = yaml.safe_load(artifacts.compose_yaml)
+    services = document["services"]
+    assert "victim-shipper" in services
+    assert services["victim-shipper"]["image"] == "splunk/universalforwarder:9.3"
+    assert services["victim-shipper"]["environment"]["SPLUNK_FORWARD_SERVER"].startswith("splunk-enterprise:")
+    assert "victim-logs:/host/var/log:ro" in services["victim-shipper"]["volumes"]
+    assert "victim-logs:/var/log" in services["victim"]["volumes"]
+    assert "victim-logs" in document.get("volumes", {})
+
+
+def test_siem_splunk_without_collector_skips_injection():
+    """siem=splunk with no splunk-enterprise in the topology leaves the generator untouched."""
+    from labforge_schema import (
+        Credentials,
+        LabConfig,
+        NodeConfig,
+        NodeType,
+        OsType,
+        Position,
+        TopologyNode,
+    )
+
+    victim = TopologyNode(
+        id="v",
+        type=NodeType.SERVER,
+        label="v",
+        position=Position(x=0, y=0),
+        config=NodeConfig(
+            os=OsType.UBUNTU_2204,
+            ip="10.99.0.20",
+            hostname="victim",
+            roles=["ssh-victim"],
+            credentials=Credentials(username="jdoe", password="hunter2"),
+        ),
+    )
+    topo = LabConfig(name="no-collector", network_cidr="10.99.0.0/24", siem="splunk", nodes=[victim])
+    artifacts = render(topo)
+    services = yaml.safe_load(artifacts.compose_yaml)["services"]
+    assert "victim-shipper" not in services

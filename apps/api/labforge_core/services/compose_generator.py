@@ -810,6 +810,67 @@ def render(
                     f"so it is published on 127.0.0.1:{host_port} instead."
                 )
 
+    # SIEM sidecar auto-injection. When the lab's siem pick is splunk or elastic AND the
+    # matching collector (splunk-enterprise / elastic) is in the same topology, plant one
+    # shipper sidecar per victim role (ssh-victim, phantom-victim). The victim's /var/log
+    # is shared with its sidecar via a named volume. When the collector is not in the
+    # topology (user wants to ship elsewhere or will add their own sidecar), skip injection
+    # and leave the generator exactly where it was.
+    siem_pick = (topology.siem or "").lower()
+    if siem_pick in ("splunk", "elastic"):
+        collector_role = "splunk-enterprise" if siem_pick == "splunk" else "elastic"
+        if collector_role in host_by_role:
+            victim_roles = {"ssh-victim", "phantom-victim"}
+            victim_password_by_host: dict[str, str] = {}
+            victims: list[str] = []
+            for node in topology.nodes:
+                role_names = {parse_role(raw)[0] for raw in node.config.roles}
+                if role_names & victim_roles and node.config.hostname in services:
+                    victims.append(node.config.hostname)
+                    victim_password_by_host[node.config.hostname] = node.config.credentials.password
+            for victim_host in victims:
+                volume_name = f"{victim_host}-logs"
+                named_volumes.add(volume_name)
+                victim_service = services[victim_host]
+                victim_volumes = list(victim_service.get("volumes") or [])
+                mount = f"{volume_name}:/var/log"
+                if mount not in victim_volumes:
+                    victim_volumes.append(mount)
+                victim_service["volumes"] = victim_volumes
+                sidecar_host = f"{victim_host}-shipper"
+                password = victim_password_by_host.get(victim_host, "LabForge!2026")
+                if siem_pick == "splunk":
+                    sidecar_service = {
+                        "image": "splunk/universalforwarder:9.3",
+                        "hostname": sidecar_host,
+                        "environment": {
+                            "SPLUNK_START_ARGS": "--accept-license",
+                            "SPLUNK_PASSWORD": password,
+                            "SPLUNK_FORWARD_SERVER": f"{host_by_role[collector_role]}:9997",
+                            "SPLUNK_FORWARD_SERVER_ARGS": "-method clone",
+                        },
+                        "volumes": [f"{volume_name}:/host/var/log:ro"],
+                        "depends_on": [host_by_role[collector_role], victim_host],
+                        "restart": "unless-stopped",
+                        "networks": {"labforge": {}},
+                    }
+                else:
+                    sidecar_service = {
+                        "image": "docker.elastic.co/beats/elastic-agent:8.14.3",
+                        "hostname": sidecar_host,
+                        "environment": {
+                            "FLEET_ENROLL": "0",
+                            "ELASTIC_HOST": f"{host_by_role[collector_role]}:9200",
+                            "ELASTIC_USER": "elastic",
+                            "ELASTIC_PASSWORD": password,
+                        },
+                        "volumes": [f"{volume_name}:/host/var/log:ro"],
+                        "depends_on": [host_by_role[collector_role], victim_host],
+                        "restart": "unless-stopped",
+                        "networks": {"labforge": {}},
+                    }
+                services[sidecar_host] = sidecar_service
+
     # Never fetch an image that is already on this computer (this is also Compose's default;
     # stating it keeps a second build from re-downloading anything, whatever the defaults are).
     for service in services.values():

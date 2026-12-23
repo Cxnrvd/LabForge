@@ -531,6 +531,28 @@ _ROLES: tuple[DockerRole, ...] = (
              "alongside a Linux victim role. Not integration-tested against a live Docker "
              "engine.",
     ),
+    # Elastic Agent: the Elastic Stack equivalent of a splunk-forwarder. Ships host logs
+    # under /host/var/log to an elastic node (fleet-server-less mode). Image ships with the
+    # agent only; the sidecar generator mounts the victim's /var/log at /host/var/log:ro.
+    DockerRole(
+        "elastic-agent",
+        image="docker.elastic.co/beats/elastic-agent:8.14.3",
+        environment={
+            "FLEET_ENROLL": "0",
+            "ELASTIC_HOST": "{peer:elastic}:9200",
+            "ELASTIC_USER": "elastic",
+            "ELASTIC_PASSWORD": "{password}",
+        },
+        volumes=("/var/log:/host/var/log:ro",),
+        healthcheck=_hc(
+            "ls /usr/share/elastic-agent/elastic-agent >/dev/null 2>&1",
+            interval=15, retries=20, start=60,
+        ),
+        depends_on=("elastic",),
+        note="Elastic Agent sidecar: tails /host/var/log and ships to the lab's elastic "
+             "node. Deploy alongside a Linux victim role. Not integration-tested against a "
+             "live Docker engine.",
+    ),
     # Zeek (network security monitor): the missing Security Onion piece. Reads packets off a
     # host interface in --listen mode and writes conn.log, dns.log, http.log, ssl.log and the
     # intel/suspicious logs under /opt/zeek/logs. Pair this with an elastic or splunk role to
