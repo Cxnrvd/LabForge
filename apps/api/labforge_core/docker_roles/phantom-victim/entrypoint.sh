@@ -72,6 +72,12 @@ service auditd start 2>/dev/null || echo "[phantom-victim] auditd did not start;
 if [ -n "$WAZUH_MANAGER_IP" ] && [ -x /var/ossec/bin/agent-auth ]; then
     sed -i "s/<address>.*<\/address>/<address>${WAZUH_MANAGER_IP}<\/address>/" /var/ossec/etc/ossec.conf
 
+    # The stock ossec.conf ships `/etc,/usr/bin,/usr/sbin` as one scheduled syscheck entry.
+    # We watch /etc in realtime below, so pull /etc out of the scheduled block to avoid two
+    # watchers racing on the same path. /usr/bin and /usr/sbin stay on the default schedule.
+    sed -i -E 's#(<directories[^>]*>)/etc,/usr/bin,/usr/sbin(</directories>)#\1/usr/bin,/usr/sbin\2#' \
+        /var/ossec/etc/ossec.conf
+
     # Realtime FIM on exactly the paths the Phantom kill chain writes to. /etc/ld.so.preload is
     # a file, so it is watched under /etc with a restrict that avoids pulling in the rest.
     sed -i 's#</syscheck>#  <directories realtime="yes" check_all="yes" restrict="ld.so.preload$">/etc</directories>\n  <directories realtime="yes" check_all="yes">/usr/local/lib,/tmp</directories>\n  </syscheck>#' \
