@@ -34,6 +34,8 @@ DOCKER_ONLY_ROLES = {
     "caldera", "caldera-lite",
     # Splunk and Zeek are container-only roles (images); no curated Vagrant installer.
     "splunk-enterprise", "splunk-forwarder", "zeek",
+    # Elastic Agent sidecar: Docker image only.
+    "elastic-agent",
     # Orion stand-in is a container-only teaching role.
     "orion-standin",
     # linux-kill-chain-phantom teaching stack: both the staged victim and the benign C2 nginx
