@@ -4,10 +4,12 @@
 // GET .../atomic/history for the Wazuh/Splunk correlation, and prints a pass/fail line.
 //
 // Usage:
-//   labforge atomic --lab 3 --host victim --test T1110.001
-//   labforge atomic --lab 3 --host victim --test T1003.001 --input Target=lab-dc --no-cleanup
-//   labforge atomic --list linux
-//   labforge atomic --list windows --q lsass
+//   labforge atomic --list linux                       (find a test id first)
+//   labforge atomic --lab 3 --host victim --test T1082#1
+//   labforge atomic --lab 3 --host victim --test T1003.001#1 --input Target=lab-dc --no-cleanup
+//
+// Test ids carry a #N suffix because one technique can have several atomics; the catalog
+// endpoint returns the full id. `--list windows --q lsass` to search.
 //
 // Honours LABFORGE_API_URL (default http://127.0.0.1:8100) and LABFORGE_AGENT_TOKEN for auth.
 
@@ -129,6 +131,14 @@ async function runAtomic(opts) {
     cleanup: opts.cleanup,
   });
   process.stdout.write(`   Atomic run started: ${JSON.stringify(start)}\n`);
+  // If the atomic itself failed to run on the host (wrong hostname, test precondition miss),
+  // the API returns exit_code != 0 right away. Fail fast with that output instead of
+  // polling the SIEM for a correlation that will never come.
+  if (start && typeof start.exit_code === "number" && start.exit_code !== 0) {
+    const tail = (start.stderr || start.stdout || "").toString().trim().split("\n").slice(-3).join("\n");
+    process.stdout.write(`FAIL  ${opts.test}  atomic exited ${start.exit_code}\n${tail}\n`);
+    process.exit(1);
+  }
 
   // Poll the history endpoint for a correlation. We wait up to --wait seconds for the latest
   // run of this technique to flip detection != null; if it does we print it, otherwise we
