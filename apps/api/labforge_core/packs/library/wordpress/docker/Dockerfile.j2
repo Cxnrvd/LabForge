@@ -28,6 +28,10 @@ RUN {{ fetch('wp-plugin-' ~ p.slug ~ '-' ~ p.version ~ '.zip', '/tmp/plugin.zip'
     && /usr/local/lib/labforge/unpack-plugin.sh /tmp/plugin.zip {{ p.slug | bash_q }} \
     && rm -f /tmp/plugin.zip
 {% endfor %}
+# Recursive chown at image build time: on Docker Desktop / WSL2 the overlay filesystem
+# stalls on `chown -R` of ~3500 files for minutes, which left Apache never reaching
+# the foreground in previous builds. Doing it here bakes the ownership into the image
+# layer so the entrypoint has nothing recursive to do.
 RUN rm -rf /tmp/labforge && chown -R www-data:www-data /var/www/html
 
 EXPOSE 80

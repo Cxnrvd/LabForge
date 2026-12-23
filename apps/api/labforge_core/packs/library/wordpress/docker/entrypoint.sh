@@ -26,5 +26,12 @@ if ! $WP core is-installed 2>/dev/null; then
         $WP plugin activate "$plugin" || echo "could not activate $plugin" >&2
     done
 fi
-chown -R www-data:www-data /var/www/html
+# Ownership is baked into the image (Dockerfile RUN chown -R). On WSL2 overlays a
+# recursive chown of /var/www/html takes 10+ minutes and blocks Apache from starting,
+# so the only fixups the entrypoint does are on the two directories WordPress wrote
+# to just now: wp-config.php and the fresh install under wp-content.
+chown www-data:www-data wp-config.php 2>/dev/null || true
+if [ -d wp-content/uploads ]; then
+    chown -R www-data:www-data wp-content/uploads
+fi
 exec apache2-foreground
