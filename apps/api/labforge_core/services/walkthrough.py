@@ -48,6 +48,15 @@ def _docker_exec(workspace: Path, node: str, argv: list[str], timeout: int = 20)
     return subprocess.run(cmd, cwd=workspace, capture_output=True, text=True, timeout=timeout, check=False)
 
 
+def _service_down(proc: subprocess.CompletedProcess[str]) -> bool:
+    """`docker compose exec` returns a non-zero exit when the service is not up, with the
+    message on stderr. Surface that as its own error instead of folding it into the
+    verify-failed path, which otherwise reads 'file is not present' when the file could
+    not be looked at at all."""
+    err = (proc.stderr or "").lower()
+    return "is not running" in err or "no such service" in err
+
+
 def run_verify(workspace: Path, step: WalkthroughStep) -> VerifyResult:
     """Run the step's verify check, if any. A step with no verify block is treated as
     informational: the caller marks it done directly."""
@@ -64,6 +73,8 @@ def run_verify(workspace: Path, step: WalkthroughStep) -> VerifyResult:
         if not command:
             return VerifyResult(False, "exec verify needs a command")
         proc = _docker_exec(workspace, node, ["sh", "-c", command])
+        if _service_down(proc):
+            return VerifyResult(False, f"{node} is not running", (proc.stderr or "")[-256:])
         out = (proc.stdout or "") + (proc.stderr or "")
         if proc.returncode != 0:
             return VerifyResult(False, f"command exit {proc.returncode}", out[-512:])
@@ -77,6 +88,8 @@ def run_verify(workspace: Path, step: WalkthroughStep) -> VerifyResult:
         if not path:
             return VerifyResult(False, "file verify needs a path")
         proc = _docker_exec(workspace, node, ["test", "-f", path])
+        if _service_down(proc):
+            return VerifyResult(False, f"{node} is not running", (proc.stderr or "")[-256:])
         if proc.returncode == 0:
             return VerifyResult(True, f"{path} exists")
         return VerifyResult(False, f"{path} is not present", (proc.stderr or "")[-256:])

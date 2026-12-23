@@ -21,6 +21,22 @@ from labforge_schema import LabConfig
 from labforge_core.services import compose_generator
 from labforge_core.services.docker_roles import DOCKER_ROLES
 
+
+def _docker_daemon_running() -> bool:
+    if shutil.which("docker") is None:
+        return False
+    try:
+        return subprocess.run(["docker", "info"], capture_output=True, timeout=5).returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+
+
+DOCKER_AVAILABLE = _docker_daemon_running()
+pytestmark = [
+    pytest.mark.docker_smoke,
+    pytest.mark.skipif(not DOCKER_AVAILABLE, reason="docker is not installed or its daemon is not running"),
+]
+
 ROLE_IDS = sorted(name for name, r in DOCKER_ROLES.items() if not r.verified and r.role_id == name)
 
 
@@ -56,7 +72,9 @@ def _one_node_topology(role_id: str) -> LabConfig:
 def _write_project(workspace: Path, artifacts) -> None:
     (workspace / "docker-compose.yml").write_text(artifacts.compose_yaml)
     for rel, text in (artifacts.env_files or {}).items():
-        (workspace / rel).write_text(text)
+        target = workspace / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(text)
     for rel, data in (artifacts.extra_files or {}).items():
         target = workspace / rel
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -109,11 +127,8 @@ def _wait_healthy_or_running(workspace: Path, service: str, budget_s: int) -> st
     return last or "timeout"
 
 
-@pytest.mark.docker_smoke
 @pytest.mark.parametrize("role_id", ROLE_IDS)
 def test_role_comes_up(role_id: str, tmp_path: Path) -> None:
-    if shutil.which("docker") is None:
-        pytest.skip("docker not on PATH")
     artifacts = compose_generator.render(_one_node_topology(role_id))
     _write_project(tmp_path, artifacts)
     try:
