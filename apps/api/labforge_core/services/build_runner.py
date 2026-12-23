@@ -2220,17 +2220,33 @@ def is_pid_alive(pid: int) -> bool:
         return False
     if os.name == "nt":
         import ctypes  # local import keeps Linux paths clean
+        import ctypes.wintypes as wt  # type: ignore[attr-defined]
 
         PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
         kernel32 = ctypes.windll.kernel32  # type: ignore[attr-defined]
+        # OpenProcess returns a HANDLE (void*), which is 64-bit on 64-bit Windows. Without
+        # restype set, ctypes assumes c_int: a HANDLE value above 2^31 wraps to a negative
+        # int or to zero, so `not handle` falsely reports the process as dead. Set the
+        # types explicitly, and keep CloseHandle's signature matching.
+        kernel32.OpenProcess.restype = wt.HANDLE
+        kernel32.OpenProcess.argtypes = [wt.DWORD, wt.BOOL, wt.DWORD]
+        kernel32.GetExitCodeProcess.restype = wt.BOOL
+        kernel32.GetExitCodeProcess.argtypes = [wt.HANDLE, ctypes.POINTER(wt.DWORD)]
+        kernel32.CloseHandle.restype = wt.BOOL
+        kernel32.CloseHandle.argtypes = [wt.HANDLE]
         handle = kernel32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
         if not handle:
+            # Access denied is a "still alive" signal, not a dead one: a build runner
+            # started by another user (or elevated) is not reachable by OpenProcess but
+            # is very much not dead. Treat anything that returns NULL but has a last
+            # error of ERROR_ACCESS_DENIED (5) as alive.
+            ACCESS_DENIED = 5
+            if kernel32.GetLastError() == ACCESS_DENIED:
+                return True
             return False
         try:
-            # If the process has exited, GetExitCodeProcess returns
-            # something other than STILL_ACTIVE (259).
             STILL_ACTIVE = 259
-            exit_code = ctypes.c_ulong(0)
+            exit_code = wt.DWORD(0)
             if kernel32.GetExitCodeProcess(handle, ctypes.byref(exit_code)) == 0:
                 return False
             return exit_code.value == STILL_ACTIVE
