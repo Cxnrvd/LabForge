@@ -52,14 +52,13 @@ function InnerCanvas() {
   const snapToGrid = useUiStore((s) => s.snapToGrid);
   const tool = useUiStore((s) => s.tool);
 
-  const { fitView, getViewport, setViewport, screenToFlowPosition } = useReactFlow();
+  const { fitView, getViewport, setViewport, setCenter, getNode, screenToFlowPosition } = useReactFlow();
   const lastFitToken = React.useRef(0);
   const highlight = useAttackHighlight();
-  // The inspector docks beside the canvas and changes its width. The previous version called
-  // fitView each time the inspector toggled, which zoomed everything out to fit the narrower
-  // viewport (and never restored zoom on close). Instead, preserve the user's zoom: if the
-  // new frame would clip the selected node behind the inspector, nudge the viewport so the
-  // selection stays in view; otherwise leave it alone.
+  // The inspector docks beside the canvas and changes its width. Preserve the user's zoom
+  // on open and on close: if the selected node would end up behind the panel, pan to recentre
+  // it at the captured zoom, never call fitView (which scales the whole diagram down to fit
+  // the narrower viewport, defeating the point of the preservation).
   const firstInspector = React.useRef(true);
   const zoomOnOpen = React.useRef<number | null>(null);
   React.useEffect(() => {
@@ -68,24 +67,33 @@ function InnerCanvas() {
       return;
     }
     if (inspectorOpen) {
-      zoomOnOpen.current = getViewport().zoom;
-      // Cap fitView at the current zoom so it only recentres if the selection would be
-      // clipped, never zooms further out than the user already is.
+      const vp = getViewport();
+      zoomOnOpen.current = vp.zoom;
+      // setCenter on the selected node (if any), at the captured zoom, after the layout
+      // settles. If no node is selected (edge selection, say), leave the viewport alone.
+      const sel = useTopologyStore.getState().selectedNodeId;
+      if (!sel) return;
+      const node = getNode(sel);
+      if (!node) return;
+      const w = node.width ?? (node.measured?.width ?? 0);
+      const h = node.height ?? (node.measured?.height ?? 0);
+      const cx = node.position.x + w / 2;
+      const cy = node.position.y + h / 2;
       const t = window.setTimeout(
-        () => void fitView({ ...FIT_OPTIONS, maxZoom: zoomOnOpen.current ?? 1, duration: 200 }),
+        () => void setCenter(cx, cy, { zoom: vp.zoom, duration: 200 }),
         80,
       );
       return () => window.clearTimeout(t);
     }
-    // On close, restore the zoom the user had when they opened the inspector, keeping the
-    // current pan. Noop if we never captured one (first inspector open skipped above).
+    // On close, restore the zoom the user had when they opened the inspector. Keep the
+    // current pan; the user can reach what they want from there.
     if (zoomOnOpen.current !== null) {
       const vp = getViewport();
       const target = zoomOnOpen.current;
       zoomOnOpen.current = null;
       void setViewport({ x: vp.x, y: vp.y, zoom: target }, { duration: 200 });
     }
-  }, [inspectorOpen, fitView, getViewport, setViewport]);
+  }, [inspectorOpen, getViewport, setViewport, setCenter, getNode]);
 
   // Esc clears the selection. Delete and Backspace are handled by React Flow.
   React.useEffect(() => {
