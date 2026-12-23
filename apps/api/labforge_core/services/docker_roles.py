@@ -256,6 +256,25 @@ _ROLES: tuple[DockerRole, ...] = (
     DockerRole("bloodhound", image="specterops/bloodhound:latest", ports=(8080,),
                note="Needs Postgres and Neo4j; not wired up."),
     DockerRole("metasploit", image="metasploitframework/metasploit-framework:latest", tty=True),
+    # MITRE Caldera: adversary emulation server that an operator talks to from its web UI on
+    # 8888 and that drives ATT&CK-mapped operations against agents on target hosts. The agents
+    # themselves are downloaded from the server at operation start, so no lab-side bootstrap is
+    # needed: a learner adds a `caldera` role to an attacker node, opens the port, then enrolls
+    # victims from inside the running lab. Image is MITRE's own, pinned.
+    DockerRole(
+        "caldera",
+        image="mitre/caldera:4.2.0",
+        ports=(8888,),
+        environment={
+            # The default login documented in Caldera's README. Learners change it in
+            # conf/local.yml after first start.
+            "CALDERA_PASSWORD": "admin",
+        },
+        healthcheck=_hc("curl -sfI http://127.0.0.1:8888/ -o /dev/null", interval=10, retries=60, start=20),
+        note="Open http://<host>:8888 to reach the UI (admin/admin by default). Agents enrol by "
+             "downloading sandcat from the server at operation start; no lab-side setup needed. "
+             "Not integration-tested against a live Caldera.",
+    ),
     # ------------------------------------------------------- Network appliance stand-ins
     #
     # The Vagrant path's 'pfsense'/'opnsense' roles are themselves a stand-in (nftables + dnsmasq
