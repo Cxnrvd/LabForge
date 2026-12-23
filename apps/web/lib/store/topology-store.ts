@@ -89,6 +89,8 @@ export interface LabMeta {
   /** Edges become real firewall rules on each VM. */
   enforce_edges?: boolean;
   dns?: LabConfig["dns"];
+  /** Scenario Story: staged narrative pinned to attack_stage'd nodes. */
+  story?: LabConfig["story"];
 }
 
 interface TopologyState {
@@ -918,6 +920,7 @@ export const useTopologyStore = create<TopologyState>()(
             provider: topology.provider,
             enforce_edges: topology.enforce_edges ?? false,
             dns: topology.dns,
+            story: topology.story ?? null,
           },
           selectedNodeId: null,
           selectedEdgeId: null,
@@ -969,6 +972,7 @@ export const useTopologyStore = create<TopologyState>()(
           nodes: topologyNodes,
           edges: edges.map((e) => e.data!.topologyEdge),
           zones,
+          story: meta.story ?? null,
         };
       },
 

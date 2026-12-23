@@ -633,7 +633,53 @@ export function NodeConfigPanel() {
                 )}
               </TabsContent>
 
-              <TabsContent value="attack" className="space-y-3 p-0">
+              <TabsContent value="attack" className="space-y-4 p-0">
+                <div className="space-y-3 rounded-md border border-line bg-elev p-3">
+                  <div>
+                    <Label className="text-xs font-medium">Scenario Story role</Label>
+                    <p className="mt-0.5 text-[11px] text-ink-mute">Semantic hint for the ATT&amp;CK overlay. Passed to the box as LABFORGE_ATTACK_ROLE.</p>
+                    <div className="mt-2 flex flex-wrap gap-1">
+                      {["victim", "attacker", "c2", "observer"].map((r) => (
+                        <Button
+                          key={r}
+                          type="button"
+                          size="sm"
+                          variant={node.config.attack_role === r ? "default" : "outline"}
+                          className="h-7 px-2 text-[11px] capitalize"
+                          onClick={() => update((c) => ({ ...c, attack_role: c.attack_role === r ? null : (r as "victim" | "attacker" | "c2" | "observer") }))}
+                        >
+                          {r}
+                        </Button>
+                      ))}
+                      {node.config.attack_role && (
+                        <Button type="button" size="sm" variant="ghost" className="h-7 px-2 text-[11px]"
+                          onClick={() => update((c) => ({ ...c, attack_role: null }))}>Clear</Button>
+                      )}
+                    </div>
+                  </div>
+                  <div>
+                    <Label htmlFor="attack-stage" className="text-xs font-medium">Pin to a story stage</Label>
+                    <p className="mt-0.5 text-[11px] text-ink-mute">Passed to the box as LABFORGE_STAGE. Staged roles (phantom-victim) plant artefacts up to this stage.</p>
+                    <Input
+                      id="attack-stage"
+                      type="number"
+                      inputMode="numeric"
+                      min={0}
+                      max={32}
+                      value={node.config.attack_stage ?? ""}
+                      placeholder="unpinned"
+                      className="mt-2 h-8 w-28"
+                      onChange={(e) => {
+                        const raw = e.target.value.trim();
+                        if (raw === "") update((c) => ({ ...c, attack_stage: null }));
+                        else {
+                          const n = Math.max(0, Math.min(32, Number(raw) | 0));
+                          update((c) => ({ ...c, attack_stage: n }));
+                        }
+                      }}
+                    />
+                  </div>
+                </div>
                 <NodeAttackTagsPanel
                   nodeId={selectedId}
                   tags={node.attack_tags ?? []}

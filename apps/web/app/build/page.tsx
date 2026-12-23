@@ -22,6 +22,7 @@ import { toast } from "sonner";
 import { PageToolbars, type TabSpec } from "@/components/dashboard/AppShell";
 import { CanvasActions } from "@/components/canvas/CanvasActions";
 import { LabCanvas } from "@/components/canvas/LabCanvas";
+import { ScenarioStoryRibbon } from "@/components/canvas/ScenarioStoryRibbon";
 import { api } from "@/lib/api/client";
 import { useTopologyStore } from "@/lib/store/topology-store";
 
@@ -78,6 +79,7 @@ export default function BuildPage(): React.ReactElement {
     <>
       <PageToolbars tabs={TABS} noActions />
       <CanvasActions />
+      <ScenarioStoryRibbon />
 
       {/* Fill the remaining content height. The LabCanvas uses absolute
           positioning internally, so this wrapper must have explicit height
