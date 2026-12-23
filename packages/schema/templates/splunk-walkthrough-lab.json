@@ -1,0 +1,170 @@
+{
+  "category": "DFIR",
+  "difficulty": "intermediate",
+  "id": "splunk-walkthrough-lab",
+  "name": "Splunk walkthrough lab",
+  "description": "A smaller Splunk-first lab: one Splunk Enterprise node, one Linux victim with a Universal Forwarder sidecar, and a Kali attacker. Walkthrough mode: run the brute-force + foothold + file-drop chain, then open Splunk Web and watch the same events land under the main index.",
+  "network_cidr": "10.90.0.0/24",
+  "provider": "docker",
+  "version": "1.0",
+  "nodes": [
+    {
+      "id": "splunk",
+      "type": "server",
+      "label": "Splunk Enterprise",
+      "position": {"x": -120, "y": -120},
+      "config": {
+        "os": "ubuntu_2204",
+        "ip": "10.90.0.10",
+        "hostname": "splunk",
+        "cves": [],
+        "roles": ["splunk-enterprise"],
+        "memory_mb": 4096,
+        "cpus": 2,
+        "credentials": {"username": "admin", "password": "LabForge!2026"},
+        "vlan": null,
+        "gateway": "10.90.0.1"
+      }
+    },
+    {
+      "id": "victim",
+      "type": "server",
+      "label": "Linux victim",
+      "position": {"x": 120, "y": 40},
+      "config": {
+        "os": "ubuntu_2204",
+        "ip": "10.90.0.20",
+        "hostname": "victim",
+        "cves": [],
+        "roles": ["ssh-victim"],
+        "memory_mb": 512,
+        "cpus": 1,
+        "credentials": {"username": "svcuser", "password": "LabWeak!2026"},
+        "vlan": null,
+        "gateway": "10.90.0.1"
+      }
+    },
+    {
+      "id": "forwarder",
+      "type": "server",
+      "label": "Splunk Universal Forwarder",
+      "position": {"x": 120, "y": -120},
+      "config": {
+        "os": "ubuntu_2204",
+        "ip": "10.90.0.21",
+        "hostname": "forwarder",
+        "cves": [],
+        "roles": ["splunk-forwarder"],
+        "memory_mb": 512,
+        "cpus": 1,
+        "credentials": {"username": "admin", "password": "LabForge!2026"},
+        "vlan": null,
+        "gateway": "10.90.0.1"
+      }
+    },
+    {
+      "id": "attacker",
+      "type": "server",
+      "label": "Attacker",
+      "position": {"x": -360, "y": 40},
+      "config": {
+        "os": "kali_rolling",
+        "ip": "10.90.0.100",
+        "hostname": "attacker",
+        "cves": [],
+        "roles": [],
+        "attack_role": "attacker",
+        "memory_mb": 1024,
+        "cpus": 2,
+        "credentials": {"username": "root", "password": "LabForge!2026"},
+        "vlan": null,
+        "gateway": "10.90.0.1"
+      }
+    }
+  ],
+  "edges": [
+    {"id": "attacker-to-victim", "source": "attacker", "target": "victim", "rule": "allow"},
+    {"id": "forwarder-to-splunk", "source": "forwarder", "target": "splunk", "rule": "allow"}
+  ],
+  "story": {
+    "slug": "splunk-walkthrough",
+    "headline": "A short brute-force + foothold + file-drop chain, logged to Splunk instead of Wazuh",
+    "source_url": "",
+    "source_title": "LabForge Splunk integration demo",
+    "authors": [],
+    "prerequisites": [
+      "Lab is Running (splunk, victim, forwarder, attacker all healthy)",
+      "You can docker-exec into the attacker and the victim",
+      "Splunk Web reachable at http://<host>:8000 (admin / the node's credentials.password)"
+    ],
+    "stages": [
+      {
+        "index": 1,
+        "title": "Scan the victim and brute-force the shared account",
+        "narrative": "Confirm the victim has SSH open, then land the svcuser password. In this lab the password is seeded; on a real run you would spray a short list first.",
+        "techniques": ["T1595", "T1110.001"],
+        "detect_hint": "Splunk default inputs watch /host/var/log/auth.log through the forwarder sidecar; sshd refusals print under index=main sourcetype=linux_secure.",
+        "expect": ["Successful ssh svcuser@victim"],
+        "steps": [
+          {
+            "title": "Scan",
+            "body": "Confirm 22 is open on the victim from the attacker.",
+            "command": "nmap -Pn -p 22 victim",
+            "on_node": "attacker",
+            "verify": {"kind": "exec", "command": "nmap -Pn -p 22 victim 2>&1 | grep -E 'open'", "on_node": "attacker"},
+            "hint": ""
+          },
+          {
+            "title": "Login",
+            "body": "Use the seeded svcuser password.",
+            "command": "sshpass -p 'LabWeak!2026' ssh -o StrictHostKeyChecking=no svcuser@victim 'hostname; id'",
+            "on_node": "attacker",
+            "verify": {"kind": "exec", "command": "sshpass -p 'LabWeak!2026' ssh -o StrictHostKeyChecking=no svcuser@victim 'hostname' 2>&1 | grep victim", "on_node": "attacker"},
+            "hint": ""
+          }
+        ],
+        "artefacts": []
+      },
+      {
+        "index": 2,
+        "title": "Drop a new binary into the user profile",
+        "narrative": "Land an unexpected binary in /home/svcuser so the SIEM has a new-file event to raise. The forwarder tails /host/var/log on the victim and /host/var/log/syslog picks up sudo and ssh events; for file events Splunk's file-monitor stanza watches the home tree too.",
+        "techniques": ["T1219"],
+        "detect_hint": "Splunk search: index=main sourcetype=linux_secure svcuser",
+        "expect": ["/home/svcuser/remote-tool.bin on victim"],
+        "steps": [
+          {
+            "title": "Drop the binary",
+            "body": "Copy a tiny file into /home/svcuser and make it executable.",
+            "command": "sshpass -p 'LabWeak!2026' ssh -o StrictHostKeyChecking=no svcuser@victim 'echo stand-in > /home/svcuser/remote-tool.bin && chmod +x /home/svcuser/remote-tool.bin'",
+            "on_node": "attacker",
+            "verify": {"kind": "file", "path": "/home/svcuser/remote-tool.bin", "on_node": "victim"},
+            "hint": ""
+          }
+        ],
+        "artefacts": [
+          {"path": "/home/svcuser/remote-tool.bin", "on_node": "victim", "description": "Stand-in for the attacker's remote-control tool"}
+        ]
+      },
+      {
+        "index": 3,
+        "title": "Open Splunk Web and find the events",
+        "narrative": "Switch to the browser. Open http://<host>:8000, log in as admin with the node's credentials.password, and search `index=main svcuser` to see the ssh session and sudo events the forwarder shipped.",
+        "techniques": [],
+        "detect_hint": "You are the SIEM now. The useful queries are `index=main sourcetype=linux_secure` and `index=main source=\"*auth.log\"`.",
+        "expect": [],
+        "steps": [
+          {
+            "title": "Confirm the forwarder is connected",
+            "body": "From the Splunk node, run splunkd status so the student can see the forwarder is up and the receiver on 9997 is listening.",
+            "command": "ss -tlnp | grep -E '8000|8088|9997'",
+            "on_node": "splunk",
+            "verify": {"kind": "exec", "command": "ss -tln 2>&1 | grep -E '9997'", "on_node": "splunk"},
+            "hint": "If 9997 is not listening, the splunk-enterprise role has not finished first boot; wait 2-3 min and retry."
+          }
+        ],
+        "artefacts": []
+      }
+    ]
+  }
+}

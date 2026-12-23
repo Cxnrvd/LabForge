@@ -31,7 +31,9 @@ DOCKER_ONLY_ROLES = {
     # k8s-attack-range: these only exist as container roles, not as Vagrant installers.
     "k3s", "falco", "kubernetes-goat",
     # Caldera is a docker-only server role (image-based).
-    "caldera",
+    "caldera", "caldera-lite",
+    # Splunk and Zeek are container-only roles (images); no curated Vagrant installer.
+    "splunk-enterprise", "splunk-forwarder", "zeek",
     # linux-kill-chain-phantom teaching stack: both the staged victim and the benign C2 nginx
     # stand-in only ship as container roles.
     "phantom-victim", "benign-c2",
