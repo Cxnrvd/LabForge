@@ -1,7 +1,9 @@
 # Drupal {{ params.core_version }} for a LabForge lab. The official image already ships
 # Apache + PHP; this layer adds composer, drush (the site-install and module tool), git
 # (drush uses it for VCS-shaped downloads), and the sqlite PHP extension so nothing else has
-# to be in the lab.
+# to be in the lab. Site-install, module fetch and module enable all run at IMAGE build time
+# so first boot is just Apache coming up (~5 s) instead of 15+ minutes of drush + composer on
+# a slow overlay filesystem.
 FROM drupal:{{ params.core_version }}-apache
 
 RUN set -eux \
@@ -16,20 +18,34 @@ RUN set -eux \
     && composer --version \
     && rm -rf /var/lib/apt/lists/*
 
-# drush-launcher wants drush/drush installed in the Drupal site's composer project; a bare
-# launcher repeats "Please add Drush with Composer to your project" on every call. Install
-# drush/drush into the shipped /opt/drupal project at build time (official drupal image lays
-# the project out there), then symlink vendor/bin/drush to /usr/local/bin/drush so the
-# entrypoint can call `drush` without cd'ing first.
+# drush-launcher wants drush/drush in the Drupal site's composer project; install drush and
+# every param-specified contrib module in one `composer require` pass so composer resolves
+# the whole dep graph once.
 RUN set -eux \
     && cd /opt/drupal \
-    && composer require drush/drush --no-interaction \
+    && composer require drush/drush{% for m in params.modules %} drupal/{{ m.slug }}{% endfor %} --no-interaction \
     && ln -sf /opt/drupal/vendor/bin/drush /usr/local/bin/drush
 
-COPY entrypoint.sh /usr/local/lib/labforge/entrypoint.sh
-RUN chmod +x /usr/local/lib/labforge/entrypoint.sh \
+# Prepare the web root and run drush site-install at build time. The admin password, email,
+# site name and module list are all baked in from params, so each lab image is already
+# configured for its own node by the time the container starts.
+RUN set -eux \
     && mkdir -p /opt/drupal/web/sites/default/private \
-    && chown -R www-data:www-data /opt/drupal/web/sites /opt/drupal/vendor /opt/drupal/composer.json /opt/drupal/composer.lock
+    && cp /opt/drupal/web/sites/default/default.settings.php /opt/drupal/web/sites/default/settings.php \
+    && chmod 666 /opt/drupal/web/sites/default/settings.php \
+    && drush --root=/opt/drupal/web \
+        --db-url="sqlite://localhost//opt/drupal/web/sites/default/private/drupal.sqlite" \
+        site:install standard \
+        --account-name={{ params.admin_user | bash_q }} \
+        --account-pass={{ params.admin_pass | bash_q }} \
+        --account-mail="admin@{{ node.config.hostname }}.lab" \
+        --site-name={{ params.site_name | bash_q }} \
+        --yes \
+    && chmod 444 /opt/drupal/web/sites/default/settings.php \
+{% for m in params.modules %}
+    && drush --root=/opt/drupal/web pm:enable {{ m.slug | bash_q }} --yes \
+{% endfor %}
+    && chown -R www-data:www-data /opt/drupal/web/sites /opt/drupal/vendor
 
 EXPOSE 80
-ENTRYPOINT ["/usr/local/lib/labforge/entrypoint.sh"]
+CMD ["apache2-foreground"]

@@ -33,17 +33,14 @@ platforms:
   docker:
     build: docker
     ports: [80]
-    environment:
-      DRUPAL_SITE_NAME: "{{ params.site_name }}"
-      DRUPAL_ADMIN_USER: "{{ params.admin_user }}"
-      DRUPAL_ADMIN_PASS: "{{ params.admin_pass }}"
-      DRUPAL_ADMIN_MAIL: "admin@{{ node.config.hostname }}.lab"
-      DRUPAL_MODULES: "{% for m in params.modules %}{{ m.slug }} {% endfor %}"
+    # Site-install, module fetch and module enable all run at image build time, so the
+    # container does not need any DRUPAL_* env vars at start and the healthcheck can be
+    # tight. First boot is just Apache coming up.
     healthcheck:
       test: "curl -fsS -o /dev/null http://127.0.0.1/user/login"
       interval: 5
-      retries: 60
-      start: 30
+      retries: 12
+      start: 10
 verify:
   - type: http
     name: login page answers
@@ -60,7 +57,8 @@ verify:
     expect_regex: "{{ item.slug }}"
 notes: |
   Log in at http://<ip>/user/login with the node's credentials (or admin_user / admin_pass).
-  Drupal runs on SQLite under /var/www/html/sites/default/private/drupal.sqlite so nothing else
-  needs to be in the lab. drush is installed as /usr/local/bin/drush - exec in and run
-  `drush pm:list` to see what's enabled.
+  Drupal runs on SQLite under /opt/drupal/web/sites/default/private/drupal.sqlite so nothing
+  else needs to be in the lab. drush is installed as /usr/local/bin/drush - exec in and run
+  `drush pm:list` to see what's enabled. Image build takes 10 - 20 minutes (composer require
+  drush + every listed module, then drush site-install); after that, container start is fast.
 tags: [web, cms, php]
