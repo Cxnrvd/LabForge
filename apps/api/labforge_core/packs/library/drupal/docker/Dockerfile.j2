@@ -28,8 +28,8 @@ RUN set -eux \
 
 COPY entrypoint.sh /usr/local/lib/labforge/entrypoint.sh
 RUN chmod +x /usr/local/lib/labforge/entrypoint.sh \
-    && mkdir -p /opt/drupal/sites/default/private \
-    && chown -R www-data:www-data /opt/drupal/sites /opt/drupal/vendor /opt/drupal/composer.json /opt/drupal/composer.lock
+    && mkdir -p /opt/drupal/web/sites/default/private \
+    && chown -R www-data:www-data /opt/drupal/web/sites /opt/drupal/vendor /opt/drupal/composer.json /opt/drupal/composer.lock
 
 EXPOSE 80
 ENTRYPOINT ["/usr/local/lib/labforge/entrypoint.sh"]
