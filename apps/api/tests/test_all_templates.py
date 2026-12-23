@@ -38,12 +38,8 @@ DOCKER_ONLY_ROLES = {
     "elastic-agent",
     # Orion stand-in is a container-only teaching role.
     "orion-standin",
-    # VyOS and the proxy family: container-only roles (images).
-    "vyos", "squid", "haproxy", "mitmproxy",
-    # Velociraptor EDR: Docker image.
-    "velociraptor-server", "velociraptor-agent",
-    # Honeypots: Docker images.
-    "cowrie", "dionaea",
+    # VyOS stays container-only (real VyOS boxes gate behind an ISO build).
+    "vyos",
     # Mail, WAF and extra C2: Docker images.
     "mailserver", "modsec-waf", "sliver-server",
     # linux-kill-chain-phantom teaching stack: both the staged victim and the benign C2 nginx

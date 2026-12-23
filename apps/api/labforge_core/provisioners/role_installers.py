@@ -1631,6 +1631,60 @@ apt-get update -y && apt-get install -y vault
         "tcpdump + net-tools for the beaconing/persistence triage exercise",
         _APT_PREAMBLE + "apt-get install -y -qq tcpdump net-tools >/dev/null 2>&1 || apt-get install -y tcpdump net-tools\n",
     ),
+    # VM parity for the new docker families. Each is a plain apt install so the Vagrant
+    # path has the same role name as the Docker path.
+    "squid": _bash(
+        "squid",
+        "Squid forward proxy (apt squid, listens on 3128)",
+        _APT_PREAMBLE + "apt-get install -y squid\nsystemctl enable --now squid\n",
+    ),
+    "haproxy": _bash(
+        "haproxy",
+        "HAProxy reverse proxy (apt haproxy, default /etc/haproxy/haproxy.cfg)",
+        _APT_PREAMBLE + "apt-get install -y haproxy\nsystemctl enable --now haproxy\n",
+    ),
+    "mitmproxy": _bash(
+        "mitmproxy",
+        "mitmproxy from pip (headless; run `mitmweb --listen-host 0.0.0.0` after)",
+        _APT_PREAMBLE + "apt-get install -y python3-pip\npip3 install --break-system-packages mitmproxy\n",
+    ),
+    "cowrie": _bash(
+        "cowrie",
+        "Cowrie SSH/Telnet honeypot from GitHub (listens on 2222/2223)",
+        _APT_PREAMBLE + r"""
+apt-get install -y git python3-venv libssl-dev libffi-dev build-essential libpython3-dev authbind
+id cowrie >/dev/null 2>&1 || useradd -r -d /opt/cowrie -s /bin/bash cowrie
+sudo -u cowrie bash -c 'cd /opt && [ -d cowrie ] || git clone https://github.com/cowrie/cowrie.git'
+sudo -u cowrie bash -c 'cd /opt/cowrie && python3 -m venv cowrie-env && ./cowrie-env/bin/pip install -r requirements.txt'
+""",
+    ),
+    "velociraptor-server": _bash(
+        "velociraptor-server",
+        "Velociraptor server from the project's release binary",
+        _APT_PREAMBLE + r"""
+apt-get install -y curl ca-certificates
+cd /opt
+curl -sLo velociraptor "https://github.com/Velocidex/velociraptor/releases/download/v0.73.3/velociraptor-v0.73.3-linux-amd64"
+chmod +x velociraptor
+./velociraptor config generate --merge '{"Frontend":{"BindAddress":"0.0.0.0"}}' > /opt/velociraptor.config.yaml 2>/dev/null || true
+""",
+    ),
+    "velociraptor-agent": _bash(
+        "velociraptor-agent",
+        "Velociraptor agent from the project's release binary (client-config.yaml required at /etc/velociraptor)",
+        _APT_PREAMBLE + r"""
+apt-get install -y curl ca-certificates
+cd /opt
+curl -sLo velociraptor "https://github.com/Velocidex/velociraptor/releases/download/v0.73.3/velociraptor-v0.73.3-linux-amd64"
+chmod +x velociraptor
+mkdir -p /etc/velociraptor
+""",
+    ),
+    "dionaea": _bash(
+        "dionaea",
+        "Dionaea malware-catcher from apt (dinotools/dionaea does not ship a .deb; this is the upstream package)",
+        _APT_PREAMBLE + "apt-get install -y dionaea || echo 'dionaea package not in this distro; use the container role instead' >&2\n",
+    ),
 }
 
 
