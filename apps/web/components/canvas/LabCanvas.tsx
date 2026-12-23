@@ -159,10 +159,22 @@ function InnerCanvas() {
   // Re-fit the viewport whenever a new topology is loaded into the store.
   // The 80ms+280ms two-pass mirrors what TemplateGallery did, so it works
   // when the canvas is already mounted (e.g. /build/[slug]).
+  //
+  // On the very first render with a pre-loaded topology, ReactFlow's own `fitView`
+  // prop fires, AND this effect sees fitToken flip 0 -> 1 and would fire the
+  // two-pass as well. That double fit shows as a visible zoom-and-jump on open.
+  // A mount ref swallows the first non-zero fitToken so mount-time fit is left
+  // to ReactFlow alone; subsequent token changes (template loads, "Fit to screen"
+  // button) still go through the two-pass.
+  const skippedInitialFit = React.useRef(false);
   React.useEffect(() => {
     if (fitToken === lastFitToken.current) return;
     lastFitToken.current = fitToken;
     if (fitToken === 0) return; // initial mount handled by `fitView` prop
+    if (!skippedInitialFit.current) {
+      skippedInitialFit.current = true;
+      return;
+    }
     if (nodes.length === 0) return;
     const t1 = window.setTimeout(
       () => fitView({ ...FIT_OPTIONS, duration: 0 }),
