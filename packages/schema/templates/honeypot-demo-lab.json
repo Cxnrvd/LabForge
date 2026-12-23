@@ -1,0 +1,145 @@
+{
+  "category": "Blue Team",
+  "difficulty": "beginner",
+  "id": "honeypot-demo-lab",
+  "name": "Honeypot demo (SSH and malware-catcher)",
+  "description": "A two-honeypot lab for teaching deception: Cowrie catches brute-force SSH logins and records every command, while Dionaea binds the usual exposure-magnet ports and captures whatever gets uploaded. The attacker container is a Kali with hydra + nmap. Walkthrough runs a brute force, inspects Cowrie's TTY recordings, then drops a payload at Dionaea and finds it in the capture directory.",
+  "network_cidr": "10.93.0.0/24",
+  "provider": "docker",
+  "version": "1.0",
+  "nodes": [
+    {
+      "id": "cowrie",
+      "type": "server",
+      "label": "Cowrie SSH honeypot",
+      "position": {"x": 0, "y": 0},
+      "config": {
+        "os": "ubuntu_2204",
+        "ip": "10.93.0.10",
+        "hostname": "cowrie",
+        "cves": [],
+        "roles": ["cowrie"],
+        "memory_mb": 384,
+        "cpus": 1,
+        "credentials": {"username": "cowrie", "password": "LabForge!2026"},
+        "vlan": null,
+        "gateway": "10.93.0.1"
+      }
+    },
+    {
+      "id": "dionaea",
+      "type": "server",
+      "label": "Dionaea malware-catcher",
+      "position": {"x": 240, "y": 0},
+      "config": {
+        "os": "ubuntu_2204",
+        "ip": "10.93.0.20",
+        "hostname": "dionaea",
+        "cves": [],
+        "roles": ["dionaea"],
+        "memory_mb": 384,
+        "cpus": 1,
+        "credentials": {"username": "dionaea", "password": "LabForge!2026"},
+        "vlan": null,
+        "gateway": "10.93.0.1"
+      }
+    },
+    {
+      "id": "attacker",
+      "type": "server",
+      "label": "Attacker",
+      "position": {"x": -240, "y": 0},
+      "config": {
+        "os": "kali_rolling",
+        "ip": "10.93.0.100",
+        "hostname": "attacker",
+        "cves": [],
+        "roles": [],
+        "attack_role": "attacker",
+        "memory_mb": 1024,
+        "cpus": 2,
+        "credentials": {"username": "root", "password": "LabForge!2026"},
+        "vlan": null,
+        "gateway": "10.93.0.1"
+      }
+    }
+  ],
+  "edges": [
+    {"id": "attacker-to-cowrie", "source": "attacker", "target": "cowrie", "rule": "allow"},
+    {"id": "attacker-to-dionaea", "source": "attacker", "target": "dionaea", "rule": "allow"}
+  ],
+  "story": {
+    "slug": "honeypot-demo",
+    "headline": "Catch a brute-force in Cowrie and a dropped payload in Dionaea",
+    "source_url": "",
+    "source_title": "",
+    "authors": [],
+    "prerequisites": [
+      "Lab is Running",
+      "You can docker-exec into attacker, cowrie and dionaea"
+    ],
+    "stages": [
+      {
+        "index": 1,
+        "title": "Fingerprint the honeypots",
+        "narrative": "Confirm which ports are open on the two targets. Cowrie fakes SSH on 2222 and Telnet on 2223. Dionaea answers on a long list of malware-attracting ports.",
+        "techniques": ["T1046"],
+        "detect_hint": "A sudden burst of nmap-shaped probes from one source is the first teaching signal.",
+        "expect": ["cowrie:2222 open", "dionaea:445 open"],
+        "steps": [
+          {
+            "title": "nmap both honeypots",
+            "body": "From the attacker, scan the two honeypots. Cowrie's SSH should show up on 2222; Dionaea should show the SMB/FTP/HTTP cluster.",
+            "command": "nmap -p 2222,2223,21,80,443,445 cowrie dionaea",
+            "on_node": "attacker",
+            "verify": {"kind": "exec", "command": "nmap -p 2222 cowrie 2>/dev/null | grep -q 'open'", "on_node": "attacker"},
+            "hint": ""
+          }
+        ],
+        "artefacts": []
+      },
+      {
+        "index": 2,
+        "title": "Brute-force the Cowrie SSH honeypot",
+        "narrative": "Hydra against a short password list. Cowrie accepts a configurable set of credentials (its default allows a lot) and records every command typed in the fake shell. Every attempt lands in /cowrie/cowrie-git/var/log/cowrie/cowrie.json.",
+        "techniques": ["T1110.001"],
+        "detect_hint": "Thousands of accepted logins from one source IP in the cowrie.json log is the teaching signal; in a real lab this would alert in your SIEM.",
+        "expect": ["cowrie.json carries login events"],
+        "steps": [
+          {
+            "title": "Hydra pass",
+            "body": "Run hydra against cowrie:2222 with a tiny password list. Expect at least one login to succeed (Cowrie's default accepts most).",
+            "command": "echo -e 'root\\nadmin\\nuser' > /tmp/users.txt && echo -e 'root\\n123456\\npassword\\nadmin' > /tmp/passwords.txt && hydra -L /tmp/users.txt -P /tmp/passwords.txt -t 2 -s 2222 ssh://cowrie || true",
+            "on_node": "attacker",
+            "verify": {"kind": "exec", "command": "grep -c 'cowrie.login.success' /cowrie/cowrie-git/var/log/cowrie/cowrie.json 2>/dev/null | grep -v '^0$'", "on_node": "cowrie"},
+            "hint": "Hydra's output lists any credential it finds. Cowrie's default config accepts many root passwords."
+          }
+        ],
+        "artefacts": [
+          {"path": "/cowrie/cowrie-git/var/log/cowrie/cowrie.json", "on_node": "cowrie", "description": "Cowrie structured log: one JSON line per event"}
+        ]
+      },
+      {
+        "index": 3,
+        "title": "Drop a payload at Dionaea",
+        "narrative": "Upload a small text file to Dionaea's FTP server. Dionaea treats every upload as a sample of interest and writes it under /opt/dionaea/var/lib/dionaea/binaries. In a real deployment you would see the actual malware the attacker tried.",
+        "techniques": ["T1105"],
+        "detect_hint": "A new file in the binaries directory is an unambiguous event; auditd or inotify on that path is the SOC-side rule.",
+        "expect": ["a file lands in /opt/dionaea/var/lib/dionaea/binaries"],
+        "steps": [
+          {
+            "title": "FTP upload",
+            "body": "Send a small file to Dionaea over FTP. Dionaea answers as an open FTP server and keeps every upload as a sample.",
+            "command": "echo 'labforge payload' > /tmp/payload.txt && (echo 'open dionaea 21'; echo 'user anonymous anonymous'; echo 'put /tmp/payload.txt'; echo 'bye') | ftp -n || true",
+            "on_node": "attacker",
+            "verify": {"kind": "exec", "command": "ls /opt/dionaea/var/lib/dionaea/binaries 2>/dev/null | head -1", "on_node": "dionaea"},
+            "hint": "If the attacker container is missing the ftp client, swap to curl -T /tmp/payload.txt ftp://anonymous:anonymous@dionaea/payload.txt."
+          }
+        ],
+        "artefacts": [
+          {"path": "/opt/dionaea/var/lib/dionaea/binaries", "on_node": "dionaea", "description": "Dionaea sample directory: every upload lands here"}
+        ]
+      }
+    ]
+  }
+}
