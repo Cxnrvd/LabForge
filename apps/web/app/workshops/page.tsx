@@ -17,7 +17,7 @@ import { Chip } from "@/components/ui/chip";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { EmptyState } from "@/components/ui/empty-state";
 import { notify } from "@/components/ui/toaster";
-import { api, type ApiError, type WorkshopCheck, type WorkshopItem, type WorkshopSummary } from "@/lib/api/client";
+import { api, type ApiError, type BundledWorkshop, type WorkshopCheck, type WorkshopItem, type WorkshopSummary } from "@/lib/api/client";
 
 function gb(mb: number | null | undefined): string {
   return mb == null ? "unknown" : `${(mb / 1024).toFixed(1)} GB`;
@@ -136,6 +136,7 @@ function Editor({ open, onClose }: { open: boolean; onClose: () => void }): Reac
 export default function WorkshopsPage(): React.ReactElement {
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ["workshops"], queryFn: api.workshops, retry: 0 });
+  const bundled = useQuery({ queryKey: ["workshops", "bundled"], queryFn: api.bundledWorkshops, retry: 0 });
   const [creating, setCreating] = React.useState(false);
   const [checking, setChecking] = React.useState<string | null>(null);
   const [removing, setRemoving] = React.useState<WorkshopSummary | null>(null);
@@ -147,7 +148,33 @@ export default function WorkshopsPage(): React.ReactElement {
     },
     onError: (e) => void notify.error("Could not delete", { description: e.detail }),
   });
+  const clone = useMutation<unknown, ApiError, string>({
+    mutationFn: api.cloneBundledWorkshop,
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ["workshops"] }),
+    onError: (e) => void notify.error("Could not start from a template", { description: e.detail }),
+  });
   const list = q.data?.workshops ?? [];
+  const starters: BundledWorkshop[] = bundled.data?.bundled ?? [];
+  const starterRow = starters.length > 0 && (
+    <section aria-label="Start from a template" className="mb-6 rounded-xl border border-line bg-elev p-4">
+      <div className="mb-2 flex items-baseline justify-between gap-3">
+        <h2 className="text-sm font-semibold">Start from a template</h2>
+        <span className="text-xs text-ink-mute">Clone a starter to make an editable workshop.</span>
+      </div>
+      <ul className="grid list-none gap-2 p-0 sm:grid-cols-2">
+        {starters.map((s) => (
+          <li key={s.slug} className="flex flex-col gap-2 rounded-md border border-line bg-bg-1 p-3">
+            <div className="text-[13px] font-medium">{s.name}</div>
+            <p className="line-clamp-3 text-xs text-ink-dim">{s.description}</p>
+            <div className="mt-auto flex items-center justify-between pt-1">
+              <span className="text-xs text-ink-mute">{s.labs} {s.labs === 1 ? "lab" : "labs"}</span>
+              <Button size="sm" variant="outline" disabled={clone.isPending} onClick={() => clone.mutate(s.slug)}>Use</Button>
+            </div>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
   return (
     <>
       <PageToolbars noTabs noActions />
@@ -157,10 +184,11 @@ export default function WorkshopsPage(): React.ReactElement {
           description="Save the labs for one session, check this computer can run them, and download the images before you start."
           actions={<Button onClick={() => setCreating(true)}><Plus aria-hidden="true" /> New workshop</Button>}
         />
+        {starterRow}
         {q.isError ? (
           <p role="alert" className="text-sm text-err-fg">Could not load the workshops. Check that the API is running.</p>
         ) : q.isSuccess && list.length === 0 ? (
-          <EmptyState title="No workshops yet" description="Pick the labs you plan to run, then check them against this computer." action={{ label: "New workshop", onClick: () => setCreating(true) }} />
+          <EmptyState title="No workshops yet" description="Pick a starter above, or make one from scratch: name it and tick the labs you will run." action={{ label: "New workshop", onClick: () => setCreating(true) }} />
         ) : (
           <ul className="grid list-none gap-3 p-0 lg:grid-cols-2">
             {list.map((w) => (

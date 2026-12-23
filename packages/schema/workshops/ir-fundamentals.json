@@ -1,0 +1,10 @@
+{
+  "slug": "ir-fundamentals",
+  "name": "Incident Response Fundamentals",
+  "description": "A one-day workshop that pairs a Windows DFIR lab, an identity-compromise storyline, and a ransomware tabletop. The arc moves from 'what did we see?' to 'what do we tell people?' over the course of the day.",
+  "items": [
+    {"kind": "template", "ref": "dfir-lab"},
+    {"kind": "template", "ref": "identity-compromise-help-desk"},
+    {"kind": "template", "ref": "ransomware-intrusion-lab"}
+  ]
+}

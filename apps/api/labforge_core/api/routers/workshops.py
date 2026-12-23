@@ -41,6 +41,27 @@ def list_workshops() -> dict[str, Any]:
     return {"workshops": svc.list_all()}
 
 
+@router.get("/bundled")
+def list_bundled() -> dict[str, Any]:
+    """Starter workshops shipped in-tree; the UI shows these on the empty state."""
+    return {"bundled": svc.list_bundled()}
+
+
+class CloneBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    slug: str
+
+
+@router.post("/bundled/clone", status_code=status.HTTP_201_CREATED)
+def clone_bundled(body: CloneBody) -> dict[str, Any]:
+    try:
+        return svc.clone_bundled(body.slug)
+    except svc.NotFound as exc:
+        raise _not_found() from exc
+    except svc.WorkshopError as exc:
+        raise _bad(exc) from exc
+
+
 @router.post("", status_code=status.HTTP_201_CREATED)
 def create_workshop(body: Definition) -> dict[str, Any]:
     try:
