@@ -433,6 +433,8 @@ export const LabConfig = z.object({
   dns: DnsConfig.default({ zones: [], records: [], point_all_at_lab_dns: true }),
   // Turn edges into real firewall rules on each VM (see the Python model). Off by default.
   enforce_edges: z.boolean().default(false),
+  /** SIEM wiring at victim nodes: null/undefined keeps the historical Wazuh behaviour. */
+  siem: z.enum(["wazuh", "splunk", "elastic", "none"]).nullable().optional(),
   version: z.literal("1.0").default("1.0"),
   // Optional catalog metadata for the Templates gallery.
   category: z.string().max(64).nullable().optional(),
