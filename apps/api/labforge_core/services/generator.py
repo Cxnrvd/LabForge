@@ -94,7 +94,10 @@ BOX_MAP: dict[OsType, str] = {
     OsType.WHONIX_17: "debian/bookworm64",
     # ---- Router / firewall appliance OS — emulated on Ubuntu
     OsType.OPENWRT_23: SAFE_FALLBACK_BOX,
-    OsType.VYOS_1_4: SAFE_FALLBACK_BOX,
+    # VyOS has no official Vagrant box but the vyos-build repo publishes a current/rolling
+    # one at vyos/current. Allow the user to override it with LABFORGE_VYOS_BOX for a
+    # self-built ISO; unset uses the community rolling box.
+    OsType.VYOS_1_4: _env_box("LABFORGE_VYOS_BOX", "vyos/current"),
     OsType.ROUTEROS_7: SAFE_FALLBACK_BOX,
     OsType.CISCO_IOS_XE: SAFE_FALLBACK_BOX,
     OsType.JUNIPER_JUNOS_22: SAFE_FALLBACK_BOX,
