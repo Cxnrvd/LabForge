@@ -58,6 +58,7 @@ from labforge_core.services import (
     lab_gateway,
     preflight,
     template_guide,
+    vmnet_profile,
 )
 from labforge_core.services import workspace as workspace_store
 from labforge_core.services.compose_generator import (
@@ -584,6 +585,27 @@ def start_build_detailed(
                 *hostenv.provider_warnings(topology.provider),
                 *hostenv.resource_warnings(topology, root),
             ]
+            # Non-admin VMware remap: if the template's CIDR does not fit any existing
+            # vmnet, rewrite every static IP onto one that does. A hard miss (no vmnet
+            # of the right prefix length) raises BuildPrereqError before anything on
+            # disk is touched.
+            try:
+                topology, vmnet_plan = vmnet_profile.remap_topology(topology)
+            except vmnet_profile.RemapFailed as exc:
+                raise BuildPrereqError(
+                    str(exc) + ". Open VMware's Virtual Network Editor to add a host-only "
+                    "network of the right size, or change the template's network CIDR to "
+                    "match an existing vmnet.",
+                    "vmnet_subnet_unmapped",
+                ) from exc
+            if vmnet_plan.mappings:
+                vmnet_profile.write_plan_file(vmnet_plan, workspace)
+                rewrites = [m for m in vmnet_plan.mappings if m.template_cidr != m.host_cidr]
+                if rewrites:
+                    warnings.append(
+                        "VMware subnet remap: "
+                        + "; ".join(f"{m.template_cidr} -> {m.host_cidr} ({m.host_vmnet})" for m in rewrites)
+                    )
             clash = hostenv.host_ip_conflicts(topology.network_cidr)
             if clash:
                 warnings.append(
