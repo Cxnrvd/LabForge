@@ -136,6 +136,18 @@ def _warm_images() -> None:
 
 @asynccontextmanager
 async def _lifespan(_: FastAPI) -> AsyncIterator[None]:
+    # FastAPI runs every sync route in AnyIO's default threadpool, which starts at 40
+    # workers. On a loaded Docker Desktop host each `docker compose ps / down / rm`
+    # subprocess takes several seconds, and delete_lab holds a worker for up to three
+    # minutes inside teardown. One operator with half a dozen labs plus the Launch
+    # dialog's background polling drains those 40 slots in under an hour; new requests
+    # then queue indefinitely and the API looks dead from the outside even though the
+    # process is alive. Lift the ceiling to 200 so a Docker stall can't starve the
+    # request loop.
+    with suppress(Exception):
+        from anyio import to_thread as _to_thread
+
+        _to_thread.current_default_thread_limiter().total_tokens = 200
     create_db_and_tables()
     # Reconcile any builds whose host process died between API restarts.
     # Without this, a lab can sit in `building` forever after a crash.
