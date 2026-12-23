@@ -18,6 +18,7 @@ from __future__ import annotations
 import re
 import subprocess
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -28,6 +29,34 @@ from labforge_schema import LabConfig, ScenarioStory, WalkthroughStep
 class VerifyResult:
     ok: bool
     detail: str
+
+
+def _append_custody(
+    workspace: Path, stage_index: int, step_index: int, step: WalkthroughStep, result: VerifyResult
+) -> None:
+    """Append a timestamped line to the lab's chain-of-custody audit trail.
+
+    One ISO-timestamped line per verify attempt, pass or fail, so a student can download the
+    whole chain at the end of the lab as proof of what they ran, when, and what each step
+    confirmed. The file lives in the lab's workspace (evidence/chain.txt) and is append-only
+    from this process; nothing inside the lab network sees it. We never raise from here: a
+    broken audit trail must not block a legitimate verify.
+    """
+    try:
+        evidence = workspace / "evidence"
+        evidence.mkdir(exist_ok=True)
+        chain = evidence / "chain.txt"
+        line = (
+            f"{datetime.now(timezone.utc).isoformat(timespec='seconds')}"
+            f" stage={stage_index + 1} step={step_index + 1}"
+            f" verdict={'pass' if result.ok else 'fail'}"
+            f" title={step.title!r}"
+            f" detail={result.detail!r}\n"
+        )
+        with chain.open("a", encoding="utf-8") as fh:
+            fh.write(line)
+    except OSError:
+        return
     output: str = ""
 
 
