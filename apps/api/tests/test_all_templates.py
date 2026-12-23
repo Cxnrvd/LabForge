@@ -44,6 +44,8 @@ DOCKER_ONLY_ROLES = {
     "velociraptor-server", "velociraptor-agent",
     # Honeypots: Docker images.
     "cowrie", "dionaea",
+    # Mail, WAF and extra C2: Docker images.
+    "mailserver", "modsec-waf", "sliver-server",
     # linux-kill-chain-phantom teaching stack: both the staged victim and the benign C2 nginx
     # stand-in only ship as container roles.
     "phantom-victim", "benign-c2",
