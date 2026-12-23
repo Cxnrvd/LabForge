@@ -1,9 +1,8 @@
 # Drupal {{ params.core_version }} for a LabForge lab. The official image already ships
-# Apache + PHP; this layer adds composer, drush (the site-install and module tool), git
-# (drush uses it for VCS-shaped downloads), and the sqlite PHP extension so nothing else has
-# to be in the lab. Site-install, module fetch and module enable all run at IMAGE build time
-# so first boot is just Apache coming up (~5 s) instead of 15+ minutes of drush + composer on
-# a slow overlay filesystem.
+# Apache + PHP; this layer adds composer, drush, git, and the sqlite PHP extension so
+# nothing else has to be in the lab. Site-install and module enable run at IMAGE build time
+# so container start is fast; the admin password is set at container start from an env var
+# so no per-node secret is baked into the shared image layer.
 FROM drupal:{{ params.core_version }}-apache
 
 RUN set -eux \
@@ -26,9 +25,10 @@ RUN set -eux \
     && composer require drush/drush{% for m in params.modules %} drupal/{{ m.slug }}{% endfor %} --no-interaction \
     && ln -sf /opt/drupal/vendor/bin/drush /usr/local/bin/drush
 
-# Prepare the web root and run drush site-install at build time. The admin password, email,
-# site name and module list are all baked in from params, so each lab image is already
-# configured for its own node by the time the container starts.
+# Run drush site-install at build time with a build-time placeholder password. The runtime
+# entrypoint rotates it to the node's own password on first start. Keeping the placeholder
+# in the image means the image layer carries no per-node secret and layers can cache across
+# nodes with the same core_version + module list.
 RUN set -eux \
     && mkdir -p /opt/drupal/web/sites/default/private \
     && cp /opt/drupal/web/sites/default/default.settings.php /opt/drupal/web/sites/default/settings.php \
@@ -37,7 +37,7 @@ RUN set -eux \
         --db-url="sqlite://localhost//opt/drupal/web/sites/default/private/drupal.sqlite" \
         site:install standard \
         --account-name={{ params.admin_user | bash_q }} \
-        --account-pass={{ params.admin_pass | bash_q }} \
+        --account-pass="labforge-placeholder" \
         --account-mail="admin@{{ node.config.hostname }}.lab" \
         --site-name={{ params.site_name | bash_q }} \
         --yes \
@@ -45,7 +45,14 @@ RUN set -eux \
 {% for m in params.modules %}
     && drush --root=/opt/drupal/web pm:enable {{ m.slug | bash_q }} --yes \
 {% endfor %}
-    && chown -R www-data:www-data /opt/drupal/web/sites /opt/drupal/vendor
+    && chown -R www-data:www-data /opt/drupal/web/sites
+
+# Chown of /opt/drupal/vendor was 13+ minutes on Docker Desktop/WSL2 overlays for ~30k files
+# and does not help: Apache reads from the vendor dir as root-owned, same as composer left it.
+# Only web/sites needs www-data (sqlite writes, uploads).
+
+COPY entrypoint.sh /usr/local/lib/labforge/entrypoint.sh
+RUN chmod +x /usr/local/lib/labforge/entrypoint.sh
 
 EXPOSE 80
-CMD ["apache2-foreground"]
+ENTRYPOINT ["/usr/local/lib/labforge/entrypoint.sh"]
