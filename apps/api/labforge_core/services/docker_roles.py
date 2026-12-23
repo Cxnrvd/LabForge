@@ -475,6 +475,25 @@ _ROLES: tuple[DockerRole, ...] = (
              "check `ps` for `python3 server.py`, or re-run the lab with the caldera node "
              "removed. Not integration-tested against a live Caldera.",
     ),
+    # Lighter Caldera: source build, access + sandcat plugins only. First boot skips the
+    # stockpile/atomic/training compile step the :latest image is stuck on. Agents enrol
+    # and operations run, but the adversary profiles and ability library are empty; the
+    # operator loads what they need. Use `caldera-lite` in place of `caldera` on
+    # constrained hosts or in CI.
+    DockerRole(
+        "caldera-lite",
+        build_dir="caldera-lite",
+        ports=(8888,),
+        healthcheck=_hc(
+            "python3 -c 'import urllib.request,sys; sys.exit(0 if urllib.request.urlopen(\"http://127.0.0.1:8888/\", timeout=2).status < 500 else 1)'",
+            interval=10, retries=60, start=60,
+        ),
+        note="Source-built Caldera with only the access and sandcat plugins. Open "
+             "http://<host>:8888; credentials print to the container log at first boot "
+             "(docker logs <container> | grep -iE 'red|blue'). Lighter than the mitre/"
+             "caldera:latest image because stockpile, atomic and training are never "
+             "pulled, so the adversary profiles and ability library start empty.",
+    ),
     # ------------------------------------------------------- Network appliance stand-ins
     #
     # The Vagrant path's 'pfsense'/'opnsense' roles are themselves a stand-in (nftables + dnsmasq
