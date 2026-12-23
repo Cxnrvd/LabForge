@@ -336,9 +336,24 @@ def _windows_service(
     if elastic_ip:
         extra_files[f"oem/{host}/setup.ps1"] = windows_oem.setup_ps1(hostname=host, elastic_ip=elastic_ip).encode()
         configs.append({"source": f"oem-{host}-setup", "target": "/oem/setup.ps1", "mode": 0o444})
+    # dockurr/windows (v6.06+) refuses reserved Windows account names in USERNAME with
+    # 'The USERNAME value "Administrator" is reserved for a built-in Windows account'.
+    # Remap the usual suspects to 'labadmin'; dockurr still puts the account in the local
+    # Administrators group, so the lab's own admin-level automation (WinRM, domain join)
+    # keeps working. Templates can keep calling the node's credential "Administrator" in
+    # their docs; only the container-created account name changes.
+    _windows_reserved = {"administrator", "guest", "system", "network", "root", "admin"}
+    guest_username = node.config.credentials.username
+    if guest_username.lower() in _windows_reserved:
+        warnings.append(
+            f"{host}: Windows reserves '{guest_username}' as a built-in account name; "
+            "the dockur/windows container's local admin is created as 'labadmin' instead. "
+            "The lab's own scripts and docs still see the original name in their env files."
+        )
+        guest_username = "labadmin"
     env = {
         "VERSION": _WINDOWS_VERSION[node.config.os.value],
-        "USERNAME": node.config.credentials.username,
+        "USERNAME": guest_username,
         "PASSWORD": node.config.credentials.password,
         "RAM_SIZE": f"{ram // 1024}G" if ram % 1024 == 0 else f"{ram}M",
         "CPU_CORES": str(node.config.cpus),
@@ -571,6 +586,8 @@ def render(
                 service["image"] = primary.image
             if primary.command:
                 service["command"] = [subst(part) for part in primary.command]
+            if primary.entrypoint is not None:
+                service["entrypoint"] = [subst(part) for part in primary.entrypoint]
             role_env = {key: subst(val) for key, val in primary.environment.items()}
             if primary.healthcheck:
                 service["healthcheck"] = dict(primary.healthcheck)
