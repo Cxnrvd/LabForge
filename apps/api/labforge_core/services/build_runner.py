@@ -1669,6 +1669,74 @@ def _with_hints(lines: list[str]) -> list[str]:
     return out
 
 
+# docker buildx wget dot-progress: `#8 4.413  31900K .......... .......... ... 41% 7.29M 4s`.
+# Each log of a slow Dockerfile pull is a few hundred of these and little else, which makes the
+# Logs tab unusable. Pattern is strict: #N timestamp NNNNK dots... NN% rate eta.
+_WGET_DOT_RE = re.compile(
+    r"^(#\d+\s+\d+(?:\.\d+)?\s+)?\s*\d+K[ .]+\d+%\s+[\d.]+[KMG]?\s+\d+[smh]?\s*$"
+)
+# `#8 ...  31900K .......... ...` without the percentage (first/last of the block).
+_WGET_DOT_NO_PCT_RE = re.compile(r"^(#\d+\s+\d+(?:\.\d+)?\s+)?\s*\d+K[ .]+$")
+# Vagrant box download: `box: Progress: 37% (Rate: 11.4M/s, Estimated time remaining: 0:00:12)`.
+_VAGRANT_DL_RE = re.compile(r"Progress:\s+(\d+)%")
+# Compose buildx layer-pull progress a client drew with spinners (`#5 extracting sha256:... 3.1s`).
+_BUILDX_STEP_RE = re.compile(r"^#\d+\s+(?:extracting|resolve|exporting layers|transferring)\s")
+
+
+def _collapse_progress(lines: list[str]) -> list[str]:
+    """Fold a run of download-progress lines into a single `... downloading X%` placeholder.
+
+    The log on disk stays verbatim. Only what the UI tails is collapsed. The algorithm walks
+    once through the chunk, keeps a running counter of consecutive matches, and on the first
+    non-progress line emits one summary line in their place. A reader that polls mid-download
+    sees the latest percentage; the final report (with Mbps and eta) is kept so the reader
+    knows what the collapsed run was.
+    """
+    out: list[str] = []
+    run: list[str] = []
+    last_pct: str | None = None
+
+    def flush() -> None:
+        nonlocal last_pct
+        if not run:
+            return
+        if len(run) <= 2:
+            out.extend(run)
+        else:
+            # Keep the final line, which usually carries the summary (`100% 10.6M=7.0s`), and
+            # prepend one collapsed marker so the UI knows what was folded.
+            marker = f"... folded {len(run) - 1} progress lines"
+            if last_pct is not None:
+                marker += f" (at {last_pct}%)"
+            out.append(marker)
+            out.append(run[-1])
+        run.clear()
+        last_pct = None
+
+    for ln in lines:
+        pct_match: str | None = None
+        if _WGET_DOT_RE.match(ln) or _WGET_DOT_NO_PCT_RE.match(ln):
+            m = re.search(r"(\d+)%", ln)
+            if m:
+                pct_match = m.group(1)
+        else:
+            vm = _VAGRANT_DL_RE.search(ln)
+            if vm:
+                pct_match = vm.group(1)
+            elif _BUILDX_STEP_RE.match(ln):
+                # Not a strict pct match, but still noisy: fold as 'in progress' line.
+                pct_match = ""
+        if pct_match is not None:
+            run.append(ln)
+            if pct_match:
+                last_pct = pct_match
+            continue
+        flush()
+        out.append(ln)
+    flush()
+    return out
+
+
 def read_log_chunk(workspace: Path, since: int = 0, max_bytes: int = 64 * 1024) -> dict:
     """Tail-style read of build.log from byte offset ``since``.
 
@@ -1697,7 +1765,8 @@ def read_log_chunk(workspace: Path, since: int = 0, max_bytes: int = 64 * 1024) 
             chunk_consumed = 0
     else:
         chunk_consumed = len(chunk)
-    lines = _with_hints([ln for ln in text.split("\n") if ln])
+    raw = [ln for ln in text.split("\n") if ln]
+    lines = _with_hints(_collapse_progress(raw))
     return {
         "lines": lines,
         "next_offset": since + chunk_consumed,
