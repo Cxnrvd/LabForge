@@ -38,6 +38,8 @@ DOCKER_ONLY_ROLES = {
     "elastic-agent",
     # Orion stand-in is a container-only teaching role.
     "orion-standin",
+    # VyOS and the proxy family: container-only roles (images).
+    "vyos", "squid", "haproxy", "mitmproxy",
     # linux-kill-chain-phantom teaching stack: both the staged victim and the benign C2 nginx
     # stand-in only ship as container roles.
     "phantom-victim", "benign-c2",
