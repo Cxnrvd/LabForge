@@ -61,6 +61,21 @@ class LabHeartbeat(SQLModel, table=True):
         return json.loads(self.payload_json)
 
 
+class WalkthroughProgress(SQLModel, table=True):
+    """Per-lab walkthrough state: how far the student got, when each step was verified.
+    One row per (lab, stage index, step index). The absence of a row means "not started"."""
+
+    __tablename__ = "walkthrough_progress"
+
+    id: int | None = Field(default=None, primary_key=True)
+    lab_id: int = Field(index=True)
+    stage_index: int
+    step_index: int
+    verified_at: datetime | None = None
+    completed_at: datetime | None = None
+    note: str = Field(default="", sa_column=Column(Text, nullable=False))
+
+
 class AppSettings(SQLModel, table=True):
     """Single-row workspace settings: profile, network and password defaults, NVD key.
 
@@ -142,6 +157,7 @@ def purge_lab_rows(session: Session, lab_id: int) -> None:
 
     session.exec(delete(LabHeartbeat).where(LabHeartbeat.lab_id == lab_id))  # type: ignore[call-overload,arg-type]
     session.exec(delete(EventRecord).where(EventRecord.lab_id == lab_id))  # type: ignore[call-overload,arg-type]
+    session.exec(delete(WalkthroughProgress).where(WalkthroughProgress.lab_id == lab_id))  # type: ignore[call-overload,arg-type]
 
 
 def create_db_and_tables() -> None:

@@ -494,6 +494,35 @@ class DnsConfig(BaseModel):
         return self
 
 
+class WalkthroughStep(BaseModel):
+    """One concrete action in a stage: an instruction, usually with a copyable command
+    and a verify check the lab can run to confirm the step landed."""
+
+    model_config = ConfigDict(extra="forbid")
+    title: str = Field(min_length=1, max_length=120)
+    body: str = Field(default="", max_length=2048)  # markdown, shown as the step's prose
+    # Optional shell command the operator runs. The lab can also run it on their behalf via
+    # POST /walkthrough/run, but the default is copy + paste so the student sees what ran.
+    command: str = Field(default="", max_length=2048)
+    # Which node (hostname) the command runs on. Empty means the operator's own machine.
+    on_node: str = Field(default="", max_length=96)
+    # verify: a check the lab can run. Shape: {"kind": "exec"|"http"|"file"|"log_count",
+    # ...kind-specific fields}. Empty means the step is informational only.
+    verify: dict[str, Any] = Field(default_factory=dict)
+    # Hint shown only when the student asks for it (collapsible in the UI).
+    hint: str = Field(default="", max_length=1024)
+
+
+class WalkthroughArtefact(BaseModel):
+    """A file a stage produces on a lab node. The walkthrough can list them so the student
+    knows what to look for; the lab API can also fetch them for a side-panel preview."""
+
+    model_config = ConfigDict(extra="forbid")
+    path: str = Field(min_length=1, max_length=512)
+    on_node: str = Field(default="", max_length=96)
+    description: str = Field(default="", max_length=512)
+
+
 class ScenarioStage(BaseModel):
     """One act of a Scenario Story. Pinned nodes advance when ``index`` goes live.
 
@@ -511,6 +540,10 @@ class ScenarioStage(BaseModel):
     techniques: list[str] = Field(default_factory=list, max_length=16)
     detect_hint: str = Field(default="", max_length=512)
     expect: list[str] = Field(default_factory=list, max_length=16)  # artefacts/files the student should find
+    # Walkthrough mode: the ordered steps the student follows for this stage. Empty keeps
+    # the stage as a narrative-only Scenario Story (backwards compatible).
+    steps: list[WalkthroughStep] = Field(default_factory=list, max_length=32)
+    artefacts: list[WalkthroughArtefact] = Field(default_factory=list, max_length=16)
 
     @field_validator("techniques")
     @classmethod
@@ -530,6 +563,13 @@ class ScenarioStory(BaseModel):
     slug: str = Field(min_length=1, max_length=64, pattern=r"^[a-z0-9][a-z0-9-]*$")
     headline: str = Field(min_length=1, max_length=120)
     stages: list[ScenarioStage] = Field(min_length=1, max_length=16)
+    # Walkthrough metadata: a story becomes a walkthrough when any stage has steps.
+    # These fields describe the source material the walkthrough was built from and the
+    # operator-side prerequisites. All optional.
+    source_url: str = Field(default="", max_length=512)
+    source_title: str = Field(default="", max_length=256)
+    authors: list[str] = Field(default_factory=list, max_length=16)
+    prerequisites: list[str] = Field(default_factory=list, max_length=16)
 
     @field_validator("stages")
     @classmethod
