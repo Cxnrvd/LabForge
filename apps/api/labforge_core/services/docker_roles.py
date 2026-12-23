@@ -57,6 +57,11 @@ class DockerRole:
     # Full --privileged. Needed for container-in-container runtimes (k3s) where cap_add on its
     # own does not let the container write /dev/kmsg, mount cgroups or adjust OOM scores.
     privileged: bool = False
+    # Compose-level `init:` (docker-init as PID 1). On by default to reap zombies cleanly, but
+    # a runtime that wants to be PID 1 itself and manage its own cgroups — k3s, systemd-in-a-
+    # container — must set this to False, otherwise docker-init blocks the role from moving
+    # processes into its own cgroupv2 tree.
+    use_init: bool = True
     # "key=value" pairs for Compose's per-service `sysctls:` — namespaced kernel settings a
     # container may set for itself without --privileged, e.g. net.ipv4.ip_forward for a role that
     # routes or forwards traffic (pfsense/frr stand-ins).
@@ -290,6 +295,9 @@ _ROLES: tuple[DockerRole, ...] = (
         # as --privileged (same posture as `k3d` and the rancher-desktop docs).
         privileged=True,
         security_opt=("seccomp=unconfined",),
+        # k3s moves processes into its own cgroupv2 tree; docker-init as PID 1 refuses that
+        # and the container exits "cannot enter cgroupv2 ... invalid state". Turn init off.
+        use_init=False,
         healthcheck=_hc("kubectl get --raw=/readyz", interval=10, retries=60, start=30),
         note="Single-node k3s (runs --privileged, same as k3d). Exec in with "
              "`docker exec -it <container> kubectl get nodes`. Not integration-tested against "
