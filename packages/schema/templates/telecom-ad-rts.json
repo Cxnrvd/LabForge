@@ -23,7 +23,6 @@
         "cves": [],
         "roles": [
           "impacket",
-          "bloodhound",
           "crackmapexec",
           "nmap"
         ],
