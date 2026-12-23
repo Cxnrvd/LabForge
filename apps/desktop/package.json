@@ -49,6 +49,7 @@
   },
   "bin": {
     "labforge": "bin/labforge.js",
-    "labforge-atomic": "bin/labforge-atomic.js"
+    "labforge-atomic": "bin/labforge-atomic.js",
+    "labforge-vmnet": "bin/labforge-vmnet.js"
   }
 }
