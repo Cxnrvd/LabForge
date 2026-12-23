@@ -455,10 +455,15 @@ _ROLES: tuple[DockerRole, ...] = (
         # flips ospfd=yes in daemons and writes an area config into frr.conf.
         "frr",
         build_dir="frr",
-        cap_add=("NET_ADMIN",),
+        # zebra's privs_init() calls cap_set_proc() with cap_net_admin + cap_net_raw +
+        # cap_sys_admin and exits on EPERM if any of them is missing. NET_ADMIN alone used to
+        # be enough, but recent zebra (observed on 9.1.1 under Docker Desktop/WSL2) now wants
+        # SYS_ADMIN too or it never starts and the daemon loops on "Failed to start zebra!".
+        cap_add=("NET_ADMIN", "SYS_ADMIN", "NET_RAW"),
         sysctls=("net.ipv4.ip_forward=1",),
         note="FRRouting with zebra + staticd enabled by default; OSPF/BGP/RIP/ISIS off. Exec in "
-             "and run 'vtysh' to configure. 'vtysh -c \"show version\"' works on first boot.",
+             "and run 'vtysh' to configure. 'vtysh -c \"show version\"' and "
+             "'vtysh -c \"show ip route\"' both work on first boot.",
     ),
     # ------------------------------------------------------- Elastic stack
     DockerRole(

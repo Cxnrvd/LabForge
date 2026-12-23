@@ -7,8 +7,11 @@ FROM drupal:{{ params.core_version }}-apache
 RUN set -eux \
     && apt-get update \
     && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-       unzip curl ca-certificates git less sqlite3 \
-    && docker-php-ext-install pdo_sqlite \
+       unzip curl ca-certificates git less sqlite3 pkg-config \
+    && if ! php -m | grep -qi '^pdo_sqlite$'; then \
+           DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends libsqlite3-dev \
+           && docker-php-ext-install pdo_sqlite; \
+       fi \
     && curl -fsSL https://getcomposer.org/installer | php -- --install-dir=/usr/local/bin --filename=composer \
     && composer --version \
     && rm -rf /var/lib/apt/lists/*
