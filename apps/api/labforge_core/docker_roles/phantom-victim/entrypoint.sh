@@ -13,41 +13,38 @@ WAZUH_MANAGER_IP="${WAZUH_MANAGER_IP:-}"
 # Reset the analyst password to whatever the lab picked, so the student can SSH in.
 echo "${LAB_USER}:${LAB_PASS}" | chpasswd 2>/dev/null || true
 
-# Stage 1: persistence. Write /etc/ld.so.preload pointing to a teaching stub, and
-# timestomp it so mtime matches /bin/cp. The stub itself prints a banner on load,
-# so any shell started after it exports an obvious "I was preloaded" line for the
-# student to notice. It is NOT a real preload library.
+# rsyslog turns auth messages into /var/log/auth.log so the agent's localfile tail works.
+/usr/sbin/rsyslogd 2>/dev/null || true
+
+# Stage 1: persistence. Copy the build-time no-op shared object (a real, valid ELF that does
+# nothing) into /usr/local/lib/libaudit.so, point ld.so.preload at it, and timestomp mtime to
+# match /bin/cp. Wazuh FIM on /etc/ld.so.preload and on /usr/local/lib fires; no shell-command
+# noise because the file is a valid ELF.
 plant_stage_1() {
-    cat >/usr/local/lib/libaudit.so <<'EOF'
-# This is a teaching stub, not an ELF file. On a real system this path is where
-# Phantom Dropper writes its compiled PAM-hooking library. A detection rule that
-# fires on changes to /etc/ld.so.preload catches it; so does a file-type check
-# that asks "is this really an ELF?".
-EOF
+    cp /opt/phantom/libaudit-noop.so /usr/local/lib/libaudit.so
+    chmod 644 /usr/local/lib/libaudit.so
     echo "/usr/local/lib/libaudit.so" >/etc/ld.so.preload
     touch -acmr /bin/cp /usr/local/lib/libaudit.so
-    chmod 644 /usr/local/lib/libaudit.so
 }
 
-# Stage 2: credential-harvest hook. Drop a harness that would, in the real attack,
-# be compiled on-box and dlopen'd into sshd. Here we just write the C++ source
-# alongside a README. The detection story is "a g++ source file for a PAM hook
-# appeared under /tmp".
+# Stage 2: credential-harvest hook. Drop C++ source that would, in the real attack, be compiled
+# on-box and dlopen'd into sshd. Here the source itself is the IOC; auditd on execve of g++
+# and gdb is the detection story.
 plant_stage_2() {
     cat >/tmp/libaudit.cpp <<'EOF'
-// Teaching stub: this is what the Phantom Dropper writes to /tmp before
-// compiling with g++ and GDB-attaching to sshd. The real attack hooks
-// pam_authenticate and exfils typed creds. This file is harmless: it defines
-// no symbols, allocates nothing, is never compiled in this lab.
+// Teaching stub: this is what the Phantom Dropper writes to /tmp before compiling with
+// g++ and GDB-attaching to sshd. The real attack hooks pam_authenticate and exfils
+// typed creds. This file is harmless: it defines no symbols, allocates nothing, is
+// never compiled in this lab.
 EOF
     cat >/artefacts/injected-into-pid.txt <<EOF
 pid=$(pgrep -nx sshd 2>/dev/null || echo 0)
 EOF
 }
 
-# Stage 3: beacon. A background process named /usr/bin/python3 -q writes a
-# periodic line to /var/log/phantom.log with the benign "C2" hostname; a
-# detection rule for process-name masquerade or for the log line catches it.
+# Stage 3: beacon. A background process named /usr/bin/python3 -q writes a periodic line to
+# /var/log/phantom.log with the hostname of the lab's benign-c2 container; a detection rule
+# for process-name masquerade, or for the log line, catches it.
 plant_stage_3() {
     (
         exec -a "/usr/bin/python3 -q" sh -c '
@@ -60,21 +57,50 @@ plant_stage_3() {
     disown $! 2>/dev/null || true
 }
 
-# Each stage is a superset of the one before; LABFORGE_STAGE=3 plants everything.
+# Each stage is a superset of the one before.
 if [ "$STAGE" -ge 1 ]; then plant_stage_1; fi
 if [ "$STAGE" -ge 2 ]; then plant_stage_2; fi
 if [ "$STAGE" -ge 3 ]; then plant_stage_3; fi
 
-# auditd for FIM, best-effort (auditd needs CAP_AUDIT_CONTROL which many Docker
-# installs do not grant; we log the failure and keep going).
-service auditd start 2>/dev/null || echo "[phantom-victim] auditd did not start; FIM via wazuh agent still works" >&2
+# auditd is best-effort: it needs CAP_AUDIT_CONTROL which many Docker installs do not grant.
+# When it fails, Wazuh's own syscheck (configured below) still carries the lab.
+service auditd start 2>/dev/null || echo "[phantom-victim] auditd did not start; wazuh FIM still covers the key paths" >&2
 
-# Register with the Wazuh manager if one is on the lab network. This mirrors the
-# ssh-victim role so the SOC side of the workshop gets real alerts.
+# Wazuh agent: enrolment + syscheck for the paths the kill chain touches. Mirrors ssh-victim's
+# pattern (retry-until-authd-accepts) so a cold-start race with the manager does not leave the
+# victim unenrolled.
 if [ -n "$WAZUH_MANAGER_IP" ] && [ -x /var/ossec/bin/agent-auth ]; then
-    /var/ossec/bin/agent-auth -m "$WAZUH_MANAGER_IP" 2>/dev/null || true
+    sed -i "s/<address>.*<\/address>/<address>${WAZUH_MANAGER_IP}<\/address>/" /var/ossec/etc/ossec.conf
+
+    # Realtime FIM on exactly the paths the Phantom kill chain writes to. /etc/ld.so.preload is
+    # a file, so it is watched under /etc with a restrict that avoids pulling in the rest.
+    sed -i 's#</syscheck>#  <directories realtime="yes" check_all="yes" restrict="ld.so.preload$">/etc</directories>\n  <directories realtime="yes" check_all="yes">/usr/local/lib,/tmp</directories>\n  </syscheck>#' \
+        /var/ossec/etc/ossec.conf
+
+    cat >> /var/ossec/etc/ossec.conf <<'CONF'
+
+<ossec_config>
+  <localfile>
+    <log_format>syslog</log_format>
+    <location>/var/log/auth.log</location>
+  </localfile>
+  <localfile>
+    <log_format>syslog</log_format>
+    <location>/var/log/phantom.log</location>
+  </localfile>
+</ossec_config>
+CONF
+
+    for _ in $(seq 1 30); do
+        if /var/ossec/bin/agent-auth -m "$WAZUH_MANAGER_IP" 2>/dev/null; then
+            break
+        fi
+        sleep 2
+    done
     /var/ossec/bin/wazuh-control start 2>/dev/null || true
+else
+    echo "[phantom-victim] WAZUH_MANAGER_IP not set: FIM alerts will not reach a dashboard" >&2
 fi
 
 echo "[phantom-victim] staged at LABFORGE_STAGE=${STAGE}"
-exec /usr/sbin/sshd -D -e
+exec /usr/sbin/sshd -D
