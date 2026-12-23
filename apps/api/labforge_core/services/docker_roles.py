@@ -475,6 +475,80 @@ _ROLES: tuple[DockerRole, ...] = (
              "check `ps` for `python3 server.py`, or re-run the lab with the caldera node "
              "removed. Not integration-tested against a live Caldera.",
     ),
+    # Splunk Enterprise: the free tier (500 MB/day index cap, no auth wall). One container
+    # that is indexer, search head and forwarder receiver all at once. Open http://<host>:8000
+    # for the web UI; the forwarder receiver listens on 9997 for Universal Forwarders, and the
+    # HTTP Event Collector on 8088 for agentless log posts. Credentials: admin + the
+    # SPLUNK_PASSWORD env (defaults to LabForge!2026 for the lab). See `splunk-forwarder` for
+    # the sidecar that ships a victim host's logs here; a Security Onion stack is a composed
+    # template of elastic + kibana + suricata + zeek + friends rather than one role.
+    DockerRole(
+        "splunk-enterprise",
+        image="splunk/splunk:9.3",
+        ports=(8000, 8088, 8089, 9997),
+        environment={
+            "SPLUNK_START_ARGS": "--accept-license",
+            "SPLUNK_PASSWORD": "{password}",
+            # Enable the forwarder receiver and HEC at boot without a human clicking through
+            # the Web UI. These three keys are read by splunk/splunk's ansible bootstrap.
+            "SPLUNK_HEC_TOKEN": "labforge-hec-token",
+            "SPLUNK_ENABLE_LISTEN": "9997",
+            "SPLUNK_ADD": "tcp 9997",
+        },
+        healthcheck=_hc(
+            "curl -skf -u admin:${SPLUNK_PASSWORD:-LabForge!2026} https://127.0.0.1:8089/services/server/info -o /dev/null",
+            interval=15, retries=40, start=120,
+        ),
+        note="Splunk Enterprise free tier (500 MB/day indexer cap). Open http://<host>:8000; "
+             "admin password is the node's `credentials.password`. Forwarder receiver on 9997, "
+             "HEC on 8088 (token labforge-hec-token). First boot pulls ~800 MB and takes 3-5 "
+             "min; the start_period reflects that. Not integration-tested against a live "
+             "Docker engine.",
+    ),
+    # Splunk Universal Forwarder: the sidecar that ships a host's logs to splunk-enterprise.
+    # Tails /var/log and forwards every line to {peer:splunk-enterprise}:9997. Pair this with
+    # ssh-victim or any Linux role when you want the demo to land events in Splunk instead of
+    # Wazuh. The forwarder reads the password from the SPLUNK_PASSWORD env so the sidecar can
+    # authenticate against the receiver with the same credentials as the Enterprise node.
+    DockerRole(
+        "splunk-forwarder",
+        image="splunk/universalforwarder:9.3",
+        environment={
+            "SPLUNK_START_ARGS": "--accept-license",
+            "SPLUNK_PASSWORD": "{password}",
+            "SPLUNK_STANDALONE_URL": "",
+            # Default deployment: forward every line under /var/log to the Enterprise node.
+            "SPLUNK_FORWARD_SERVER": "{peer:splunk-enterprise}:9997",
+            "SPLUNK_FORWARD_SERVER_ARGS": "-method clone",
+        },
+        volumes=("/var/log:/host/var/log:ro",),
+        healthcheck=_hc(
+            "/opt/splunkforwarder/bin/splunk status --accept-license --answer-yes | grep -q 'splunkd is running'",
+            interval=15, retries=20, start=60,
+        ),
+        depends_on=("splunk-enterprise",),
+        note="Universal Forwarder sidecar: ships /var/log to splunk-enterprise:9997. Deploy "
+             "alongside a Linux victim role. Not integration-tested against a live Docker "
+             "engine.",
+    ),
+    # Zeek (network security monitor): the missing Security Onion piece. Reads packets off a
+    # host interface in --listen mode and writes conn.log, dns.log, http.log, ssl.log and the
+    # intel/suspicious logs under /opt/zeek/logs. Pair this with an elastic or splunk role to
+    # get a full Security Onion style stack: elastic + kibana + suricata + zeek + friends,
+    # composed as a template rather than as one role.
+    DockerRole(
+        "zeek",
+        image="zeek/zeek:7.0",
+        command=("zeek", "-i", "eth0", "LogAscii::use_json=T"),
+        cap_add=("NET_ADMIN", "NET_RAW"),
+        healthcheck=_hc(
+            "pgrep -f zeek >/dev/null",
+            interval=10, retries=20, start=20,
+        ),
+        note="Zeek NSM reading packets off eth0 inside the lab network. Writes JSON logs under "
+             "/opt/zeek/logs; mount that out to persist, or ship them via a splunk-forwarder or "
+             "filebeat sidecar. Not integration-tested against a live Docker engine.",
+    ),
     # Lighter Caldera: source build, access + sandcat plugins only. First boot skips the
     # stockpile/atomic/training compile step the :latest image is stuck on. Agents enrol
     # and operations run, but the adversary profiles and ability library are empty; the
