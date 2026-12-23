@@ -267,6 +267,23 @@ export const NodeConfig = z.object({
 });
 export type NodeConfig = z.infer<typeof NodeConfig>;
 
+export const WalkthroughStep = z.object({
+  title: z.string().min(1).max(120),
+  body: z.string().max(2048).default(""),
+  command: z.string().max(2048).default(""),
+  on_node: z.string().max(96).default(""),
+  verify: z.record(z.string(), z.unknown()).default({}),
+  hint: z.string().max(1024).default(""),
+});
+export type WalkthroughStep = z.infer<typeof WalkthroughStep>;
+
+export const WalkthroughArtefact = z.object({
+  path: z.string().min(1).max(512),
+  on_node: z.string().max(96).default(""),
+  description: z.string().max(512).default(""),
+});
+export type WalkthroughArtefact = z.infer<typeof WalkthroughArtefact>;
+
 export const ScenarioStage = z.object({
   index: z.number().int().min(0).max(32),
   title: z.string().min(1).max(96),
@@ -274,6 +291,8 @@ export const ScenarioStage = z.object({
   techniques: z.array(z.string().regex(/^T\d{4}(\.\d{3})?$/)).max(16).default([]),
   detect_hint: z.string().max(512).default(""),
   expect: z.array(z.string()).max(16).default([]),
+  steps: z.array(WalkthroughStep).max(32).default([]),
+  artefacts: z.array(WalkthroughArtefact).max(16).default([]),
 });
 export type ScenarioStage = z.infer<typeof ScenarioStage>;
 
@@ -281,6 +300,10 @@ export const ScenarioStory = z.object({
   slug: z.string().min(1).max(64).regex(/^[a-z0-9][a-z0-9-]*$/),
   headline: z.string().min(1).max(120),
   stages: z.array(ScenarioStage).min(1).max(16),
+  source_url: z.string().max(512).default(""),
+  source_title: z.string().max(256).default(""),
+  authors: z.array(z.string()).max(16).default([]),
+  prerequisites: z.array(z.string()).max(16).default([]),
 });
 export type ScenarioStory = z.infer<typeof ScenarioStory>;
 
