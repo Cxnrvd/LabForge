@@ -293,7 +293,9 @@ _ROLES: tuple[DockerRole, ...] = (
     # to, so the learner points at k3s and ends up with the full Goat catalogue.
     DockerRole(
         "kubernetes-goat",
-        image="bitnami/kubectl:1.30.6",
+        # Bitnami pulled their versioned tags from docker.io/bitnami in late 2026; the
+        # legacy mirror keeps them. Pinned to 1.30.6 so the client matches the k3s node.
+        image="bitnamilegacy/kubectl:1.30.6",
         command=(
             "sh",
             "-c",

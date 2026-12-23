@@ -682,7 +682,10 @@ def build_status(
         # Allow promotion FROM failed too — a prior status poll may have
         # written `failed` before all VMs finished hand-shake.
         new_status = "partial"
-    elif snap["phase"] in ("failed", "aborted") and lab.status == "building":
+    elif snap["phase"] in ("failed", "aborted") and lab.status in ("building", "partial", "running"):
+        # Promote FROM partial/running too: an image-pull failure for one service can leave
+        # earlier ones running, which otherwise kept the lab stuck on partial or running
+        # even after the build exited non-zero.
         new_status = "failed"
     elif snap["phase"] == "unknown" and lab.status == "building":
         # No pid file, no exit sentinel: the shim never got as far as writing either (a
