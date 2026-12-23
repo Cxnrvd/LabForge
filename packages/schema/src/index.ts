@@ -258,8 +258,31 @@ export const NodeConfig = z.object({
   // Only meaningful alongside a desktop environment (e.g. the
   // "desktop-xfce" role) — on its own it just shows an empty console.
   gui: z.boolean().default(false),
+  // Scenario Story hooks. attack_stage pins this node to a stage in the lab's
+  // narrative; the compose generator exports it as LABFORGE_STAGE=N and staged
+  // roles key off it at boot. attack_role is a semantic hint for the ATT&CK
+  // overlay (victim, attacker, c2, observer).
+  attack_stage: z.number().int().min(0).max(32).nullable().optional(),
+  attack_role: z.enum(["victim", "attacker", "c2", "observer"]).nullable().optional(),
 });
 export type NodeConfig = z.infer<typeof NodeConfig>;
+
+export const ScenarioStage = z.object({
+  index: z.number().int().min(0).max(32),
+  title: z.string().min(1).max(96),
+  narrative: z.string().max(1024).default(""),
+  techniques: z.array(z.string().regex(/^T\d{4}(\.\d{3})?$/)).max(16).default([]),
+  detect_hint: z.string().max(512).default(""),
+  expect: z.array(z.string()).max(16).default([]),
+});
+export type ScenarioStage = z.infer<typeof ScenarioStage>;
+
+export const ScenarioStory = z.object({
+  slug: z.string().min(1).max(64).regex(/^[a-z0-9][a-z0-9-]*$/),
+  headline: z.string().min(1).max(120),
+  stages: z.array(ScenarioStage).min(1).max(16),
+});
+export type ScenarioStory = z.infer<typeof ScenarioStory>;
 
 export const Position = z.object({
   x: z.number(),
@@ -391,6 +414,9 @@ export const LabConfig = z.object({
   // Optional catalog metadata for the Templates gallery.
   category: z.string().max(64).nullable().optional(),
   difficulty: z.enum(["beginner", "intermediate", "advanced"]).nullable().optional(),
+  // Scenario Story: the staged narrative over the top of the topology. See
+  // docs/design/canvas-attack-paths.md for the composer UX.
+  story: ScenarioStory.nullable().optional(),
 });
 export type LabConfig = z.infer<typeof LabConfig>;
 

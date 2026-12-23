@@ -1,0 +1,13 @@
+This directory holds teaching artefacts for the Phantom Dropper / libaudit.so
+kill-chain workshop. Nothing here is malware. Every file is a benign stub
+whose only job is to make a real-world detection fire: a Wazuh FIM alert on
+/etc/ld.so.preload, an auditd rule on writes to /usr/local/lib/libaudit.so,
+a process-name anomaly on `python3 -q`, and so on.
+
+The staged provisioning is driven by LABFORGE_STAGE in the node's env:
+  LABFORGE_STAGE=1  only persistence (preload file, timestomp)
+  LABFORGE_STAGE=2  persistence + credential-harvest source dropped to /tmp
+  LABFORGE_STAGE=3  the above + a masqueraded python3 beacon process
+
+If you are a student: grep /etc, look at `ls -lt`, and compare the inode
+change times against the file mtimes. Everything you need to find is on disk.

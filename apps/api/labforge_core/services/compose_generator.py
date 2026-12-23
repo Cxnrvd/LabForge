@@ -192,6 +192,13 @@ def _env_text(node: TopologyNode, role_env: dict[str, str], roles_label: str) ->
         f"LABFORGE_USER={node.config.credentials.username}",
         f"LABFORGE_PASSWORD={node.config.credentials.password}",
     ]
+    # Scenario Story hook. A staged role reads LABFORGE_STAGE at boot (and advances
+    # when /var/ossec/labforge-stage changes). Unstaged nodes get LABFORGE_STAGE=-1
+    # so role scripts can still read the var without an `[ -n ]` guard.
+    stage = node.config.attack_stage if node.config.attack_stage is not None else -1
+    lines.append(f"LABFORGE_STAGE={stage}")
+    if node.config.attack_role:
+        lines.append(f"LABFORGE_ATTACK_ROLE={node.config.attack_role}")
     lines.extend(f"{key}={value}" for key, value in role_env.items())
     return "\n".join(lines) + "\n"
 

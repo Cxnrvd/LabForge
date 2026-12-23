@@ -1,0 +1,43 @@
+{
+  "slug": "phantom-postmortem",
+  "title": "Phantom Postmortem",
+  "description": "A SOC walks the morning after a userland-rootkit hit on a finance-adjacent Linux server. The vendor that re-entered has a signed contract and good standing. The team decides what to say, what to preserve, and what to change about the vendor path before next week.",
+  "prompts": [
+    "Who owns the call to lock out the vendor's jump account, and what is the SLA cost of getting it wrong?",
+    "Which single piece of evidence most changes the story if it is lost?",
+    "What do we tell the vendor's own security team, and in what order?"
+  ],
+  "messages": [
+    {
+      "title": "07:42 First FIM alert",
+      "body": "The Wazuh dashboard fires a rule.description 'Integrity: new file in /etc' for /etc/ld.so.preload on lin-fin-04. On-call sees it two minutes later. The host was last touched by the vendor jump account at 23:17 the night before.",
+      "at": 0
+    },
+    {
+      "title": "07:58 Timestomp noticed",
+      "body": "A junior analyst points out that /usr/local/lib/libaudit.so has the same mtime as /bin/cp to the second. ctime is 23:19 last night. The analyst asks whether 'find -mtime -3' triage would have missed it; the senior says yes, and so would their old script.",
+      "at": 960
+    },
+    {
+      "title": "08:20 PAM hook source",
+      "body": "Scrolling /tmp turns up libaudit.cpp with the string 'pam_authenticate' in it. The file is 09:04 (today) mtime; auditd log shows no g++ execve on this host in the past hour, so compilation did not happen here. The analyst wonders where it did.",
+      "at": 2280
+    },
+    {
+      "title": "08:47 Beacon noticed",
+      "body": "ps -ef on lin-fin-04 lists '/usr/bin/python3 -q' with PPID 1 and no file descriptors on any python module. /var/log/phantom.log shows a 30-second beacon to 'login.thegov.win' for about 90 minutes before the FIM alert.",
+      "at": 3900
+    },
+    {
+      "title": "09:15 Vendor response",
+      "body": "The vendor's security contact replies to last night's heads-up. They confirm the jump account was used but say the operator was in a different city at the time. They ask for the ld.so.preload content and the beacon domain; your legal lead is unsure whether to send either before a written preservation request.",
+      "at": 5580
+    },
+    {
+      "title": "09:51 Second host",
+      "body": "A second Linux server, lin-fin-07, surfaces the same /etc/ld.so.preload content. It was not touched by the vendor account; its last admin login was your own IR lead at 06:04.",
+      "at": 7740
+    }
+  ],
+  "duration_minutes": 60
+}

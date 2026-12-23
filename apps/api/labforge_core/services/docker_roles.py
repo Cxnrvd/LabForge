@@ -227,13 +227,17 @@ _ROLES: tuple[DockerRole, ...] = (
         note="Not integration-tested against a live Docker engine.",
     ),
     DockerRole(
+        # Built from docker_roles/wazuh-manager/: the only thing the shim does is rewrite the
+        # image's hardcoded filebeat.yml password to {password} before the stock /init launches
+        # filebeat. Without this the shipper 401s against the indexer (whose admin hash
+        # wazuh-secadmin already moved to {password}) and no alerts ever reach wazuh-alerts-*.
         "wazuh-manager",
-        image="wazuh/wazuh-manager:4.9.0",
+        build_dir="wazuh-manager",
         ports=(1514, 1515),
         environment={
             "INDEXER_URL": "https://{peer:wazuh-indexer}:9200",
             "INDEXER_USERNAME": "admin",
-            "INDEXER_PASSWORD": "admin",
+            "INDEXER_PASSWORD": "{password}",
             "FILEBEAT_SSL_VERIFICATION_MODE": "none",
         },
         # It waits for the wazuh-db socket (which shows up minutes after authd, and agents that register
@@ -549,6 +553,33 @@ _ROLES: tuple[DockerRole, ...] = (
         note="SSH brute-force target for the account-compromise-chain lab. No volume is attached "
              "on purpose: 'resetting' this lab for a re-run is `docker compose up -d "
              "--force-recreate ssh-victim`, which starts from this same image, not a saved disk.",
+    ),
+    DockerRole(
+        # Ubuntu victim seeded with the detectable side effects of the Phantom Dropper /
+        # libaudit.so kill chain, keyed off LABFORGE_STAGE. Teaching artefacts only; no real
+        # malware ships in the image. Reads WAZUH_MANAGER_IP and enrols an agent when a Wazuh
+        # manager is on the lab network, so FIM on /etc/ld.so.preload reaches the dashboard.
+        "phantom-victim",
+        build_dir="phantom-victim",
+        environment={"WAZUH_MANAGER_IP": "{peer_ip:wazuh-manager}", "C2_HOST": "{peer:benign-c2}"},
+        ports=(22,),
+        depends_on=("wazuh-manager",),
+        verified=False,
+        note="Seeded Ubuntu for the linux-kill-chain-phantom workshop. Attack artefacts are "
+             "staged by LABFORGE_STAGE on the topology node (1=persistence, 2=+credential hook "
+             "source, 3=+masqueraded beacon).",
+    ),
+    DockerRole(
+        # Benign nginx that stands in as the attacker's C2. Serves one static file ("thanks for
+        # beaconing, student") on port 80. The point is to give the student something to find in
+        # outbound logs, not to run real C2 code.
+        "benign-c2",
+        image="nginx:1.27.2",
+        ports=(80,),
+        publish_to_host=False,
+        verified=False,
+        note="Teaching C2 stand-in for the linux-kill-chain-phantom workshop. Benign; no "
+             "payload. The victim beacons to this service name.",
     ),
     DockerRole(
         "fakenet",

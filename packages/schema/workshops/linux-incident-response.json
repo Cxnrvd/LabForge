@@ -1,0 +1,9 @@
+{
+  "slug": "linux-incident-response",
+  "name": "Linux Incident Response",
+  "description": "A half-day arc built around the Phantom Dropper / libaudit.so userland rootkit kill chain. Students stand up the SIEM, find the planted artefacts in the right order, then finish on a DFIR follow-up lab that walks the host from preservation to report.",
+  "items": [
+    {"kind": "template", "ref": "linux-kill-chain-phantom"},
+    {"kind": "template", "ref": "dfir-lab"}
+  ]
+}

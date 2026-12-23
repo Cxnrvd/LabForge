@@ -279,6 +279,13 @@ class NodeConfig(BaseModel):
     # Only meaningful alongside a desktop environment (e.g. the
     # "desktop-xfce" role) — on its own it just shows an empty console.
     gui: bool = Field(default=False)
+    # Scenario Story hooks: pin this node to a stage in the lab's narrative. A
+    # staged role reads LABFORGE_STAGE at boot (and on every /var/ossec/labforge-stage
+    # file write) to decide which artifacts to plant, which processes to spawn and
+    # which detections to make visible. ``attack_role`` is a semantic hint only; the
+    # ATT&CK overlay uses it to colour the node (victim, attacker, c2, observer).
+    attack_stage: Optional[int] = Field(default=None, ge=0, le=32)
+    attack_role: Optional[Literal["victim", "attacker", "c2", "observer"]] = None
 
     @field_validator("ip")
     @classmethod
@@ -487,6 +494,54 @@ class DnsConfig(BaseModel):
         return self
 
 
+class ScenarioStage(BaseModel):
+    """One act of a Scenario Story. Pinned nodes advance when ``index`` goes live.
+
+    The build runner writes ``/var/ossec/labforge-stage`` into each staged container at
+    boot; a role's entrypoint reads that file to decide which artifacts to plant. The
+    lab API advances the stage via POST /api/v1/labs/{id}/story/advance, which bumps the
+    index on every attack_stage node. Techniques are ATT&CK ids; the UI renders them as
+    chips on the stage card.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+    index: int = Field(ge=0, le=32)
+    title: str = Field(min_length=1, max_length=96)
+    narrative: str = Field(default="", max_length=1024)
+    techniques: list[str] = Field(default_factory=list, max_length=16)
+    detect_hint: str = Field(default="", max_length=512)
+    expect: list[str] = Field(default_factory=list, max_length=16)  # artefacts/files the student should find
+
+    @field_validator("techniques")
+    @classmethod
+    def _validate_techniques(cls, v: list[str]) -> list[str]:
+        out: list[str] = []
+        for t in v:
+            if not _TECHNIQUE_RE.match(t):
+                raise ValueError(f"Technique must look like T1234 or T1234.001 (got {t!r})")
+            out.append(t)
+        return out
+
+
+class ScenarioStory(BaseModel):
+    """The staged narrative attached to a LabConfig. One per topology."""
+
+    model_config = ConfigDict(extra="forbid")
+    slug: str = Field(min_length=1, max_length=64, pattern=r"^[a-z0-9][a-z0-9-]*$")
+    headline: str = Field(min_length=1, max_length=120)
+    stages: list[ScenarioStage] = Field(min_length=1, max_length=16)
+
+    @field_validator("stages")
+    @classmethod
+    def _unique_indices(cls, v: list["ScenarioStage"]) -> list["ScenarioStage"]:
+        seen: set[int] = set()
+        for s in v:
+            if s.index in seen:
+                raise ValueError(f"Duplicate stage index {s.index}")
+            seen.add(s.index)
+        return v
+
+
 class LabConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
     id: str = Field(default_factory=lambda: str(uuid.uuid4()))
@@ -510,6 +565,11 @@ class LabConfig(BaseModel):
     # these fields still load unchanged.
     category: Optional[str] = Field(default=None, max_length=64)
     difficulty: Optional[Literal["beginner", "intermediate", "advanced"]] = None
+    # Scenario Story: the staged narrative over the top of the topology. Pins
+    # attack_stage'd nodes to a timeline of reveals (plant the preload file, inject the
+    # library, beacon to C2), each stage carrying the ATT&CK techniques it realises and
+    # the hints the UI shows the student. Empty on topologies without a story.
+    story: Optional["ScenarioStory"] = None
 
     @field_validator("network_cidr")
     @classmethod
