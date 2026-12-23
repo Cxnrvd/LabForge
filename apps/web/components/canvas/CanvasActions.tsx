@@ -8,6 +8,7 @@ import {
   useShortcut,
 } from "@/lib/shortcuts";
 import {
+  BookOpen,
   CheckCircle2,
   Download,
   FileJson,
@@ -26,6 +27,7 @@ import { useCanvasActions } from "@/components/canvas/use-canvas-actions";
 import { CanvasClipboard } from "@/components/canvas/use-canvas-clipboard";
 import { ExportDiagramDialog } from "@/components/canvas/ExportDiagramDialog";
 import { ImportDialog } from "@/components/canvas/ImportDialog";
+import { ScenarioStoryDialog } from "@/components/canvas/ScenarioStoryDialog";
 import { StartFromTemplateDialog } from "@/components/canvas/StartFromTemplateDialog";
 import { TopologyMetaPopover } from "@/components/canvas/TopologyMetaPopover";
 import { Button } from "@/components/ui/button";
@@ -51,6 +53,7 @@ export function CanvasActions(): React.ReactElement {
   const [importing, setImporting] = React.useState(false);
   const [exportingDiagram, setExportingDiagram] = React.useState(false);
   const [pickingTemplate, setPickingTemplate] = React.useState(false);
+  const [editingStory, setEditingStory] = React.useState(false);
 
   // Shortcuts are rebindable in Settings. Undo and redo stay out of text fields.
   const paletteCombo = useComboLabel("palette");
@@ -107,6 +110,10 @@ export function CanvasActions(): React.ReactElement {
             <DropdownMenuItem onSelect={() => setPickingTemplate(true)}>
               <FileStack className="h-4 w-4" />
               Start from a template…
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => setEditingStory(true)}>
+              <BookOpen className="h-4 w-4" />
+              Scenario Story…
             </DropdownMenuItem>
             <DropdownMenuItem
               onSelect={() => void a.save()}
@@ -195,6 +202,7 @@ export function CanvasActions(): React.ReactElement {
       <ImportDialog open={importing} onClose={() => setImporting(false)} />
       <ExportDiagramDialog open={exportingDiagram} onClose={() => setExportingDiagram(false)} />
       <StartFromTemplateDialog open={pickingTemplate} onClose={() => setPickingTemplate(false)} />
+      <ScenarioStoryDialog open={editingStory} onClose={() => setEditingStory(false)} />
       <CanvasClipboard />
     </div>
   );
