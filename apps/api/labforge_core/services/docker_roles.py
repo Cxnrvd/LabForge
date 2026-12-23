@@ -667,19 +667,21 @@ _ROLES: tuple[DockerRole, ...] = (
         note="Squid forward proxy on 3128 with the image's default allow-local ACL. Point a "
              "client's http_proxy at it for egress-filtering labs. Not integration-tested.",
     ),
-    # HAProxy: reverse proxy and load balancer. The default config forwards :80 to the first
-    # backend you add; mostly a reverse-proxy stand-in for public-service labs.
+    # HAProxy: reverse proxy and load balancer. Built from a build_dir that ships a minimal
+    # haproxy.cfg (frontend :80 -> backend "app" at backend:80, plus a stats page on 8404);
+    # the official haproxy image ships no config and exits 1 at start without one. Students
+    # override by mounting their own haproxy.cfg over /usr/local/etc/haproxy/haproxy.cfg.
     DockerRole(
         "haproxy",
-        image="haproxy:2.9-alpine",
+        build_dir="haproxy",
         ports=(80, 8404),
         healthcheck=_hc(
-            "nc -z localhost 80 || exit 1",
+            "nc -z localhost 8404 || exit 1",
             interval=10, retries=10, start=15,
         ),
-        note="HAProxy 2.9 reverse proxy. Default config listens on :80 and exposes stats on "
-             "/:8404/stats. Drop a haproxy.cfg over /usr/local/etc/haproxy/haproxy.cfg to steer "
-             "traffic. Not integration-tested.",
+        note="HAProxy 2.9 reverse proxy. Minimal config: frontend :80 -> backend 'app' at "
+             "backend:80; stats on /:8404/stats, no auth. Override by mounting your own "
+             "haproxy.cfg over /usr/local/etc/haproxy/haproxy.cfg.",
     ),
     # Mitmproxy in web-mode: a headless MITM proxy with a browser UI on :8081. Good for the
     # attacker-tool side of a man-in-the-middle teaching lab. CA cert at ~/.mitmproxy in-
@@ -732,10 +734,22 @@ _ROLES: tuple[DockerRole, ...] = (
         "cowrie",
         image="cowrie/cowrie:latest",
         ports=(2222, 2223),
-        healthcheck=_hc(
-            "nc -z localhost 2222",
-            interval=10, retries=20, start=20,
-        ),
+        # cowrie/cowrie:latest ships no /bin/sh (distroless-ish). A CMD-SHELL healthcheck
+        # fails with "exec: /bin/sh: no such file or directory" and the container shows as
+        # unhealthy forever. Run python3 directly as the healthcheck argv, which the image
+        # does have.
+        healthcheck={
+            "test": [
+                "CMD",
+                "python3",
+                "-c",
+                "import socket; socket.create_connection(('127.0.0.1', 2222), timeout=2).close()",
+            ],
+            "interval": "15s",
+            "timeout": "5s",
+            "retries": 30,
+            "start_period": "90s",
+        },
         volumes=("cowrie-data:/cowrie/cowrie-git/var",),
         note="Cowrie SSH/Telnet honeypot. 2222 and 2223 by default; remap to 22/23 in your "
              "topology for a convincing exposure. Logs + TTY recordings persist to cowrie-data. "

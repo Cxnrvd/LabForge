@@ -89,30 +89,30 @@
         "steps": [
           {
             "title": "nmap both honeypots",
-            "body": "From the attacker, scan the two honeypots. Cowrie's SSH should show up on 2222; Dionaea should show the SMB/FTP/HTTP cluster.",
-            "command": "nmap -p 2222,2223,21,80,443,445 cowrie dionaea",
+            "body": "From the attacker, scan the two honeypots. Cowrie's SSH should show up on 2222; Dionaea should show the SMB/FTP/HTTP cluster. If the scan says 2222 is closed, cowrie may not be ready yet (90 s start period); wait and retry.",
+            "command": "nmap -Pn -p 2222,2223,21,80,443,445 cowrie dionaea",
             "on_node": "attacker",
-            "verify": {"kind": "exec", "command": "nmap -p 2222 cowrie 2>/dev/null | grep -q 'open'", "on_node": "attacker"},
-            "hint": ""
+            "verify": {"kind": "exec", "command": "python3 -c \"import socket;s=socket.create_connection(('cowrie',2222),timeout=5);s.close();print('ok')\"", "on_node": "attacker"},
+            "hint": "The verify opens a real TCP connection to cowrie:2222 so a 'closed' nmap result and a passing verify tell you cowrie is up but behind a stateful rule."
           }
         ],
         "artefacts": []
       },
       {
         "index": 2,
-        "title": "Brute-force the Cowrie SSH honeypot",
-        "narrative": "Hydra against a short password list. Cowrie accepts a configurable set of credentials (its default allows a lot) and records every command typed in the fake shell. Every attempt lands in /cowrie/cowrie-git/var/log/cowrie/cowrie.json.",
-        "techniques": ["T1110.001"],
-        "detect_hint": "Thousands of accepted logins from one source IP in the cowrie.json log is the teaching signal; in a real lab this would alert in your SIEM.",
-        "expect": ["cowrie.json carries login events"],
+        "title": "Log in to the Cowrie SSH honeypot",
+        "narrative": "Cowrie's default config accepts any login with a short list of common passwords and drops the attacker into a fake shell. Use one credential (no brute-force) to land, run a couple of commands, and leave. Every keystroke is recorded in Cowrie's TTY session file.",
+        "techniques": ["T1021.004"],
+        "detect_hint": "A successful SSH login on an internal-only service, followed by a command, is a teaching signal; the cowrie.json log carries one JSON line per event and is the gold evidence.",
+        "expect": ["attacker gets Cowrie's fake shell prompt"],
         "steps": [
           {
-            "title": "Hydra pass",
-            "body": "Run hydra against cowrie:2222 with a tiny password list. Expect at least one login to succeed (Cowrie's default accepts most).",
-            "command": "echo -e 'root\\nadmin\\nuser' > /tmp/users.txt && echo -e 'root\\n123456\\npassword\\nadmin' > /tmp/passwords.txt && hydra -L /tmp/users.txt -P /tmp/passwords.txt -t 2 -s 2222 ssh://cowrie || true",
+            "title": "sshpass one shot",
+            "body": "Log in once with sshpass + ssh (the Kali image has both after 112a7ae017b1), run `id` and `exit`. No password lists, no brute-force; Cowrie's default accepts root/root.",
+            "command": "sshpass -p root ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -p 2222 root@cowrie 'id; uname -a; exit'",
             "on_node": "attacker",
-            "verify": {"kind": "exec", "command": "grep -c 'cowrie.login.success' /cowrie/cowrie-git/var/log/cowrie/cowrie.json 2>/dev/null | grep -v '^0$'", "on_node": "cowrie"},
-            "hint": "Hydra's output lists any credential it finds. Cowrie's default config accepts many root passwords."
+            "verify": {"kind": "exec", "command": "sshpass -p root ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=5 -p 2222 root@cowrie 'echo labforge_honeypot_ok' 2>/dev/null | grep -q labforge_honeypot_ok", "on_node": "attacker"},
+            "hint": "If this errors with 'Connection refused', cowrie is still starting (first boot is ~90 s). Retry after a minute."
           }
         ],
         "artefacts": [
@@ -128,12 +128,12 @@
         "expect": ["a file lands in /opt/dionaea/var/lib/dionaea/binaries"],
         "steps": [
           {
-            "title": "FTP upload",
-            "body": "Send a small file to Dionaea over FTP. Dionaea answers as an open FTP server and keeps every upload as a sample.",
-            "command": "echo 'labforge payload' > /tmp/payload.txt && (echo 'open dionaea 21'; echo 'user anonymous anonymous'; echo 'put /tmp/payload.txt'; echo 'bye') | ftp -n || true",
+            "title": "curl upload",
+            "body": "Send a small file to Dionaea over FTP with curl (no ftp client needed). Dionaea answers as an open FTP server and keeps every upload as a sample.",
+            "command": "echo 'labforge payload' > /tmp/payload.txt && curl -s --max-time 10 -T /tmp/payload.txt ftp://anonymous:anonymous@dionaea/payload.txt || true",
             "on_node": "attacker",
-            "verify": {"kind": "exec", "command": "ls /opt/dionaea/var/lib/dionaea/binaries 2>/dev/null | head -1", "on_node": "dionaea"},
-            "hint": "If the attacker container is missing the ftp client, swap to curl -T /tmp/payload.txt ftp://anonymous:anonymous@dionaea/payload.txt."
+            "verify": {"kind": "exec", "command": "find /opt/dionaea/var/lib/dionaea/binaries -type f 2>/dev/null | head -1 | grep -q .", "on_node": "dionaea"},
+            "hint": "Dionaea renames every upload to its SHA1 under /opt/dionaea/var/lib/dionaea/binaries, so the file name you uploaded is not what you will find there."
           }
         ],
         "artefacts": [
