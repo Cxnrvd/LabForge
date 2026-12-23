@@ -231,8 +231,19 @@ def _cidrs_in(topo: LabConfig) -> list[str]:
     return out
 
 
-def remap_topology(topo: LabConfig, platform: str | None = None) -> tuple[LabConfig, RemapPlan]:
+def remap_topology(
+    topo: LabConfig,
+    platform: str | None = None,
+    *,
+    overrides: dict[str, str] | None = None,
+) -> tuple[LabConfig, RemapPlan]:
     """Rewrite static IPs so the topology fits the host's existing vmnets.
+
+    ``overrides`` is an optional ``{template_cidr: vmnet_name}`` map the operator can
+    supply through the CLI (``--map 192.168.150.0/24=vmnet2``) when they want to pin a
+    template network to a specific adapter instead of letting the auto-picker choose.
+    An override that names an unknown vmnet, or one whose prefix length does not match,
+    raises :class:`RemapFailed` with a plan.warnings entry that names the mismatch.
 
     No-op on providers other than vmware_desktop/vmware. When every template network
     already fits a host vmnet exactly, the topology is returned unchanged with an empty
@@ -247,17 +258,43 @@ def remap_topology(topo: LabConfig, platform: str | None = None) -> tuple[LabCon
         # fail with its own clearer message about the missing utility.
         return topo, RemapPlan()
 
+    by_name = {n.name: n for n in host_nets}
     mappings: list[NetworkMap] = []
     unmapped: list[str] = []
+    warnings: list[str] = []
     used: set[str] = set()
-    seen_already: dict[str, HostVmnet] = {}
 
     for cidr in _cidrs_in(topo):
-        # A template net that already matches a host vmnet exactly keeps its address: there
-        # is nothing to rewrite on that leg.
-        exact = next((n for n in host_nets if n.cidr == cidr), None)
+        override_name = (overrides or {}).get(cidr)
+        if override_name is not None:
+            host_net = by_name.get(override_name)
+            if host_net is None:
+                warnings.append(f"--map override for {cidr} names {override_name}, which does not exist on this host")
+                unmapped.append(cidr)
+                continue
+            try:
+                template = ipaddress.IPv4Network(cidr, strict=False)
+            except (ipaddress.AddressValueError, ValueError):
+                unmapped.append(cidr)
+                continue
+            if host_net.prefix != template.prefixlen:
+                warnings.append(
+                    f"--map override for {cidr} names {override_name} (/{host_net.prefix}); "
+                    f"prefix lengths must match"
+                )
+                unmapped.append(cidr)
+                continue
+            if host_net.name in used:
+                warnings.append(f"--map override for {cidr} names {override_name}, which is already taken by another leg")
+                unmapped.append(cidr)
+                continue
+            used.add(host_net.name)
+            mappings.append(NetworkMap(template_cidr=cidr, host_cidr=host_net.cidr, host_vmnet=host_net.name, network_type=host_net.role))
+            continue
+
+        # No override: existing match wins, then auto-pick.
+        exact = next((n for n in host_nets if n.cidr == cidr and n.name not in used), None)
         if exact is not None:
-            seen_already[cidr] = exact
             used.add(exact.name)
             mappings.append(NetworkMap(template_cidr=cidr, host_cidr=exact.cidr, host_vmnet=exact.name, network_type=exact.role))
             continue
@@ -268,7 +305,7 @@ def remap_topology(topo: LabConfig, platform: str | None = None) -> tuple[LabCon
         used.add(chosen.name)
         mappings.append(NetworkMap(template_cidr=cidr, host_cidr=chosen.cidr, host_vmnet=chosen.name, network_type=chosen.role))
 
-    plan = RemapPlan(mappings=tuple(mappings), unmapped=tuple(unmapped))
+    plan = RemapPlan(mappings=tuple(mappings), unmapped=tuple(unmapped), warnings=tuple(warnings))
     if unmapped:
         raise RemapFailed(plan)
 
