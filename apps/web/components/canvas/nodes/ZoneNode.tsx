@@ -71,13 +71,18 @@ export function ZoneNode({ data, selected, width, height }: NodeProps) {
   };
 
   return (
-    <div className="relative h-full w-full">
+    // pointer-events-none on the outer wrapper lets clicks inside the zone's bounds fall
+    // through to any topology node drawn on top (previously the zone's interior absorbed
+    // the first click, so clicking a node inside the Perimeter selected the zone instead).
+    // The SVG border, the label and the NodeResizer handles re-enable pointer events so
+    // the zone itself stays selectable and resizable.
+    <div className="relative h-full w-full pointer-events-none">
       <NodeResizer
         isVisible={selected ?? false}
         minWidth={120}
         minHeight={80}
-        handleClassName="!h-2.5 !w-2.5 !rounded-sm !bg-background !border !border-foreground"
-        lineClassName="!border-foreground/60"
+        handleClassName="!h-2.5 !w-2.5 !rounded-sm !bg-background !border !border-foreground !pointer-events-auto"
+        lineClassName="!border-foreground/60 !pointer-events-auto"
       />
       <svg className="absolute inset-0 h-full w-full overflow-visible" viewBox={`0 0 ${w} ${h}`} aria-hidden="true">
         <path
@@ -88,10 +93,11 @@ export function ZoneNode({ data, selected, width, height }: NodeProps) {
           strokeOpacity={selected ? 1 : 0.8}
           strokeWidth={selected ? 2 : 1}
           strokeDasharray="5 4"
+          style={{ pointerEvents: "visibleStroke" }}
         />
       </svg>
 
-      <div className="absolute z-10 flex items-center gap-1.5" style={{ left: off.left, top: off.top }}>
+      <div className="pointer-events-auto absolute z-10 flex items-center gap-1.5" style={{ left: off.left, top: off.top }}>
         {editing ? (
           <Input
             autoFocus

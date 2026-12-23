@@ -70,7 +70,13 @@ export function ScenarioStoryDialog({
     if (open) setDraft(storyFromStore ?? null);
   }, [open, storyFromStore]);
 
+  const hasBadTechnique = React.useMemo(() => {
+    if (!draft) return false;
+    return draft.stages.some((s) => s.techniques.some((t) => !TECH_RE.test(t)));
+  }, [draft]);
+
   const commit = (): void => {
+    if (hasBadTechnique) return;
     setMeta({ story: draft });
     onClose();
   };
@@ -217,8 +223,11 @@ export function ScenarioStoryDialog({
           </div>
         )}
         <DialogFooter>
+          {hasBadTechnique && (
+            <span className="mr-auto self-center text-xs text-err-fg">Fix the ATT&amp;CK ids before applying.</span>
+          )}
           <Button variant="ghost" onClick={onClose}>Cancel</Button>
-          <Button onClick={commit}>Apply</Button>
+          <Button onClick={commit} disabled={!!draft && hasBadTechnique}>Apply</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>
