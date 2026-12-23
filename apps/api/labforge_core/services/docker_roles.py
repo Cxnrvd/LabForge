@@ -736,6 +736,34 @@ _ROLES: tuple[DockerRole, ...] = (
         note="Velociraptor agent: enrols against velociraptor-server automatically. Not "
              "integration-tested.",
     ),
+    # Cowrie: SSH / Telnet honeypot that fakes a shell, records every command and
+    # downloads every binary an attacker drops. Listens on 2222 (SSH) and 2223 (Telnet);
+    # map those to 22/23 in the compose if you want it on the standard ports. Logs under
+    # /cowrie/cowrie-git/var/log/cowrie and TTY recordings under /cowrie/cowrie-git/var/lib.
+    DockerRole(
+        "cowrie",
+        image="cowrie/cowrie:latest",
+        ports=(2222, 2223),
+        healthcheck=_hc(
+            "nc -z localhost 2222",
+            interval=10, retries=20, start=20,
+        ),
+        volumes=("cowrie-data:/cowrie/cowrie-git/var",),
+        note="Cowrie SSH/Telnet honeypot. 2222 and 2223 by default; remap to 22/23 in your "
+             "topology for a convincing exposure. Logs + TTY recordings persist to cowrie-data. "
+             "Not integration-tested.",
+    ),
+    # Dionaea: low-interaction malware-catcher. Binds the usual malware-attracting ports
+    # (SMB, FTP, HTTP, MSSQL etc.) and captures whatever gets uploaded into
+    # /opt/dionaea/var/lib/dionaea/binaries.
+    DockerRole(
+        "dionaea",
+        image="dinotools/dionaea:latest",
+        ports=(21, 69, 80, 135, 443, 445, 1433, 3306, 5061, 27017),
+        volumes=("dionaea-data:/opt/dionaea/var",),
+        note="Dionaea malware-catcher. Binds a long list of exposure-magnet ports. Captured "
+             "binaries under /opt/dionaea/var/lib/dionaea/binaries. Not integration-tested.",
+    ),
     # ------------------------------------------------------- Elastic stack
     DockerRole(
         "elastic",
