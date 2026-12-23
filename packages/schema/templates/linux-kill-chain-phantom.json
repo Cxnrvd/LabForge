@@ -131,7 +131,7 @@
             "on_node": "victim",
             "verify": {
               "kind": "exec",
-              "command": "pgrep -f \"python3 -q\" >/dev/null",
+              "command": "test -f /var/run/phantom-beacon.pid && pgrep -f \"[p]ython3 -q\" >/dev/null",
               "on_node": "victim"
             },
             "hint": "The script in /opt/phantom/beacon.sh is already set up to execve a python3 that spells its argv as -q."

@@ -26,6 +26,37 @@ echo "${LAB_USER}:${LAB_PASS}" | chpasswd 2>/dev/null || true
 # nothing) into /usr/local/lib/libaudit.so, point ld.so.preload at it, and timestomp mtime to
 # match /bin/cp. Wazuh FIM on /etc/ld.so.preload and on /usr/local/lib fires; no shell-command
 # noise because the file is a valid ELF.
+# Pre-stage the raw payload files that the walkthrough steps reach for, regardless of
+# LABFORGE_STAGE. The STAGE gate below only controls *effects* (preloading, running the
+# beacon); the files themselves must be on disk at stage 0 so a student running the
+# walkthrough from scratch can `cp` and `bash` them without the entrypoint having planted
+# the effect first.
+mkdir -p /opt/phantom
+if [ ! -f /opt/phantom/libaudit.cpp ]; then
+    cat >/opt/phantom/libaudit.cpp <<'EOF'
+// Teaching stub: this is what the Phantom Dropper writes to /tmp before compiling with
+// g++ and GDB-attaching to sshd. The real attack hooks pam_authenticate and exfils
+// typed creds. This file is harmless: it defines no symbols, allocates nothing, is
+// never compiled in this lab.
+EOF
+fi
+if [ ! -f /opt/phantom/beacon.sh ]; then
+    cat >/opt/phantom/beacon.sh <<'EOF'
+#!/bin/sh
+# Pre-staged beacon the walkthrough step launches. Exec a shell under argv[0]
+# "/usr/bin/python3 -q" so a process-name masquerade rule fires. A tiny touch marker
+# lets the step verify fingerprint it without matching its own grep.
+touch /var/run/phantom-beacon.pid
+exec -a "/usr/bin/python3 -q" sh -c '
+    while true; do
+        echo "$(date -Is) beacon to ${C2_HOST:-benign-c2}" >>/var/log/phantom.log
+        sleep 30
+    done
+'
+EOF
+    chmod +x /opt/phantom/beacon.sh
+fi
+
 plant_stage_1() {
     cp /opt/phantom/libaudit-noop.so /usr/local/lib/libaudit.so
     chmod 644 /usr/local/lib/libaudit.so
