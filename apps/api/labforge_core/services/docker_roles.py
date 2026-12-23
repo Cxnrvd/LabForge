@@ -764,6 +764,63 @@ _ROLES: tuple[DockerRole, ...] = (
         note="Dionaea malware-catcher. Binds a long list of exposure-magnet ports. Captured "
              "binaries under /opt/dionaea/var/lib/dionaea/binaries. Not integration-tested.",
     ),
+    # docker-mailserver: Postfix + Dovecot in one container, for phishing walkthroughs.
+    # Listens on 25/465/587 (SMTP) and 143/993 (IMAP). A test user is seeded at boot via
+    # the entrypoint's setup script; see the image's docs for user management.
+    DockerRole(
+        "mailserver",
+        image="mailserver/docker-mailserver:14.0.0",
+        ports=(25, 143, 465, 587, 993),
+        environment={
+            "OVERRIDE_HOSTNAME": "mail.labforge.local",
+            "PERMIT_DOCKER": "network",
+            "SSL_TYPE": "",
+            "ENABLE_SPAMASSASSIN": "0",
+            "ENABLE_CLAMAV": "0",
+            "ENABLE_FAIL2BAN": "0",
+        },
+        volumes=("mail-data:/var/mail", "mail-state:/var/mail-state"),
+        healthcheck=_hc(
+            "nc -z localhost 25",
+            interval=15, retries=20, start=30,
+        ),
+        note="Postfix + Dovecot mail server for phishing teaching. Add mailbox users via "
+             "'docker compose exec -it <host> setup email add user@mail.labforge.local lab'. "
+             "Not integration-tested.",
+    ),
+    # OWASP ModSecurity CRS on nginx. In front of a victim web role, catches the usual SQLi
+    # and XSS patterns. The blocked log goes to stderr so docker compose logs picks it up.
+    DockerRole(
+        "modsec-waf",
+        image="owasp/modsecurity-crs:nginx",
+        ports=(80, 443),
+        environment={
+            "BACKEND": "http://{peer:dvwa}:80",
+            "PARANOIA": "1",
+            "ANOMALY_INBOUND": "5",
+            "ANOMALY_OUTBOUND": "4",
+            "SERVER_NAME": "waf.labforge.local",
+        },
+        healthcheck=_hc(
+            "nc -z localhost 80",
+            interval=10, retries=20, start=20,
+        ),
+        note="OWASP ModSecurity CRS on nginx. Set BACKEND to a {peer:<role>} URL to front "
+             "that service. Blocks hit the container stderr. Not integration-tested.",
+    ),
+    # Sliver C2: open-source C2 framework. Server exposes the mTLS listener on 31337 and
+    # the operator console on 1337. Operator connects with the sliver client (apt install
+    # sliver-client on Kali) using the server's auto-generated config file.
+    DockerRole(
+        "sliver-server",
+        image="ghcr.io/bishopfox/sliver-server:latest",
+        ports=(31337, 1337),
+        volumes=("sliver-state:/home/sliver/.sliver"),
+        note="Sliver C2 server. Operator console on 1337, mTLS listener on 31337. Grab the "
+             "operator config with 'docker compose exec -it <host> sliver-server operator "
+             "--name lab --lhost <host>' and import it into sliver-client. Not "
+             "integration-tested.",
+    ),
     # ------------------------------------------------------- Elastic stack
     DockerRole(
         "elastic",
