@@ -28,6 +28,10 @@ TEMPLATE_IDS = [t.id for t in TEMPLATES]
 DOCKER_ONLY_ROLES = {
     "log-replay", "analyst-workstation", "malware-analysis", "fakenet", "log4shell-target",
     "ssh-victim", "wazuh-indexer", "wazuh-manager", "wazuh-dashboard", "wazuh-certgen", "wazuh-secadmin",
+    # k8s-attack-range: these only exist as container roles, not as Vagrant installers.
+    "k3s", "falco", "kubernetes-goat",
+    # Caldera is a docker-only server role (image-based).
+    "caldera",
 }
 
 
