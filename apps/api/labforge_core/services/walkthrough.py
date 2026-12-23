@@ -15,6 +15,7 @@ hand.
 
 from __future__ import annotations
 
+import os
 import re
 import subprocess
 from dataclasses import dataclass
@@ -84,12 +85,64 @@ def _docker_exec(workspace: Path, node: str, argv: list[str], timeout: int = 20)
     """Run ``docker compose exec -T <node> <argv>`` in the lab's workspace. The workspace
     holds the generated compose file so the node name matches the service name. Raises
     ``_ExecTimeout`` instead of letting ``subprocess.TimeoutExpired`` bubble up; the caller
-    reports that as a soft fail rather than a 500."""
+    reports that as a soft fail rather than a 500.
+
+    Kill-the-tree on timeout: subprocess.run only kills the immediate child on timeout,
+    which on Windows leaves docker-compose.exe and the exec'd container process running.
+    We use Popen with a new process group (POSIX: setsid; Windows: CREATE_NEW_PROCESS_GROUP)
+    and terminate the group when communicate() times out.
+    """
     cmd = ["docker", "compose", "exec", "-T", node, *argv]
+    popen_kwargs: dict = {
+        "cwd": str(workspace),
+        "stdout": subprocess.PIPE,
+        "stderr": subprocess.PIPE,
+        "text": True,
+    }
+    if os.name == "nt":
+        popen_kwargs["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP  # type: ignore[attr-defined]
+    else:
+        popen_kwargs["start_new_session"] = True
+    proc = subprocess.Popen(cmd, **popen_kwargs)
     try:
-        return subprocess.run(cmd, cwd=workspace, capture_output=True, text=True, timeout=timeout, check=False)
+        stdout, stderr = proc.communicate(timeout=timeout)
     except subprocess.TimeoutExpired as exc:
+        _kill_tree(proc)
+        try:
+            proc.communicate(timeout=5)
+        except subprocess.TimeoutExpired:
+            pass
         raise _ExecTimeout(f"docker compose exec {node} timed out after {timeout}s") from exc
+    return subprocess.CompletedProcess(cmd, proc.returncode, stdout or "", stderr or "")
+
+
+def _kill_tree(proc: subprocess.Popen) -> None:
+    """Kill the process and every descendant. POSIX: killpg on the session we started.
+    Windows: CTRL_BREAK then taskkill /T /F to reap grandchildren (docker-compose.exe)."""
+    if proc.poll() is not None:
+        return
+    try:
+        if os.name == "nt":
+            # CTRL_BREAK the group first so docker-compose.exe gets a chance to tear its
+            # child container exec down cleanly, then taskkill to reap any survivor.
+            import signal as _sig
+
+            proc.send_signal(_sig.CTRL_BREAK_EVENT)
+            try:
+                proc.wait(timeout=2)
+            except subprocess.TimeoutExpired:
+                subprocess.run(
+                    ["taskkill", "/PID", str(proc.pid), "/T", "/F"],
+                    capture_output=True, text=True, timeout=5, check=False,
+                )
+        else:
+            os.killpg(os.getpgid(proc.pid), 15)  # SIGTERM to the group
+            try:
+                proc.wait(timeout=2)
+            except subprocess.TimeoutExpired:
+                os.killpg(os.getpgid(proc.pid), 9)  # SIGKILL to the group
+    except (ProcessLookupError, PermissionError, OSError):
+        return
 
 
 def _service_down(proc: subprocess.CompletedProcess[str]) -> bool:

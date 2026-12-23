@@ -650,27 +650,15 @@ _ROLES: tuple[DockerRole, ...] = (
              "and run 'vtysh' to configure. 'vtysh -c \"show version\"' and "
              "'vtysh -c \"show ip route\"' both work on first boot.",
     ),
-    # VyOS: the one real routing-and-firewall OS with a dependable container image. Unlike
-    # pfSense/OPNsense (no official Vagrant box, no usable container), vyos/current ships a
-    # full CLI with nftables, FRR, BGP/OSPF, IPSec and OpenVPN. Exec in and run `show
-    # configuration` for the real surface. Uses NET_ADMIN + NET_RAW so stateful firewall
-    # rules work.
-    DockerRole(
-        "vyos",
-        image="vyos/vyos:1.4-rolling",
-        cap_add=("NET_ADMIN", "NET_RAW"),
-        sysctls=("net.ipv4.ip_forward=1", "net.ipv6.conf.all.forwarding=1"),
-        command=("/sbin/init",),
-        tty=True,
-        note="VyOS 1.4 rolling: real routing-and-firewall OS. Exec in with 'docker compose "
-             "exec -it <host> su - vyos' then 'configure' for the CLI. Not integration-tested "
-             "against a live Docker engine.",
-    ),
+    # VyOS has no official Docker image (vyos/vyos on Docker Hub tops out at 1.3-epa2
+    # mirrors from a community org, and the real build path is from an ISO via the vyos-
+    # build repo). Keep VyOS as a VM-only role: VYOS_1_4 OsType points at the vyos/current
+    # Vagrant box when the user has one installed. No DockerRole entry here.
     # Squid: forward proxy with ACLs. Teaching uses: egress filtering labs, SOCKS inspection,
     # cache-poisoning demos. Listens on 3128.
     DockerRole(
         "squid",
-        image="ubuntu/squid:5.9-24.10_edge",
+        image="ubuntu/squid:6.6-24.04_edge",
         ports=(3128,),
         healthcheck=_hc(
             "nc -z localhost 3128",
@@ -942,16 +930,21 @@ _ROLES: tuple[DockerRole, ...] = (
              "source, 3=+masqueraded beacon).",
     ),
     DockerRole(
-        # Benign nginx that stands in as the attacker's C2. Serves one static file ("thanks for
-        # beaconing, student") on port 80. The point is to give the student something to find in
-        # outbound logs, not to run real C2 code.
+        # Benign C2 stand-in: a tiny Python HTTP server on 80. Answers every path with the
+        # same friendly body and writes every request to /var/log/c2.log as a real file
+        # (not a /dev/stdout symlink like the nginx image), so walkthrough verify can grep
+        # the log without hanging on a pipe.
         "benign-c2",
-        image="nginx:1.27.2",
+        build_dir="benign-c2",
         ports=(80,),
         publish_to_host=False,
         verified=False,
-        note="Teaching C2 stand-in for the linux-kill-chain-phantom workshop. Benign; no "
-             "payload. The victim beacons to this service name.",
+        healthcheck=_hc(
+            "python3 -c 'import urllib.request; urllib.request.urlopen(\"http://127.0.0.1/\", timeout=2).read()'",
+            interval=5, retries=20, start=5,
+        ),
+        note="Teaching C2 stand-in for walkthroughs. Benign; logs every request to "
+             "/var/log/c2.log in the container. The victim beacons to this service name.",
     ),
     DockerRole(
         "fakenet",

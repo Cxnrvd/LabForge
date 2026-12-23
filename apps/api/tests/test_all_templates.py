@@ -38,8 +38,6 @@ DOCKER_ONLY_ROLES = {
     "elastic-agent",
     # Orion stand-in is a container-only teaching role.
     "orion-standin",
-    # VyOS stays container-only (real VyOS boxes gate behind an ISO build).
-    "vyos",
     # Mail, WAF and extra C2: Docker images.
     "mailserver", "modsec-waf", "sliver-server",
     # linux-kill-chain-phantom teaching stack: both the staged victim and the benign C2 nginx
