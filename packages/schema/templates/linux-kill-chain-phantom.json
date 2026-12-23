@@ -353,7 +353,7 @@
         },
         "vlan": null,
         "gateway": "10.77.9.1",
-        "attack_stage": 3,
+        "attack_stage": 0,
         "attack_role": "victim"
       },
       "attack_tags": [
