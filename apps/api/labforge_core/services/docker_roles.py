@@ -704,6 +704,38 @@ _ROLES: tuple[DockerRole, ...] = (
         note="mitmproxy in web mode: proxy on 8080, UI on 8081. Trust the generated CA for "
              "TLS inspection. Not integration-tested.",
     ),
+    # Velociraptor: open-source EDR / DFIR. Server with a web UI on :8889 and a GUI user API
+    # on :8001 (client-server traffic). The lab's own agent role (velociraptor-agent, below)
+    # enrols against the server's self-signed CA which is baked in at first boot.
+    DockerRole(
+        "velociraptor-server",
+        image="wlambert/velociraptor:0.73.3",
+        ports=(8000, 8001, 8889),
+        environment={
+            "VELOX_USER": "admin",
+            "VELOX_PASSWORD": "{password}",
+            "VELOX_ROLE": "administrator",
+        },
+        healthcheck=_hc(
+            "nc -z localhost 8889",
+            interval=10, retries=20, start=30,
+        ),
+        volumes=("velociraptor-data:/velociraptor",),
+        note="Velociraptor server: web UI https://<host>:8889 (admin / lab password). The "
+             "server generates its own CA at first boot; velociraptor-agent peers use it to "
+             "enrol. Not integration-tested.",
+    ),
+    DockerRole(
+        "velociraptor-agent",
+        image="wlambert/velociraptor:0.73.3",
+        environment={
+            "VELOX_SERVER": "{peer:velociraptor-server}:8000",
+            "VELOX_ROLE": "client",
+        },
+        depends_on=("velociraptor-server",),
+        note="Velociraptor agent: enrols against velociraptor-server automatically. Not "
+             "integration-tested.",
+    ),
     # ------------------------------------------------------- Elastic stack
     DockerRole(
         "elastic",
