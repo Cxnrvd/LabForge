@@ -29,11 +29,11 @@
             "title": "Open a shell on the victim",
             "body": "The attacker is already inside. Drop onto the victim container as root and confirm the /opt/phantom staged library is in place.",
             "command": "ls -la /opt/phantom/libaudit-noop.so",
-            "on_node": "phantom-victim",
+            "on_node": "victim",
             "verify": {
               "kind": "file",
               "path": "/opt/phantom/libaudit-noop.so",
-              "on_node": "phantom-victim"
+              "on_node": "victim"
             },
             "hint": "The role seeds this file at container start. If it is missing, the lab is still building."
           },
@@ -41,11 +41,11 @@
             "title": "Plant the userland rootkit",
             "body": "Copy the staged library to its runtime path and point /etc/ld.so.preload at it. Timestamp-match it against /bin/cp so a mtime-based triage pass walks past it.",
             "command": "cp /opt/phantom/libaudit-noop.so /usr/local/lib/libaudit.so && echo /usr/local/lib/libaudit.so > /etc/ld.so.preload && touch -acmr /bin/cp /usr/local/lib/libaudit.so /etc/ld.so.preload",
-            "on_node": "phantom-victim",
+            "on_node": "victim",
             "verify": {
               "kind": "file",
               "path": "/etc/ld.so.preload",
-              "on_node": "phantom-victim"
+              "on_node": "victim"
             },
             "hint": "Any new process linked against libc will LD_PRELOAD this library first. The next ssh, cron or systemd-spawned process is already hooked."
           },
@@ -60,12 +60,12 @@
         "artefacts": [
           {
             "path": "/etc/ld.so.preload",
-            "on_node": "phantom-victim",
+            "on_node": "victim",
             "description": "The preload entry that loads the rootkit into every new process"
           },
           {
             "path": "/usr/local/lib/libaudit.so",
-            "on_node": "phantom-victim",
+            "on_node": "victim",
             "description": "The userland rootkit, timestamp-matched to /bin/cp"
           }
         ]
@@ -87,11 +87,11 @@
             "title": "Drop the PAM hook source",
             "body": "The attacker stages a C++ source file for a PAM-authenticate hook under /tmp. On a real host they would compile it in place with g++ and then GDB-attach plus dlopen it into every running sshd. The source itself is the IOC; execve of g++ and gdb is the audit signal.",
             "command": "cp /opt/phantom/libaudit.cpp /tmp/libaudit.cpp && ls -la /tmp/libaudit.cpp",
-            "on_node": "phantom-victim",
+            "on_node": "victim",
             "verify": {
               "kind": "file",
               "path": "/tmp/libaudit.cpp",
-              "on_node": "phantom-victim"
+              "on_node": "victim"
             },
             "hint": "The lab stops short of compiling and injecting the hook so you are not rebooting sshd inside the container."
           },
@@ -106,7 +106,7 @@
         "artefacts": [
           {
             "path": "/tmp/libaudit.cpp",
-            "on_node": "phantom-victim",
+            "on_node": "victim",
             "description": "PAM-authenticate hook source dropped by the attacker"
           }
         ]
@@ -128,11 +128,11 @@
             "title": "Start the masqueraded beacon",
             "body": "Launch a long-running process named /usr/bin/python3 -q that writes to /var/log/phantom.log every 30 s with the in-lab C2 hostname. The real attacker beacons to a login.thegov.win pattern; here the benign-c2 service stands in.",
             "command": "nohup /bin/bash /opt/phantom/beacon.sh > /dev/null 2>&1 &",
-            "on_node": "phantom-victim",
+            "on_node": "victim",
             "verify": {
               "kind": "exec",
               "command": "pgrep -f \"python3 -q\" >/dev/null",
-              "on_node": "phantom-victim"
+              "on_node": "victim"
             },
             "hint": "The script in /opt/phantom/beacon.sh is already set up to execve a python3 that spells its argv as -q."
           },
@@ -140,11 +140,11 @@
             "title": "Read the beacon log",
             "body": "The beacon writes one line every 30 s. Confirm at least one line landed, then check the dashboard for the masquerade rule.",
             "command": "tail -n 2 /var/log/phantom.log",
-            "on_node": "phantom-victim",
+            "on_node": "victim",
             "verify": {
               "kind": "exec",
               "command": "test -s /var/log/phantom.log",
-              "on_node": "phantom-victim"
+              "on_node": "victim"
             },
             "hint": "If the log is empty, the beacon just started. Wait 30 s and retry."
           }
@@ -152,7 +152,7 @@
         "artefacts": [
           {
             "path": "/var/log/phantom.log",
-            "on_node": "phantom-victim",
+            "on_node": "victim",
             "description": "The beacon log the masquerade rule reads from"
           }
         ]

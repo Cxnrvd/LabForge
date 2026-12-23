@@ -1,0 +1,345 @@
+{
+  "category": "DFIR",
+  "difficulty": "advanced",
+  "id": "beast-ransomware-walkthrough",
+  "name": "Beast ransomware walkthrough",
+  "description": "A hands-on run of the publicly reported Beast affiliate playbook: exposed service, shared-account foothold, credential theft, lateral movement, backup destruction, mass encryption with the .beastgroup extension. Walkthrough mode: every step is a shell command on a named node, with Wazuh picking up each stage.",
+  "network_cidr": "10.88.0.0/24",
+  "provider": "docker",
+  "version": "1.0",
+  "nodes": [
+    {
+      "id": "wazuh-indexer",
+      "type": "server",
+      "label": "Wazuh indexer",
+      "position": {"x": -320, "y": -160},
+      "config": {
+        "os": "ubuntu_2204",
+        "ip": "10.88.0.10",
+        "hostname": "wazuh-indexer",
+        "cves": [],
+        "roles": ["wazuh-indexer"],
+        "memory_mb": 2048,
+        "cpus": 2,
+        "credentials": {"username": "admin", "password": "LabForge!2026"},
+        "vlan": null,
+        "gateway": "10.88.0.1"
+      }
+    },
+    {
+      "id": "wazuh-manager",
+      "type": "server",
+      "label": "Wazuh manager",
+      "position": {"x": -120, "y": -160},
+      "config": {
+        "os": "ubuntu_2204",
+        "ip": "10.88.0.11",
+        "hostname": "wazuh-manager",
+        "cves": [],
+        "roles": ["wazuh-manager"],
+        "memory_mb": 2048,
+        "cpus": 2,
+        "credentials": {"username": "wazuh", "password": "LabForge!2026"},
+        "vlan": null,
+        "gateway": "10.88.0.1"
+      }
+    },
+    {
+      "id": "wazuh-dashboard",
+      "type": "server",
+      "label": "Wazuh dashboard",
+      "position": {"x": 80, "y": -160},
+      "config": {
+        "os": "ubuntu_2204",
+        "ip": "10.88.0.12",
+        "hostname": "wazuh-dashboard",
+        "cves": [],
+        "roles": ["wazuh-dashboard"],
+        "memory_mb": 1024,
+        "cpus": 1,
+        "credentials": {"username": "admin", "password": "LabForge!2026"},
+        "vlan": null,
+        "gateway": "10.88.0.1"
+      }
+    },
+    {
+      "id": "exposed-app",
+      "type": "server",
+      "label": "Exposed app server",
+      "position": {"x": -120, "y": 40},
+      "config": {
+        "os": "ubuntu_2204",
+        "ip": "10.88.0.20",
+        "hostname": "exposed-app",
+        "cves": [],
+        "roles": ["ssh-victim"],
+        "memory_mb": 512,
+        "cpus": 1,
+        "credentials": {"username": "svcuser", "password": "LabWeak!2026"},
+        "vlan": null,
+        "gateway": "10.88.0.1"
+      }
+    },
+    {
+      "id": "virt-host",
+      "type": "server",
+      "label": "Virtualisation host",
+      "position": {"x": 80, "y": 40},
+      "config": {
+        "os": "ubuntu_2204",
+        "ip": "10.88.0.21",
+        "hostname": "virt-host",
+        "cves": [],
+        "roles": ["ssh-victim"],
+        "memory_mb": 512,
+        "cpus": 1,
+        "credentials": {"username": "svcuser", "password": "LabWeak!2026"},
+        "vlan": null,
+        "gateway": "10.88.0.1"
+      }
+    },
+    {
+      "id": "dc-stand-in",
+      "type": "server",
+      "label": "DC stand-in",
+      "position": {"x": 280, "y": 40},
+      "config": {
+        "os": "ubuntu_2204",
+        "ip": "10.88.0.22",
+        "hostname": "dc-stand-in",
+        "cves": [],
+        "roles": ["ssh-victim"],
+        "memory_mb": 512,
+        "cpus": 1,
+        "credentials": {"username": "labadmin", "password": "LabForge-DC!2026"},
+        "vlan": null,
+        "gateway": "10.88.0.1"
+      }
+    },
+    {
+      "id": "attacker",
+      "type": "server",
+      "label": "Attacker",
+      "position": {"x": -320, "y": 40},
+      "config": {
+        "os": "kali_rolling",
+        "ip": "10.88.0.100",
+        "hostname": "attacker",
+        "cves": [],
+        "roles": [],
+        "attack_role": "attacker",
+        "memory_mb": 1024,
+        "cpus": 2,
+        "credentials": {"username": "root", "password": "LabForge!2026"},
+        "vlan": null,
+        "gateway": "10.88.0.1"
+      }
+    }
+  ],
+  "edges": [
+    {"id": "attacker-to-app", "source": "attacker", "target": "exposed-app", "rule": "allow"},
+    {"id": "attacker-to-virt", "source": "attacker", "target": "virt-host", "rule": "allow"},
+    {"id": "attacker-to-dc", "source": "attacker", "target": "dc-stand-in", "rule": "allow"}
+  ],
+  "story": {
+    "slug": "beast-ransomware",
+    "headline": "Beast affiliate playbook end to end: exposed service to mass encryption",
+    "source_url": "",
+    "source_title": "Public Beast ransomware reporting (Group-IB, Cyble, SentinelOne, Elastic)",
+    "authors": [],
+    "prerequisites": [
+      "Lab is Running (every container healthy in Monitor)",
+      "You can docker-exec into the attacker, exposed-app, virt-host and dc-stand-in containers",
+      "Wazuh dashboard reachable (admin password in the lab detail page)"
+    ],
+    "stages": [
+      {
+        "index": 1,
+        "title": "Phase 0: find the exposed service",
+        "narrative": "Beast affiliates typically do not exploit CVEs here. They look for a server that is published to the internet with weak credentials, and brute-force a shared account on it. In this lab exposed-app stands in for the exposed server. Scan it from the attacker and confirm SSH is open.",
+        "techniques": ["T1595", "T1133"],
+        "detect_hint": "Wazuh's sshd decoder logs every failed and successful login; an IPS would log the brute-force pattern.",
+        "expect": ["Open SSH on exposed-app"],
+        "steps": [
+          {
+            "title": "Scan from the attacker",
+            "body": "Confirm exposed-app has SSH open. On a real engagement the IPS would log the scan; here, Wazuh will pick up the matching SSH events.",
+            "command": "nmap -Pn -p 22 exposed-app",
+            "on_node": "attacker",
+            "verify": {"kind": "exec", "command": "nmap -Pn -p 22 exposed-app 2>&1 | grep -E 'open'", "on_node": "attacker"},
+            "hint": "If nmap says 'host down', wait a few seconds; the attacker image is still apt-caching."
+          }
+        ],
+        "artefacts": []
+      },
+      {
+        "index": 2,
+        "title": "Phase 1: take the shared account",
+        "narrative": "The operator finds an account named svcuser with a weak password that is valid on every server. That one account walks through the entire kill chain. No malware yet, no exploit; just a weak password on an exposed service.",
+        "techniques": ["T1110.001", "T1078.002"],
+        "detect_hint": "A spray against the same account from one source in a short window is the alert pattern. Rule set to watch: authentication-failed bursts, then one success.",
+        "expect": ["Successful ssh svcuser@exposed-app from the attacker"],
+        "steps": [
+          {
+            "title": "Confirm the svcuser password works",
+            "body": "In this lab the password is seeded by the template. On a real engagement you would have landed it from a password-spray run that cracked one of a few guesses.",
+            "command": "sshpass -p 'LabWeak!2026' ssh -o StrictHostKeyChecking=no svcuser@exposed-app 'id; hostname'",
+            "on_node": "attacker",
+            "verify": {"kind": "exec", "command": "sshpass -p 'LabWeak!2026' ssh -o StrictHostKeyChecking=no svcuser@exposed-app 'hostname' 2>&1 | grep exposed-app", "on_node": "attacker"},
+            "hint": "If this is refused, the ssh-victim role has not finished its first boot. Give it 30 s and retry."
+          }
+        ],
+        "artefacts": []
+      },
+      {
+        "index": 3,
+        "title": "Phase 2: tooling on the foothold",
+        "narrative": "Real attackers now install their own remote-control tool so losing the SSH session does not lose the foothold. The lab does not ship a real remote-control tool; dropping a marker file is enough to show the IOC pattern: an unexpected binary in a user's home that was not there at build time.",
+        "techniques": ["T1219", "T1543.003"],
+        "detect_hint": "Wazuh FIM on /home/*/Downloads and /tmp catches a new binary in a user profile. A rule on 'new file written then immediately executed' is the sharper signal.",
+        "expect": ["/home/svcuser/remote-tool.bin on exposed-app"],
+        "steps": [
+          {
+            "title": "Drop a stand-in remote-control binary",
+            "body": "Copy a small file into the svcuser profile and make it executable. In the SIEM this looks the same as a real installer: a new binary in a user profile, written and then marked executable.",
+            "command": "sshpass -p 'LabWeak!2026' ssh -o StrictHostKeyChecking=no svcuser@exposed-app 'echo stand-in > /home/svcuser/remote-tool.bin && chmod +x /home/svcuser/remote-tool.bin'",
+            "on_node": "attacker",
+            "verify": {"kind": "file", "path": "/home/svcuser/remote-tool.bin", "on_node": "exposed-app"},
+            "hint": ""
+          }
+        ],
+        "artefacts": [
+          {"path": "/home/svcuser/remote-tool.bin", "on_node": "exposed-app", "description": "Stand-in for the attacker's remote-control tool"}
+        ]
+      },
+      {
+        "index": 4,
+        "title": "Phase 3: credential theft and discovery",
+        "narrative": "From the foothold the operator pulls saved credentials from the host and maps the network. On Windows this is a credential dumper plus a netscan tool; on a Linux stand-in the equivalent artefacts are .ssh/id_rsa and /etc/shadow readouts. The point is: a shared account walks out as every account it ever logged in as.",
+        "techniques": ["T1003", "T1046", "T1018"],
+        "detect_hint": "A Wazuh rule on cat / less of /etc/shadow or /root/.ssh is a quick win. A rule on nmap-style port scans from an internal host (many SYNs, many distinct dstports in a minute) catches internal network mapping.",
+        "expect": ["/tmp/loot.txt on exposed-app listing other hosts"],
+        "steps": [
+          {
+            "title": "Harvest keys and map the network",
+            "body": "List the files an attacker would read, then sweep the /24 for live SSH ports. On a real host the loot would be every user's id_rsa plus the sudoers file; here, write the discovery into /tmp/loot.txt so the student can see it.",
+            "command": "sshpass -p 'LabWeak!2026' ssh -o StrictHostKeyChecking=no svcuser@exposed-app 'ls -la /home/*/.ssh 2>/dev/null; for h in virt-host dc-stand-in; do nc -zv $h 22 2>&1 | head -1; done > /tmp/loot.txt; cat /tmp/loot.txt'",
+            "on_node": "attacker",
+            "verify": {"kind": "file", "path": "/tmp/loot.txt", "on_node": "exposed-app"},
+            "hint": ""
+          }
+        ],
+        "artefacts": [
+          {"path": "/tmp/loot.txt", "on_node": "exposed-app", "description": "Discovery output the operator keeps for later stages"}
+        ]
+      },
+      {
+        "index": 5,
+        "title": "Phase 4: lateral movement to the virtualisation host and DC",
+        "narrative": "Same account, next host. The svcuser password works on virt-host and (with a different password) on dc-stand-in, so the operator now reaches the host that runs every virtual server and the DC stand-in. In a real incident the operator usually finds the same password reused across hosts.",
+        "techniques": ["T1021.001", "T1021.004", "T1570"],
+        "detect_hint": "Wazuh correlates sshd-session-opened events across hosts. A rule on the same account landing on three distinct hosts within a short window is the alert.",
+        "expect": ["hostname output from both virt-host and dc-stand-in"],
+        "steps": [
+          {
+            "title": "Jump to the virtualisation host",
+            "body": "Reuse the svcuser creds to land on virt-host and confirm who you are.",
+            "command": "sshpass -p 'LabWeak!2026' ssh -o StrictHostKeyChecking=no svcuser@virt-host 'hostname; id'",
+            "on_node": "attacker",
+            "verify": {"kind": "exec", "command": "sshpass -p 'LabWeak!2026' ssh -o StrictHostKeyChecking=no svcuser@virt-host 'hostname' 2>&1 | grep virt-host", "on_node": "attacker"},
+            "hint": ""
+          },
+          {
+            "title": "Jump to the DC stand-in",
+            "body": "And to dc-stand-in. The template seeds a different password here (LabForge-DC!2026) to keep the per-host boundary visible.",
+            "command": "sshpass -p 'LabForge-DC!2026' ssh -o StrictHostKeyChecking=no labadmin@dc-stand-in 'hostname; id'",
+            "on_node": "attacker",
+            "verify": {"kind": "exec", "command": "sshpass -p 'LabForge-DC!2026' ssh -o StrictHostKeyChecking=no labadmin@dc-stand-in 'hostname' 2>&1 | grep dc-stand-in", "on_node": "attacker"},
+            "hint": ""
+          }
+        ],
+        "artefacts": []
+      },
+      {
+        "index": 6,
+        "title": "Phase 5: impact prep (shadow copy and backup deletion)",
+        "narrative": "Right before encryption, the operator makes recovery as expensive as possible: shadow copies deleted, backup catalogs cleared, event logs cleared. On the lab's Linux stand-in the equivalent is deleting the /backup tree and clearing /var/log. Wazuh sees a storm of file deletions and a journald rotation outside the normal schedule.",
+        "techniques": ["T1490", "T1070.001", "T1562.001"],
+        "detect_hint": "A rule on 'more than 50 deletes under /backup in one minute' is the quickest signal. Journald rotation outside the normal cadence is the second.",
+        "expect": ["/backup empty on virt-host"],
+        "steps": [
+          {
+            "title": "Stage a backup tree and then wipe it",
+            "body": "Fill /backup on virt-host with marker files so the delete leaves a clear signal, then delete every file in /backup. On a real host this step is vssadmin + wbadmin + wevtutil cl.",
+            "command": "sshpass -p 'LabWeak!2026' ssh -o StrictHostKeyChecking=no svcuser@virt-host 'sudo mkdir -p /backup && sudo touch /backup/vm{1..20}.vhdx && sudo rm -rf /backup/* && ls /backup | wc -l'",
+            "on_node": "attacker",
+            "verify": {"kind": "exec", "command": "sshpass -p 'LabWeak!2026' ssh -o StrictHostKeyChecking=no svcuser@virt-host 'ls /backup | wc -l' 2>&1 | tr -d ' \\r' | grep -E '^0$'", "on_node": "attacker"},
+            "hint": "sudo in the ssh-victim is passwordless; if a password prompt comes up the role did not finish configuring and you need to give it another minute."
+          }
+        ],
+        "artefacts": [
+          {"path": "/backup", "on_node": "virt-host", "description": "The deleted backup tree; the deletion storm is the IOC"}
+        ]
+      },
+      {
+        "index": 7,
+        "title": "Phase 6: mass encryption with the .beastgroup extension",
+        "narrative": "Impact: the encryptor rewrites files and renames them with a two-part extension, a fixed per-victim block then a per-run block, both hex. In this lab you run a bash loop that renames every .txt under /home and drops a README.txt note in each folder. No real cryptography; the point is to teach the detection pattern.",
+        "techniques": ["T1486", "T1657"],
+        "detect_hint": "Wazuh FIM counts renames per minute. A rule on 'more than 100 renames in one minute where the new name ends .beastgroup' is the gold signal. The dropped README.txt in every directory is the second.",
+        "expect": [".beastgroup files on virt-host"],
+        "steps": [
+          {
+            "title": "Seed some operator documents",
+            "body": "Put a handful of files under /home/svcuser on virt-host so the rename loop has something to touch.",
+            "command": "sshpass -p 'LabWeak!2026' ssh -o StrictHostKeyChecking=no svcuser@virt-host 'for i in 1 2 3 4 5 6 7 8 9 10; do echo doc $i > /home/svcuser/doc$i.txt; done; ls /home/svcuser/*.txt | wc -l'",
+            "on_node": "attacker",
+            "verify": {"kind": "exec", "command": "sshpass -p 'LabWeak!2026' ssh -o StrictHostKeyChecking=no svcuser@virt-host 'ls /home/svcuser/*.txt 2>/dev/null | wc -l' 2>&1 | tr -d ' \\r' | grep -E '^10$'", "on_node": "attacker"},
+            "hint": ""
+          },
+          {
+            "title": "Run the encryption loop",
+            "body": "Rename every .txt with a Beast-style two-part hex extension. The two blocks stand for the per-victim id and the per-run id. On a real engagement the file content is also AES-CBC rewritten; here the rename alone exercises the FIM rule.",
+            "command": "sshpass -p 'LabWeak!2026' ssh -o StrictHostKeyChecking=no svcuser@virt-host 'for f in /home/svcuser/*.txt; do mv \"$f\" \"$f.[00000000-11111111].beastgroup\"; done; ls /home/svcuser/*.beastgroup | head'",
+            "on_node": "attacker",
+            "verify": {"kind": "exec", "command": "sshpass -p 'LabWeak!2026' ssh -o StrictHostKeyChecking=no svcuser@virt-host 'ls /home/svcuser/*.beastgroup 2>/dev/null | wc -l' 2>&1 | tr -d ' \\r' | grep -E '^[0-9]+$' | grep -v '^0$'", "on_node": "attacker"},
+            "hint": ""
+          },
+          {
+            "title": "Drop the ransom note",
+            "body": "Write a README.txt into /home/svcuser with a contact address and a short deadline line, the way the real note does.",
+            "command": "sshpass -p 'LabWeak!2026' ssh -o StrictHostKeyChecking=no svcuser@virt-host 'cat > /home/svcuser/README.txt <<EOF\nYour files are encrypted.\nContact: ransom-lab@example.invalid\n48 hours to reply, or the price doubles.\nEOF\ncat /home/svcuser/README.txt'",
+            "on_node": "attacker",
+            "verify": {"kind": "file", "path": "/home/svcuser/README.txt", "on_node": "virt-host"},
+            "hint": ""
+          }
+        ],
+        "artefacts": [
+          {"path": "/home/svcuser/*.beastgroup", "on_node": "virt-host", "description": "Encrypted (here: just renamed) files; the extension pattern is the IOC"},
+          {"path": "/home/svcuser/README.txt", "on_node": "virt-host", "description": "The ransom note"}
+        ]
+      },
+      {
+        "index": 8,
+        "title": "Phase 7: after the encryption, keep access",
+        "narrative": "Even after encryption the operator keeps a hand in the network. Additional remote-control sessions, a last pass to clear logs. The detection pattern here is 'activity on an encrypted host hours after the encryption completed' and 'remote-control tool still present on a host meant to be offline'.",
+        "techniques": ["T1219", "T1071.001", "T1070.001"],
+        "detect_hint": "A Wazuh rule on 'any login as any account on a host whose last file write was a .beastgroup rename' is the clearest post-encryption signal.",
+        "expect": ["A login event on virt-host after the rename storm"],
+        "steps": [
+          {
+            "title": "Return visit after encryption",
+            "body": "Log back in and touch a marker file, then log out. The SIEM should surface this as an unusual session on a host that just finished encryption.",
+            "command": "sshpass -p 'LabWeak!2026' ssh -o StrictHostKeyChecking=no svcuser@virt-host 'touch /tmp/post-impact.marker; date'",
+            "on_node": "attacker",
+            "verify": {"kind": "file", "path": "/tmp/post-impact.marker", "on_node": "virt-host"},
+            "hint": ""
+          }
+        ],
+        "artefacts": [
+          {"path": "/tmp/post-impact.marker", "on_node": "virt-host", "description": "Proof the operator came back after the encryption"}
+        ]
+      }
+    ]
+  }
+}
