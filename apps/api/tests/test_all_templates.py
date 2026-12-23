@@ -32,6 +32,9 @@ DOCKER_ONLY_ROLES = {
     "k3s", "falco", "kubernetes-goat",
     # Caldera is a docker-only server role (image-based).
     "caldera",
+    # linux-kill-chain-phantom teaching stack: both the staged victim and the benign C2 nginx
+    # stand-in only ship as container roles.
+    "phantom-victim", "benign-c2",
 }
 
 

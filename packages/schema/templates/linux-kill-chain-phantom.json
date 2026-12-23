@@ -1,0 +1,189 @@
+{
+  "category": "DFIR",
+  "difficulty": "advanced",
+  "id": "linux-kill-chain-phantom",
+  "name": "Linux Kill Chain - Phantom Dropper (Docker, Wazuh SIEM)",
+  "description": "Hands-on reconstruction of the Group-IB Phantom Dropper / libaudit.so userland rootkit kill chain. Three teaching stages plant the real-world detectable artefacts (ld.so.preload persistence, timestomped rogue library, PAM-hook source dropped to /tmp, python3 masquerade and a beacon to an in-lab C2). No malware ships in the image; every artefact is a benign stub. The Wazuh stack watches /etc/ld.so.preload with FIM and surfaces the SOC alert chain. Pair with the dfir-lab workshop entry for the forensics follow-up. Staged via LABFORGE_STAGE on the victim; set it to 1, 2 or 3 on the canvas depending on how far through the kill chain the class should land.",
+  "network_cidr": "10.77.9.0/24",
+  "provider": "docker",
+  "version": "1.0",
+  "story": {
+    "slug": "phantom-dropper",
+    "headline": "A trusted-vendor jump box plants a userland rootkit on a Linux server",
+    "stages": [
+      {
+        "index": 1,
+        "title": "Persistence via /etc/ld.so.preload",
+        "narrative": "The attacker is back on the box after the earlier XMRig intrusion. They write /usr/local/lib/libaudit.so and point /etc/ld.so.preload at it. A `touch -acmr /bin/cp` copies the system binary's timestamps over the new library so find -mtime triage misses it. Your SOC's FIM rule on /etc/ld.so.preload is the first alert.",
+        "techniques": ["T1546.011", "T1070.006"],
+        "detect_hint": "Wazuh FIM alert on /etc/ld.so.preload. Compare ctime vs mtime on /usr/local/lib/libaudit.so; a real ELF would not match /bin/cp's timestamps.",
+        "expect": ["/etc/ld.so.preload", "/usr/local/lib/libaudit.so"]
+      },
+      {
+        "index": 2,
+        "title": "PAM hook source dropped to /tmp",
+        "narrative": "A C++ source file for a PAM-authenticate hook appears under /tmp. On a real host it is compiled on-box with g++ and then GDB-attached + dlopen'd into every live sshd. Here the source itself is the IOC; auditd on execve of g++ and gdb is the second alert.",
+        "techniques": ["T1055.009", "T1562.001"],
+        "detect_hint": "Audit rule on execve of /usr/bin/g++ and /usr/bin/gdb on a production host. The dropped /tmp/libaudit.cpp is the second artefact to find.",
+        "expect": ["/tmp/libaudit.cpp"]
+      },
+      {
+        "index": 3,
+        "title": "Masqueraded beacon to the C2",
+        "narrative": "A long-running process named `/usr/bin/python3 -q` is writing to /var/log/phantom.log every 30 s with the hostname of the in-lab C2 container. The real attacker beacons to login.thegov.win; here, the benign-c2 service stands in. Your SOC rule for process-name masquerade on python3 is the third alert.",
+        "techniques": ["T1036.004", "T1071.001"],
+        "detect_hint": "ps -ef | grep 'python3 -q' and read /var/log/phantom.log. In the dashboard, filter alerts by rule.description containing 'masquerade' or 'preload'.",
+        "expect": ["/var/log/phantom.log"]
+      }
+    ]
+  },
+  "nodes": [
+    {
+      "id": "wazuh-indexer",
+      "type": "server",
+      "label": "Wazuh indexer",
+      "position": { "x": -300, "y": -120 },
+      "config": {
+        "os": "ubuntu_2204",
+        "ip": "10.77.9.10",
+        "hostname": "wazuh-indexer",
+        "cves": [],
+        "roles": ["wazuh-indexer"],
+        "memory_mb": 2048,
+        "cpus": 2,
+        "credentials": { "username": "admin", "password": "LabForge!2026" },
+        "vlan": null,
+        "gateway": "10.77.9.1"
+      }
+    },
+    {
+      "id": "wazuh-certgen",
+      "type": "server",
+      "label": "Wazuh cert generator",
+      "position": { "x": -300, "y": -280 },
+      "config": {
+        "os": "ubuntu_2204",
+        "ip": "10.77.9.13",
+        "hostname": "wazuh-certgen",
+        "cves": [],
+        "roles": ["wazuh-certgen"],
+        "memory_mb": 256,
+        "cpus": 1,
+        "credentials": { "username": "admin", "password": "LabForge!2026" },
+        "vlan": null,
+        "gateway": "10.77.9.1"
+      }
+    },
+    {
+      "id": "wazuh-secadmin",
+      "type": "server",
+      "label": "Wazuh security bootstrap",
+      "position": { "x": 0, "y": -280 },
+      "config": {
+        "os": "ubuntu_2204",
+        "ip": "10.77.9.14",
+        "hostname": "wazuh-secadmin",
+        "cves": [],
+        "roles": ["wazuh-secadmin"],
+        "memory_mb": 256,
+        "cpus": 1,
+        "credentials": { "username": "admin", "password": "LabForge!2026" },
+        "vlan": null,
+        "gateway": "10.77.9.1"
+      }
+    },
+    {
+      "id": "wazuh-manager",
+      "type": "server",
+      "label": "Wazuh manager",
+      "position": { "x": 0, "y": -120 },
+      "config": {
+        "os": "ubuntu_2204",
+        "ip": "10.77.9.11",
+        "hostname": "wazuh-manager",
+        "cves": [],
+        "roles": ["wazuh-manager"],
+        "memory_mb": 1024,
+        "cpus": 1,
+        "credentials": { "username": "admin", "password": "LabForge!2026" },
+        "vlan": null,
+        "gateway": "10.77.9.1",
+        "attack_role": "observer"
+      }
+    },
+    {
+      "id": "wazuh-dashboard",
+      "type": "server",
+      "label": "Wazuh dashboard",
+      "position": { "x": 300, "y": -120 },
+      "config": {
+        "os": "ubuntu_2204",
+        "ip": "10.77.9.12",
+        "hostname": "wazuh-dashboard",
+        "cves": [],
+        "roles": ["wazuh-dashboard"],
+        "memory_mb": 1024,
+        "cpus": 1,
+        "credentials": { "username": "admin", "password": "LabForge!2026" },
+        "vlan": null,
+        "gateway": "10.77.9.1",
+        "attack_role": "observer"
+      }
+    },
+    {
+      "id": "benign-c2",
+      "type": "server",
+      "label": "Benign C2 (teaching stand-in)",
+      "position": { "x": 300, "y": 150 },
+      "config": {
+        "os": "ubuntu_2204",
+        "ip": "10.77.9.30",
+        "hostname": "benign-c2",
+        "cves": [],
+        "roles": ["benign-c2"],
+        "memory_mb": 256,
+        "cpus": 1,
+        "credentials": { "username": "root", "password": "LabForge!2026" },
+        "vlan": null,
+        "gateway": "10.77.9.1",
+        "attack_role": "c2"
+      }
+    },
+    {
+      "id": "victim",
+      "type": "server",
+      "label": "Linux victim (seeded with kill-chain artefacts)",
+      "position": { "x": 0, "y": 150 },
+      "config": {
+        "os": "ubuntu_2204",
+        "ip": "10.77.9.20",
+        "hostname": "victim",
+        "cves": [],
+        "roles": ["phantom-victim"],
+        "memory_mb": 1024,
+        "cpus": 1,
+        "credentials": { "username": "analyst", "password": "LabForge!2026" },
+        "vlan": null,
+        "gateway": "10.77.9.1",
+        "attack_stage": 3,
+        "attack_role": "victim"
+      },
+      "attack_tags": [
+        { "tactic": "persistence", "technique": "T1546.011", "note": "ld.so.preload abuse" },
+        { "tactic": "defense_evasion", "technique": "T1070.006", "note": "Timestomp of the rogue library" },
+        { "tactic": "credential_access", "technique": "T1055.009", "note": "PAM-authenticate hook source dropped to /tmp" },
+        { "tactic": "defense_evasion", "technique": "T1036.004", "note": "Masqueraded python3 -q process" },
+        { "tactic": "command_and_control", "technique": "T1071.001", "note": "HTTP beacon to the in-lab C2" }
+      ]
+    }
+  ],
+  "edges": [
+    { "id": "e1", "source": "wazuh-certgen", "target": "wazuh-indexer", "protocol": "custom", "port": 9200, "label": "issues TLS certificates" },
+    { "id": "e2", "source": "victim", "target": "wazuh-manager", "protocol": "custom", "port": 1514, "label": "wazuh agent -> manager" },
+    { "id": "e3", "source": "wazuh-manager", "target": "wazuh-indexer", "protocol": "custom", "port": 9200, "label": "alerts indexed" },
+    { "id": "e4", "source": "wazuh-dashboard", "target": "wazuh-indexer", "protocol": "custom", "port": 9200, "label": "dashboard queries" },
+    { "id": "e5", "source": "wazuh-dashboard", "target": "wazuh-manager", "protocol": "custom", "port": 55000, "label": "dashboard -> manager API" },
+    { "id": "e6", "source": "wazuh-secadmin", "target": "wazuh-indexer", "protocol": "custom", "port": 9200, "label": "security init" },
+    { "id": "e7", "source": "victim", "target": "benign-c2", "protocol": "tcp", "port": 80, "label": "masqueraded beacon", "dashed": true }
+  ]
+}
