@@ -285,8 +285,15 @@ _ROLES: tuple[DockerRole, ...] = (
              "kibanaserver hashes to that password before running securityadmin.sh. Not "
              "integration-tested.",
     ),
+    # Bloodhound Community Edition's single-container image is the control plane only: it exits
+    # 1 immediately when it cannot reach a Postgres and a Neo4j. The role as it stands here is
+    # a stub, and adding it to a lab leaves the lab in "partial". Keep until the sidecars (own
+    # bloodhound-postgres + bloodhound-neo4j services, GRAPH_DRIVER / DATABASE_URL envs on this
+    # role) are wired in a follow-up. The three red-team / AD templates that reference it build
+    # on this understanding.
     DockerRole("bloodhound", image="specterops/bloodhound:latest", ports=(8080,),
-               note="Needs Postgres and Neo4j; not wired up."),
+               note="STUB: container exits 1 on boot without a Postgres and a Neo4j it can reach. "
+                    "Needs sidecar services wired before it can actually be used in a lab."),
     DockerRole("metasploit", image="metasploitframework/metasploit-framework:latest", tty=True),
     # dperson/samba: a small Alpine image that runs smbd/nmbd with an open 'labshare' share
     # exported from /share. The command bakes a single share into the container at start.
@@ -441,13 +448,17 @@ _ROLES: tuple[DockerRole, ...] = (
              "same as the Vagrant stand-in. Not integration-tested.",
     ),
     DockerRole(
+        # Built from docker_roles/frr/: pulls the real FRRouting image (quay.io, since the same
+        # tag on Docker Hub is a ghost: frrouting/frr tops out at v8.4.1 there) and drops a
+        # minimal /etc/frr/daemons with zebra on, plus stub frr.conf + vtysh.conf so vtysh opens
+        # cleanly on first boot. OSPF stays off by default: a lab that wants dynamic routing
+        # flips ospfd=yes in daemons and writes an area config into frr.conf.
         "frr",
-        image="frrouting/frr:9.1.1",
+        build_dir="frr",
         cap_add=("NET_ADMIN",),
         sysctls=("net.ipv4.ip_forward=1",),
-        note="FRRouting with its stock config: no daemon (OSPF/BGP/static) is enabled yet. Exec in "
-             "and edit /etc/frr/daemons, then 'vtysh' to configure routing. Image tag and default "
-             "behaviour are not verified against a live Docker engine.",
+        note="FRRouting with zebra + staticd enabled by default; OSPF/BGP/RIP/ISIS off. Exec in "
+             "and run 'vtysh' to configure. 'vtysh -c \"show version\"' works on first boot.",
     ),
     # ------------------------------------------------------- Elastic stack
     DockerRole(

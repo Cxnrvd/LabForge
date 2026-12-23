@@ -1,0 +1,25 @@
+# Joomla {{ params.core_version }} for a LabForge lab. Uses the official Joomla image with
+# PHP 8.1 + Apache and adds the SQLite extension plus unzip for extension unpacking. Extensions
+# listed in artifacts.lock.json as joomla-ext-<slug>-<version>.zip are copied into the build
+# context by the pack renderer; entrypoint unzips each one into /var/www/html on first boot.
+FROM joomla:{{ params.core_version }}-php8.1-apache
+
+RUN set -eux \
+    && apt-get update \
+    && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+       unzip curl ca-certificates sqlite3 \
+    && docker-php-ext-install pdo_sqlite \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY .labforge/ /tmp/labforge/
+COPY entrypoint.sh /usr/local/lib/labforge/entrypoint.sh
+RUN chmod +x /usr/local/lib/labforge/entrypoint.sh \
+    && mkdir -p /var/www/html/data /var/www/html/extensions-seed \
+    && chown -R www-data:www-data /var/www/html/data
+
+{% for e in params.extensions %}
+RUN {{ fetch('joomla-ext-' ~ e.slug ~ '-' ~ e.version ~ '.zip', '/var/www/html/extensions-seed/' ~ e.slug ~ '.zip') }}
+{% endfor %}
+
+EXPOSE 80
+ENTRYPOINT ["/usr/local/lib/labforge/entrypoint.sh"]

@@ -97,7 +97,7 @@ def test_cve_pack_pins_its_vulnerable_version_and_refuses_an_override():
     pack = get_registry().get("cve-2020-25213")
     values = resolve_params(pack, {})
     assert values["core_version"] == "5.5.1"
-    assert values["plugins"] == [{"slug": "wp-file-manager", "version": "6.0", "active": True}]
+    assert values["plugins"] == [{"slug": "wp-file-manager", "version": "6.0"}]
     with pytest.raises(PackError, match="fixed"):
         resolve_params(pack, {"core_version": "5.8.1"})
 
@@ -113,7 +113,7 @@ def test_params_are_validated_against_the_spec():
     with pytest.raises(PackError, match="missing"):
         resolve_params(pack, {"plugins": [{"slug": "a"}]})
     with pytest.raises(PackError, match="not a version"):
-        resolve_params(pack, {"plugins": [{"slug": "a", "version": "$(id)", "active": True}]})
+        resolve_params(pack, {"plugins": [{"slug": "a", "version": "$(id)"}]})
 
 
 def test_secret_param_defaults_to_the_node_password():

@@ -13,8 +13,8 @@ params:
     description: WordPress core release
   plugins:
     type: list
-    items: {slug: str, version: version, active: bool}
-    description: Plugins from wordpress.org, each pinned in artifacts.lock.json as wp-plugin-<slug>-<version>.zip
+    items: {slug: str, version: version}
+    description: Plugins from wordpress.org, each pinned in artifacts.lock.json as wp-plugin-<slug>-<version>.zip. Every listed plugin is installed and activated; leave the list empty for a stock WordPress.
   admin_user: {type: str, default: admin}
   admin_pass: {type: secret, default_from: credentials.password}
   site_title: {type: str, default: LabForge WordPress}
@@ -41,7 +41,7 @@ platforms:
       WP_ADMIN_USER: "{{ params.admin_user }}"
       WP_ADMIN_PASS: "{{ params.admin_pass }}"
       WP_ADMIN_EMAIL: "admin@{{ node.config.hostname }}.lab"
-      WP_ACTIVE_PLUGINS: "{% for p in params.plugins if p.active %}{{ p.slug }} {% endfor %}"
+      WP_ACTIVE_PLUGINS: "{% for p in params.plugins %}{{ p.slug }} {% endfor %}"
     healthcheck:
       test: "curl -fsS -o /dev/null http://127.0.0.1/wp-login.php"
       interval: 5
