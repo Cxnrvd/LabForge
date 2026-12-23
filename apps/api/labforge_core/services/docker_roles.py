@@ -549,6 +549,31 @@ _ROLES: tuple[DockerRole, ...] = (
              "/opt/zeek/logs; mount that out to persist, or ship them via a splunk-forwarder or "
              "filebeat sidecar. Not integration-tested against a live Docker engine.",
     ),
+    # Orion stand-in: a small Python plugin-loaded service that imitates the moving parts
+    # of a SolarWinds Orion / Nagios XI shape monitoring server. Loads every *.py under
+    # /opt/orion/plugins at startup, serves HTTP on 17778. The walkthrough step drops a
+    # Sunburst-shaped plugin into that directory and restarts the service; the plugin
+    # waits DORMANCY_SECONDS, then beacons to C2_HOST:C2_PORT at BEACON_INTERVAL. All
+    # plain Python; no .NET, no real cryptography.
+    DockerRole(
+        "orion-standin",
+        build_dir="orion-standin",
+        ports=(17778,),
+        environment={
+            "DORMANCY_SECONDS": "30",
+            "BEACON_INTERVAL": "15",
+            "C2_HOST": "{peer:benign-c2}",
+            "C2_PORT": "80",
+        },
+        healthcheck=_hc(
+            "curl -sf http://127.0.0.1:17778/health -o /dev/null",
+            interval=5, retries=30, start=10,
+        ),
+        note="Orion stand-in for the SolarWinds walkthrough. Open http://<host>:17778/plugins "
+             "to see which plugins loaded. Pair with benign-c2 (the attacker's C2 stand-in) "
+             "so the backdoored plugin has somewhere to beacon to. Not integration-tested "
+             "against a live Docker engine.",
+    ),
     # Lighter Caldera: source build, access + sandcat plugins only. First boot skips the
     # stockpile/atomic/training compile step the :latest image is stuck on. Agents enrol
     # and operations run, but the adversary profiles and ability library are empty; the
