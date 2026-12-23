@@ -359,8 +359,12 @@ _ROLES: tuple[DockerRole, ...] = (
             #    upstream) and run setup-kubernetes-goat.sh. 4) Sleep so the container stays
             #    alive for `docker logs` / `kubectl get` after the seeder finishes.
             "export KUBECONFIG=/output/kubeconfig.yaml; "
-            "until [ -f \"$$KUBECONFIG\" ] && kubectl get nodes >/dev/null 2>&1; do sleep 5; done; "
+            # Wait for the file first, THEN rewrite the loopback server, THEN probe the API.
+            # Probing before the sed would fail against 127.0.0.1 (which, inside this
+            # container, is itself) and the loop would never exit.
+            "until [ -f \"$$KUBECONFIG\" ]; do sleep 2; done; "
             "sed -i 's#https://127.0.0.1:6443#https://{peer_ip:k3s}:6443#' \"$$KUBECONFIG\"; "
+            "until kubectl get nodes >/dev/null 2>&1; do sleep 5; done; "
             "cd /tmp && wget -qO- https://github.com/madhuakula/kubernetes-goat/archive/refs/heads/master.tar.gz | tar xz && "
             "cd kubernetes-goat-master && bash setup-kubernetes-goat.sh || true; "
             "tail -f /dev/null",
@@ -391,13 +395,19 @@ _ROLES: tuple[DockerRole, ...] = (
         # at first boot and ignores CALDERA_PASSWORD, so there is nothing to set here.
         healthcheck=_hc(
             "python3 -c 'import urllib.request,sys; sys.exit(0 if urllib.request.urlopen(\"http://127.0.0.1:8888/\", timeout=2).status < 500 else 1)'",
-            interval=10, retries=120, start=60,
+            # mitre/caldera:latest compiles its plugins on first boot and has been seen
+            # running one CPU at 100% for 10+ min without binding 8888 on constrained
+            # hosts. Give it a 30 min grace window and widen retries so a slow box does
+            # not trip the lab into 'failed' before the server is listening.
+            interval=15, retries=240, start=300,
         ),
         note="Open http://<host>:8888 to reach the UI. Credentials are generated at first "
-             "boot: read them with `docker logs <container> | grep -iE \"red|blue\"`. Agents "
-             "enrol by downloading sandcat from the server at operation start; no lab-side "
-             "setup needed. First boot can take 60-90 s on a slow machine. Not integration-"
-             "tested against a live Caldera.",
+             "boot: read them with `docker logs <container> | grep -iE \"red|blue\"`. First "
+             "boot of :latest compiles plugins and may hold one CPU at 100%% for several "
+             "minutes before the HTTP port opens; on constrained hosts it can exceed 30 min "
+             "and the lab will mark this service 'unhealthy'. If that happens, exec in and "
+             "check `ps` for `python3 server.py`, or re-run the lab with the caldera node "
+             "removed. Not integration-tested against a live Caldera.",
     ),
     # ------------------------------------------------------- Network appliance stand-ins
     #
