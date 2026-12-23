@@ -12,6 +12,7 @@ import {
   Download,
   FileJson,
   FilePlus2,
+  FileStack,
   Hammer,
   Loader2,
   MoreHorizontal,
@@ -25,6 +26,7 @@ import { useCanvasActions } from "@/components/canvas/use-canvas-actions";
 import { CanvasClipboard } from "@/components/canvas/use-canvas-clipboard";
 import { ExportDiagramDialog } from "@/components/canvas/ExportDiagramDialog";
 import { ImportDialog } from "@/components/canvas/ImportDialog";
+import { StartFromTemplateDialog } from "@/components/canvas/StartFromTemplateDialog";
 import { TopologyMetaPopover } from "@/components/canvas/TopologyMetaPopover";
 import { Button } from "@/components/ui/button";
 import {
@@ -48,6 +50,7 @@ export function CanvasActions(): React.ReactElement {
   const fileRef = React.useRef<HTMLInputElement>(null);
   const [importing, setImporting] = React.useState(false);
   const [exportingDiagram, setExportingDiagram] = React.useState(false);
+  const [pickingTemplate, setPickingTemplate] = React.useState(false);
 
   // Shortcuts are rebindable in Settings. Undo and redo stay out of text fields.
   const paletteCombo = useComboLabel("palette");
@@ -100,6 +103,10 @@ export function CanvasActions(): React.ReactElement {
             <DropdownMenuItem onSelect={a.newTopology}>
               <FilePlus2 className="h-4 w-4" />
               New topology
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => setPickingTemplate(true)}>
+              <FileStack className="h-4 w-4" />
+              Start from a template…
             </DropdownMenuItem>
             <DropdownMenuItem
               onSelect={() => void a.save()}
@@ -187,6 +194,7 @@ export function CanvasActions(): React.ReactElement {
       </div>
       <ImportDialog open={importing} onClose={() => setImporting(false)} />
       <ExportDiagramDialog open={exportingDiagram} onClose={() => setExportingDiagram(false)} />
+      <StartFromTemplateDialog open={pickingTemplate} onClose={() => setPickingTemplate(false)} />
       <CanvasClipboard />
     </div>
   );
