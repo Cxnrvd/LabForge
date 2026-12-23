@@ -85,7 +85,7 @@ function StepCard({
           {step.title}
         </div>
         {step.on_node && <Chip>{step.on_node}</Chip>}
-        {verified && <Chip variant="success">Verified</Chip>}
+        {verified && <Chip tone="ok">Verified</Chip>}
         {!verified && done && <Chip>Marked done</Chip>}
       </div>
       {step.body && (

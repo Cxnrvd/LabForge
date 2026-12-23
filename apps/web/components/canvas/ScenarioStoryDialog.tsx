@@ -35,8 +35,12 @@ function emptyStory(): Story {
     slug: "new-story",
     headline: "A new incident",
     stages: [
-      { index: 1, title: "Stage 1", narrative: "", techniques: [], detect_hint: "", expect: [] },
+      { index: 1, title: "Stage 1", narrative: "", techniques: [], detect_hint: "", expect: [], steps: [], artefacts: [] },
     ],
+    source_url: "",
+    source_title: "",
+    authors: [],
+    prerequisites: [],
   };
 }
 
@@ -94,7 +98,7 @@ export function ScenarioStoryDialog({
     const nextIndex = Math.max(0, ...draft.stages.map((s) => s.index)) + 1;
     setDraft({
       ...draft,
-      stages: [...draft.stages, { index: nextIndex, title: `Stage ${nextIndex}`, narrative: "", techniques: [], detect_hint: "", expect: [] }],
+      stages: [...draft.stages, { index: nextIndex, title: `Stage ${nextIndex}`, narrative: "", techniques: [], detect_hint: "", expect: [], steps: [], artefacts: [] }],
     });
   };
 
