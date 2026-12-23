@@ -54,6 +54,9 @@ class DockerRole:
     depends_on: tuple[str, ...] = ()
     cap_add: tuple[str, ...] = ()
     security_opt: tuple[str, ...] = ()
+    # Full --privileged. Needed for container-in-container runtimes (k3s) where cap_add on its
+    # own does not let the container write /dev/kmsg, mount cgroups or adjust OOM scores.
+    privileged: bool = False
     # "key=value" pairs for Compose's per-service `sysctls:` — namespaced kernel settings a
     # container may set for itself without --privileged, e.g. net.ipv4.ip_forward for a role that
     # routes or forwards traffic (pfsense/frr stand-ins).
@@ -256,6 +259,22 @@ _ROLES: tuple[DockerRole, ...] = (
     DockerRole("bloodhound", image="specterops/bloodhound:latest", ports=(8080,),
                note="Needs Postgres and Neo4j; not wired up."),
     DockerRole("metasploit", image="metasploitframework/metasploit-framework:latest", tty=True),
+    # dperson/samba: a small Alpine image that runs smbd/nmbd with an open 'labshare' share
+    # exported from /share. The command bakes a single share into the container at start.
+    # Used by edge-breach / qilin templates to stand in for a Linux file server (the 'ESXi
+    # target') that an attacker can list, write to and encrypt.
+    DockerRole(
+        "samba",
+        image="dperson/samba:latest",
+        ports=(139, 445),
+        command=("-s", "labshare;/share;yes;no;no;{username};{username};{username}",
+                 "-u", "{username};{password}", "-p"),
+        volumes=("./samba-share:/share",),
+        healthcheck=_hc("smbclient -L //127.0.0.1 -U {username}%{password} -N 2>/dev/null || smbclient -L //127.0.0.1 -N", retries=40, start=15),
+        note="dperson/samba: open 'labshare' at //<host>/labshare for user {username}. Writable; "
+             "contents live under ./samba-share on the host. Not integration-tested against a "
+             "live Docker engine.",
+    ),
     # Single-node k3s in a container. Rancher's k3s image starts the API server, kubelet and a
     # local container runtime inside one container; a learner exec's in and runs `kubectl` from
     # there. Needs privileged mode because k3s itself orchestrates containers inside the
@@ -266,11 +285,15 @@ _ROLES: tuple[DockerRole, ...] = (
         command=("server", "--disable=traefik", "--write-kubeconfig-mode=644"),
         environment={"K3S_KUBECONFIG_OUTPUT": "/output/kubeconfig.yaml"},
         ports=(6443,),
+        # k3s runs containerd inside the container; it writes /dev/kmsg, adjusts OOM scores and
+        # mounts cgroups. cap_add on its own is not enough on Docker Desktop / WSL2, so run it
+        # as --privileged (same posture as `k3d` and the rancher-desktop docs).
+        privileged=True,
         security_opt=("seccomp=unconfined",),
-        cap_add=("SYS_ADMIN", "NET_ADMIN"),
         healthcheck=_hc("kubectl get --raw=/readyz", interval=10, retries=60, start=30),
-        note="Single-node k3s. Exec in with `docker exec -it <container> kubectl get nodes`. "
-             "Not integration-tested against a live Docker engine.",
+        note="Single-node k3s (runs --privileged, same as k3d). Exec in with "
+             "`docker exec -it <container> kubectl get nodes`. Not integration-tested against "
+             "a live Docker engine.",
     ),
     # Falco: syscall-level runtime detection for containers. Ships as a sidecar that reads the
     # host's kernel audit stream. In a lab-on-Docker-Desktop setup it is best-effort because the
@@ -318,7 +341,9 @@ _ROLES: tuple[DockerRole, ...] = (
     # victims from inside the running lab. Image is MITRE's own, pinned.
     DockerRole(
         "caldera",
-        image="mitre/caldera:4.2.0",
+        # MITRE no longer tags versioned caldera images on Docker Hub; only 'latest' is
+        # published. Pinning :latest is unavoidable here until MITRE resumes versioned tags.
+        image="mitre/caldera:latest",
         ports=(8888,),
         environment={
             # The default login documented in Caldera's README. Learners change it in

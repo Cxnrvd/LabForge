@@ -3,7 +3,7 @@
   "difficulty": "advanced",
   "id": "k8s-attack-range",
   "name": "Kubernetes Attack Range (Docker, k3s with Goat and Falco)",
-  "description": "Single-node k3s cluster seeded with Madhu Akula's Kubernetes Goat (22 deliberately misconfigured workloads covering RBAC abuse, SSRF, secrets exposure, kubelet attacks and sidecar injection), a Falco container watching the Docker socket for runtime detections, and a Kali attacker next to it. Everything runs on one Docker host; no cloud provider, no GPU. Open `docker exec -it <k3s-container> kubectl get pods -A` to work from inside the cluster, or exec into the Kali node and attack from outside. Falco rules stream to stdout; `docker logs -f` on the falco node to watch them. Not integration-tested against a live Docker engine; Falco kernel path is best-effort on Docker Desktop.",
+  "description": "Single-node k3s cluster seeded with Madhu Akula's Kubernetes Goat (22 deliberately misconfigured workloads covering RBAC abuse, SSRF, secrets exposure, kubelet attacks and sidecar injection) and a Kali attacker next to it. Everything runs on one Docker host; no cloud provider, no GPU. Open `docker exec -it <k3s-container> kubectl get pods -A` to work from inside the cluster, or exec into the Kali node and attack from outside. Falco is available as an optional `falco` role and works on Linux Docker hosts, but its scap engine fails on Docker Desktop / WSL2; add it by hand on a Linux host rather than bundling it. Not integration-tested against a live Docker engine.",
   "network_cidr": "10.82.30.0/24",
   "provider": "docker",
   "version": "1.0",
@@ -48,27 +48,6 @@
       }
     },
     {
-      "id": "falco",
-      "type": "server",
-      "label": "Falco runtime detector",
-      "position": { "x": 400, "y": -60 },
-      "config": {
-        "os": "ubuntu_2204",
-        "ip": "10.82.30.12",
-        "hostname": "falco",
-        "cves": [],
-        "roles": ["falco"],
-        "memory_mb": 512,
-        "cpus": 1,
-        "credentials": { "username": "root", "password": "LabForge!2026" },
-        "vlan": null,
-        "gateway": "10.82.30.1"
-      },
-      "attack_tags": [
-        { "tactic": "discovery", "technique": "T1613", "note": "Falco default rules watching container discovery and privileged exec" }
-      ]
-    },
-    {
       "id": "attacker",
       "type": "target",
       "label": "attacker (Kali)",
@@ -92,7 +71,6 @@
   ],
   "edges": [
     { "id": "e1", "source": "goat", "target": "k3s", "protocol": "custom", "port": 6443, "label": "kubectl apply manifests" },
-    { "id": "e2", "source": "attacker", "target": "k3s", "protocol": "custom", "port": 6443, "label": "attacker -> k8s api" },
-    { "id": "e3", "source": "falco", "target": "k3s", "protocol": "custom", "port": 6443, "label": "falco reads container activity" }
+    { "id": "e2", "source": "attacker", "target": "k3s", "protocol": "custom", "port": 6443, "label": "attacker -> k8s api" }
   ]
 }

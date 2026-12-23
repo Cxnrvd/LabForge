@@ -583,6 +583,8 @@ def render(
                 service["cap_add"] = list(primary.cap_add)
             if primary.security_opt:
                 service["security_opt"] = list(primary.security_opt)
+            if primary.privileged:
+                service["privileged"] = True
             if primary.sysctls:
                 service["sysctls"] = list(primary.sysctls)
             if primary.tty:
