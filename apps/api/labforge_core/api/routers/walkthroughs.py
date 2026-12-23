@@ -13,6 +13,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi import Path as PathParam
+from fastapi.responses import PlainTextResponse
 from labforge_schema import LabConfig
 from pydantic import BaseModel, ValidationError
 from sqlmodel import Session, select
@@ -21,7 +22,12 @@ from labforge_core.api.routers.labs import _lookup_lab, _resolve_workspace
 from labforge_core.api.security import require_agent_token
 from labforge_core.models import Lab, WalkthroughProgress
 from labforge_core.models.db import get_engine
-from labforge_core.services.walkthrough import current_step, run_verify, story_summary
+from labforge_core.services.walkthrough import (
+    _append_custody,
+    current_step,
+    run_verify,
+    story_summary,
+)
 
 router = APIRouter(tags=["walkthroughs"])
 LabId = Annotated[int, PathParam(ge=1, le=2_147_483_647)]
@@ -116,6 +122,7 @@ def verify(lab_id: LabId, position: StepPosition) -> dict:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Step not found")
     workspace = _resolve_workspace(lab)
     result = run_verify(workspace, step)
+    _append_custody(workspace, position.stage_index, position.step_index, step, result)
     if not result.ok:
         return {"ok": False, "detail": result.detail, "output": result.output}
     now = datetime.now(UTC)
@@ -140,3 +147,17 @@ def verify(lab_id: LabId, position: StepPosition) -> dict:
             row.verified_at = now
         session.commit()
     return {"ok": True, "detail": result.detail, "output": result.output}
+
+
+@router.get("/labs/{lab_id}/walkthrough/chain", dependencies=_AUTH, response_class=PlainTextResponse)
+def chain(lab_id: LabId) -> str:
+    """Download the lab's chain-of-custody audit trail (one line per verify attempt)."""
+    lab = _lookup_lab(lab_id)
+    workspace = _resolve_workspace(lab)
+    chain_file = workspace / "evidence" / "chain.txt"
+    if not chain_file.exists():
+        return ""
+    try:
+        return chain_file.read_text(encoding="utf-8")
+    except OSError as exc:
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
