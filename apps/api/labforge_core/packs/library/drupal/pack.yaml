@@ -1,0 +1,66 @@
+id: drupal
+kind: product
+title: Drupal with pinned core, modules and admin account
+description: >
+  A single-container Drupal (the official drupal:<version>-apache image with SQLite so no sidecar
+  database is needed) installed on first boot with drush: site-install writes the admin account
+  and site name, then every module in `modules` is downloaded with `drush pm:download` and
+  enabled with `drush pm:enable`. Module versions pin to what the Drupal 9 / 10 branch of
+  drupal.org currently serves; a specific CVE build belongs in its own vulhub-drupal-* pack.
+params:
+  core_version:
+    type: version
+    default: "10.3"
+    values: ["9.5", "10.3"]
+    description: Drupal major.minor release (drupal:<core_version>-apache on Docker Hub)
+  modules:
+    type: list
+    items: {slug: str}
+    description: Contrib modules from drupal.org to install and enable. Leave empty for a stock Drupal. Example slugs - admin_toolbar, pathauto, token.
+  admin_user: {type: str, default: admin}
+  admin_pass: {type: secret, default_from: credentials.password}
+  site_name: {type: str, default: LabForge Drupal}
+matches:
+  - {vendor: drupal, product: drupal, version_param: core_version}
+exposes:
+  - {port: 80, proto: http, path: /, label: Drupal}
+telemetry:
+  - /var/log/apache2/access.log (web requests, uploaded files, login tries)
+  - /var/log/apache2/error.log (PHP errors, module faults)
+  - /var/www/html/sites/default/files (new or changed files uploaded via the CMS)
+  - /var/www/html/sites/default/private/drupal.sqlite (users and watchdog tables)
+platforms:
+  docker:
+    build: docker
+    ports: [80]
+    environment:
+      DRUPAL_SITE_NAME: "{{ params.site_name }}"
+      DRUPAL_ADMIN_USER: "{{ params.admin_user }}"
+      DRUPAL_ADMIN_PASS: "{{ params.admin_pass }}"
+      DRUPAL_ADMIN_MAIL: "admin@{{ node.config.hostname }}.lab"
+      DRUPAL_MODULES: "{% for m in params.modules %}{{ m.slug }} {% endfor %}"
+    healthcheck:
+      test: "curl -fsS -o /dev/null http://127.0.0.1/user/login"
+      interval: 5
+      retries: 60
+      start: 30
+verify:
+  - type: http
+    name: login page answers
+    url: http://127.0.0.1/user/login
+    expect_status: 200
+  - type: command
+    name: "core version is {{ params.core_version }}"
+    command: "grep -E \"const VERSION\" /var/www/html/core/lib/Drupal.php"
+    expect_regex: "{{ params.core_version | replace('.', '\\\\.') }}"
+  - type: command
+    for_each: modules
+    name: "module {{ item.slug }} is enabled"
+    command: "drush --root=/var/www/html pm:list --status=enabled --no-core --field=name"
+    expect_regex: "{{ item.slug }}"
+notes: |
+  Log in at http://<ip>/user/login with the node's credentials (or admin_user / admin_pass).
+  Drupal runs on SQLite under /var/www/html/sites/default/private/drupal.sqlite so nothing else
+  needs to be in the lab. drush is installed as /usr/local/bin/drush - exec in and run
+  `drush pm:list` to see what's enabled.
+tags: [web, cms, php]

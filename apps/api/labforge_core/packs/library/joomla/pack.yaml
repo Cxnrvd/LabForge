@@ -1,0 +1,60 @@
+id: joomla
+kind: product
+title: Joomla with pinned core, extensions and admin account
+description: >
+  A single-container Joomla (the official joomla:<version>-php8.1-apache image with SQLite so
+  no sidecar database is needed) installed on first boot: configuration.php is seeded with the
+  site name and SQLite path, a #__users row is inserted for the admin, and every extension
+  listed in `extensions` is downloaded from its URL in artifacts.lock.json and unzipped into
+  /var/www/html/administrator/components or /var/www/html/components as the archive dictates.
+params:
+  core_version:
+    type: version
+    default: "4.4.10"
+    values: ["3.10.12", "4.4.10"]
+    description: Joomla release (joomla:<core_version>-php8.1-apache on Docker Hub)
+  extensions:
+    type: list
+    items: {slug: str, version: version}
+    description: Joomla extensions, each pinned in artifacts.lock.json as joomla-ext-<slug>-<version>.zip. Example - akeeba-backup at 9.9.2.
+  admin_user: {type: str, default: admin}
+  admin_pass: {type: secret, default_from: credentials.password}
+  site_name: {type: str, default: LabForge Joomla}
+matches:
+  - {vendor: joomla, product: joomla, version_param: core_version}
+exposes:
+  - {port: 80, proto: http, path: /, label: Joomla}
+telemetry:
+  - /var/log/apache2/access.log (requests, logins, uploads)
+  - /var/log/apache2/error.log (PHP + extension errors)
+  - /var/www/html/administrator/logs/ (Joomla's own log directory)
+  - /var/www/html/data/joomla.sqlite (users and session tables)
+platforms:
+  docker:
+    build: docker
+    ports: [80]
+    environment:
+      JOOMLA_SITE_NAME: "{{ params.site_name }}"
+      JOOMLA_ADMIN_USER: "{{ params.admin_user }}"
+      JOOMLA_ADMIN_PASS: "{{ params.admin_pass }}"
+      JOOMLA_ADMIN_MAIL: "admin@{{ node.config.hostname }}.lab"
+      JOOMLA_EXTENSIONS: "{% for e in params.extensions %}{{ e.slug }}:{{ e.version }} {% endfor %}"
+    healthcheck:
+      test: "curl -fsS -o /dev/null http://127.0.0.1/"
+      interval: 5
+      retries: 60
+      start: 30
+verify:
+  - type: http
+    name: homepage answers
+    url: http://127.0.0.1/
+    expect_status: 200
+  - type: file
+    name: "core version is {{ params.core_version }}"
+    path: /var/www/html/libraries/src/Version.php
+    expect_regex: "MAJOR_VERSION = {{ params.core_version.split('.')[0] }}"
+notes: |
+  Log in at http://<ip>/administrator with the node's credentials (or admin_user / admin_pass).
+  SQLite file lives at /var/www/html/data/joomla.sqlite; extensions unpack into the normal
+  Joomla component directories so the standard web installer works for anything else you add.
+tags: [web, cms, php]

@@ -1,0 +1,26 @@
+# Drupal {{ params.core_version }} for a LabForge lab. The official image already ships
+# Apache + PHP; this layer adds composer, drush (the site-install and module tool), git
+# (drush uses it for VCS-shaped downloads), and the sqlite PHP extension so nothing else has
+# to be in the lab.
+FROM drupal:{{ params.core_version }}-apache
+
+RUN set -eux \
+    && apt-get update \
+    && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+       unzip curl ca-certificates git less sqlite3 \
+    && docker-php-ext-install pdo_sqlite \
+    && curl -fsSL https://getcomposer.org/installer | php -- --install-dir=/usr/local/bin --filename=composer \
+    && composer --version \
+    && rm -rf /var/lib/apt/lists/*
+
+# drush as a global phar is more deterministic than the per-site drush composer brings in.
+RUN curl -fsSL https://github.com/drush-ops/drush-launcher/releases/download/0.10.2/drush.phar -o /usr/local/bin/drush \
+    && chmod +x /usr/local/bin/drush
+
+COPY entrypoint.sh /usr/local/lib/labforge/entrypoint.sh
+RUN chmod +x /usr/local/lib/labforge/entrypoint.sh \
+    && mkdir -p /var/www/html/sites/default/private \
+    && chown -R www-data:www-data /var/www/html/sites
+
+EXPOSE 80
+ENTRYPOINT ["/usr/local/lib/labforge/entrypoint.sh"]
