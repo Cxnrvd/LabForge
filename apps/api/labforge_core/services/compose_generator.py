@@ -585,6 +585,9 @@ def render(
                 service["security_opt"] = list(primary.security_opt)
             if primary.privileged:
                 service["privileged"] = True
+            if not primary.use_init:
+                # Mark so the default `init: true` below is skipped for this service.
+                service["_no_init"] = True
             if primary.sysctls:
                 service["sysctls"] = list(primary.sysctls)
             if primary.tty:
@@ -637,7 +640,10 @@ def render(
             service.pop("build", None)
 
         service.setdefault("hostname", host)
-        service["init"] = True
+        if service.pop("_no_init", False):
+            service["init"] = False
+        else:
+            service["init"] = True
         service["restart"] = "on-failure:3"
         service["mem_limit"] = f"{node.config.memory_mb}m"
         service["env_file"] = [f"env/{host}.env"]
