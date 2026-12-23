@@ -395,3 +395,24 @@ def test_heartbeat_does_not_clobber_a_fresh_pause_with_a_stale_status(fake, sess
     )
     assert later.status_code == 200
     assert session.get(Lab, lab.id).status == "stopped"
+
+
+def test_reconcile_if_dead_marks_failed_when_the_shim_died_without_exit(fake, session, tmp_path, monkeypatch):
+    lab = _build(session, tmp_path)
+    ws = Path(lab.workspace_path)
+    assert build_runner.read_build_status(ws)["phase"] == "running"
+    # Make is_pid_alive report that the recorded pid is gone.
+    monkeypatch.setattr(build_runner, "is_pid_alive", lambda _pid: False)
+    snap = build_runner.reconcile_if_dead(ws)
+    assert snap["phase"] == "failed"
+    # Sentinel is on disk so future reads can read it rather than guessing from the pid.
+    assert (ws / build_runner.BUILD_EXIT).exists()
+
+
+def test_reconcile_if_dead_leaves_a_live_build_alone(fake, session, tmp_path, monkeypatch):
+    lab = _build(session, tmp_path)
+    ws = Path(lab.workspace_path)
+    monkeypatch.setattr(build_runner, "is_pid_alive", lambda _pid: True)
+    snap = build_runner.reconcile_if_dead(ws)
+    assert snap["phase"] == "running"
+    assert not (ws / build_runner.BUILD_EXIT).exists()
