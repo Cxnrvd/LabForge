@@ -659,7 +659,7 @@ def render(
                 f"{host} uses {gateway}, which Docker reserves as the network gateway; pick another address"
             )
 
-        if publish == "loopback" and primary is not None and primary.ports:
+        if publish == "loopback" and primary is not None and primary.ports and primary.publish_to_host:
             mappings = []
             rendered_ports = []
             for container_port in primary.ports:

@@ -62,6 +62,11 @@ class DockerRole:
     # container — must set this to False, otherwise docker-init blocks the role from moving
     # processes into its own cgroupv2 tree.
     use_init: bool = True
+    # Publish `ports` to the host's loopback. On by default so the operator can reach the
+    # service from their browser or shell. Lab-internal services only reached by the attacker
+    # node from inside the compose network (samba, ssh-victim) set this to False, so two
+    # copies of the same lab don't collide on host ports like 139 / 445 / 22.
+    publish_to_host: bool = True
     # "key=value" pairs for Compose's per-service `sysctls:` — namespaced kernel settings a
     # container may set for itself without --privileged, e.g. net.ipv4.ip_forward for a role that
     # routes or forwards traffic (pfsense/frr stand-ins).
@@ -272,13 +277,18 @@ _ROLES: tuple[DockerRole, ...] = (
         "samba",
         image="dperson/samba:latest",
         ports=(139, 445),
+        # Lab-internal only: the attacker node is another container on the same compose
+        # network and reaches samba by service name. Two lab copies at once would collide
+        # on host 139/445, so don't publish them. Instructors who want to mount from the
+        # host can `docker exec` or add a one-off port map by hand.
+        publish_to_host=False,
         command=("-s", "labshare;/share;yes;no;no;{username};{username};{username}",
                  "-u", "{username};{password}", "-p"),
         volumes=("./samba-share:/share",),
         healthcheck=_hc("smbclient -L //127.0.0.1 -U {username}%{password} -N 2>/dev/null || smbclient -L //127.0.0.1 -N", retries=40, start=15),
         note="dperson/samba: open 'labshare' at //<host>/labshare for user {username}. Writable; "
-             "contents live under ./samba-share on the host. Not integration-tested against a "
-             "live Docker engine.",
+             "contents live under ./samba-share on the host. Lab-internal (not published to "
+             "host). Not integration-tested against a live Docker engine.",
     ),
     # Single-node k3s in a container. Rancher's k3s image starts the API server, kubelet and a
     # local container runtime inside one container; a learner exec's in and runs `kubectl` from
@@ -351,17 +361,24 @@ _ROLES: tuple[DockerRole, ...] = (
         "caldera",
         # MITRE no longer tags versioned caldera images on Docker Hub; only 'latest' is
         # published. Pinning :latest is unavoidable here until MITRE resumes versioned tags.
+        # The image ships python but not curl, so the healthcheck uses python's urllib
+        # instead; curl-based probes exit 127 and leave the service stuck 'unhealthy'.
+        # CALDERA_PASSWORD on the env is ignored by the :latest image: it rewrites conf/
+        # local.yml with random red/blue credentials at first boot. Operators read them
+        # with `docker logs <container> | grep -iE "red|blue"`.
         image="mitre/caldera:latest",
         ports=(8888,),
-        environment={
-            # The default login documented in Caldera's README. Learners change it in
-            # conf/local.yml after first start.
-            "CALDERA_PASSWORD": "admin",
-        },
-        healthcheck=_hc("curl -sfI http://127.0.0.1:8888/ -o /dev/null", interval=10, retries=60, start=20),
-        note="Open http://<host>:8888 to reach the UI (admin/admin by default). Agents enrol by "
-             "downloading sandcat from the server at operation start; no lab-side setup needed. "
-             "Not integration-tested against a live Caldera.",
+        # The :latest image writes its own random red/blue credentials into conf/local.yml
+        # at first boot and ignores CALDERA_PASSWORD, so there is nothing to set here.
+        healthcheck=_hc(
+            "python3 -c 'import urllib.request,sys; sys.exit(0 if urllib.request.urlopen(\"http://127.0.0.1:8888/\", timeout=2).status < 500 else 1)'",
+            interval=10, retries=120, start=60,
+        ),
+        note="Open http://<host>:8888 to reach the UI. Credentials are generated at first "
+             "boot: read them with `docker logs <container> | grep -iE \"red|blue\"`. Agents "
+             "enrol by downloading sandcat from the server at operation start; no lab-side "
+             "setup needed. First boot can take 60-90 s on a slow machine. Not integration-"
+             "tested against a live Caldera.",
     ),
     # ------------------------------------------------------- Network appliance stand-ins
     #
