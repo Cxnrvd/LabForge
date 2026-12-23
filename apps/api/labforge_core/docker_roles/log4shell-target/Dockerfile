@@ -7,7 +7,11 @@
 # tarball rather than a guessed base-image tag, matching the same pinned
 # build the cve-2021-44228 Vulnerability Pack uses (packs/library/cve-2021-44228),
 # so both providers run the same, real target.
-FROM debian:bookworm-slim
+#
+# --platform=linux/amd64 pins the build (and runtime) to amd64 so Apple Silicon
+# hosts fetch the x64 JDK and run it through Docker Desktop's Rosetta layer
+# rather than attempting to execute an x64 javac under an arm64 interpreter.
+FROM --platform=linux/amd64 debian:bookworm-slim
 
 LABEL org.opencontainers.image.title="labforge log4shell-target" \
       org.opencontainers.image.description="CVE-2021-44228 vulnerable Log4j 2.14.1 target, lab use only"
