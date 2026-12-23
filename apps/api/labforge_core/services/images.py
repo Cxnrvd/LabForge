@@ -54,7 +54,7 @@ _OS_TO_BASE = {
     "windows_server_2022": "windows-2022",
 }
 # Rough sizes shown for things that are not on disk yet.
-ESTIMATE_MB = {"windows-base": 20000, "docker": 600, "vagrant-box": 1500}
+ESTIMATE_MB = {"windows-base": 5000, "docker": 600, "vagrant-box": 1500}
 KNOWN_ESTIMATE_MB = {
     "docker.elastic.co/elasticsearch/elasticsearch": 1960,
     "docker.elastic.co/kibana/kibana": 1850,
