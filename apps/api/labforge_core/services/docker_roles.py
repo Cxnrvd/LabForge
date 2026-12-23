@@ -302,8 +302,12 @@ _ROLES: tuple[DockerRole, ...] = (
     DockerRole(
         "k3s",
         image="rancher/k3s:v1.30.6-k3s1",
-        command=("server", "--disable=traefik", "--write-kubeconfig-mode=644"),
-        environment={"K3S_KUBECONFIG_OUTPUT": "/output/kubeconfig.yaml"},
+        command=("server", "--disable=traefik", "--write-kubeconfig-mode=644",
+                 "--tls-san=k3s"),
+        # K3S_TOKEN pins the cluster join secret to a known value so the goat-seed node can
+        # authenticate without reading /var/lib/rancher/k3s/server/node-token. The admin
+        # kubeconfig in /output is still the real credential; this is for internal join only.
+        environment={"K3S_TOKEN": "labforge", "K3S_KUBECONFIG_OUTPUT": "/output/kubeconfig.yaml"},
         ports=(6443,),
         # k3s runs containerd inside the container; it writes /dev/kmsg, adjusts OOM scores and
         # mounts cgroups. cap_add on its own is not enough on Docker Desktop / WSL2, so run it
@@ -313,8 +317,12 @@ _ROLES: tuple[DockerRole, ...] = (
         # k3s moves processes into its own cgroupv2 tree; docker-init as PID 1 refuses that
         # and the container exits "cannot enter cgroupv2 ... invalid state". Turn init off.
         use_init=False,
+        # Named volume shared with the kubernetes-goat seeder so it can read the admin
+        # kubeconfig. The in-cluster bearer token is not an API credential.
+        volumes=("labforge-k3s-kube:/output",),
         healthcheck=_hc("kubectl get --raw=/readyz", interval=10, retries=60, start=30),
-        note="Single-node k3s (runs --privileged, same as k3d). Exec in with "
+        note="Single-node k3s (runs --privileged, same as k3d). Admin kubeconfig written to "
+             "/output/kubeconfig.yaml on the 'labforge-k3s-kube' named volume. Exec in with "
              "`docker exec -it <container> kubectl get nodes`. Not integration-tested against "
              "a live Docker engine.",
     ),
@@ -339,24 +347,28 @@ _ROLES: tuple[DockerRole, ...] = (
     # to, so the learner points at k3s and ends up with the full Goat catalogue.
     DockerRole(
         "kubernetes-goat",
-        # Bitnami pulled their versioned tags from docker.io/bitnami in late 2026; the
-        # legacy mirror keeps them. Pinned to 1.30.6 so the client matches the k3s node.
-        image="bitnamilegacy/kubectl:1.30.6",
-        # The image's ENTRYPOINT is kubectl itself; without this override it reads our
-        # shell command as a kubectl subcommand ('unknown command "sh"'). Turn the
-        # entrypoint off and let `command:` be the whole shell invocation.
-        entrypoint=("sh", "-c"),
+        # alpine/k8s ships kubectl, helm, bash, wget and tar in one small image. We need
+        # helm because setup-kubernetes-goat.sh deploys the scenarios as Helm releases.
+        image="alpine/k8s:1.30.6",
+        entrypoint=("bash", "-c"),
         command=(
-            "until kubectl --server=https://{peer_ip:k3s}:6443 --insecure-skip-tls-verify "
-            "--token=$$K3S_TOKEN get nodes >/dev/null 2>&1; do sleep 5; done; "
-            "kubectl --server=https://{peer_ip:k3s}:6443 --insecure-skip-tls-verify "
-            "--token=$$K3S_TOKEN apply -f "
-            "https://raw.githubusercontent.com/madhuakula/kubernetes-goat/master/manifests/kubernetes-goat.yaml "
-            "&& tail -f /dev/null",
+            # 1) Wait for the k3s admin kubeconfig to appear on the shared volume and for the
+            #    API server to answer. 2) Rewrite the loopback server address so this pod
+            #    can reach k3s by container name. 3) Download Madhu Akula's repo tarball
+            #    (its own setup script, not a hand-curated manifest URL that drifts with
+            #    upstream) and run setup-kubernetes-goat.sh. 4) Sleep so the container stays
+            #    alive for `docker logs` / `kubectl get` after the seeder finishes.
+            "export KUBECONFIG=/output/kubeconfig.yaml; "
+            "until [ -f \"$$KUBECONFIG\" ] && kubectl get nodes >/dev/null 2>&1; do sleep 5; done; "
+            "sed -i 's#https://127.0.0.1:6443#https://{peer_ip:k3s}:6443#' \"$$KUBECONFIG\"; "
+            "cd /tmp && wget -qO- https://github.com/madhuakula/kubernetes-goat/archive/refs/heads/master.tar.gz | tar xz && "
+            "cd kubernetes-goat-master && bash setup-kubernetes-goat.sh || true; "
+            "tail -f /dev/null",
         ),
+        volumes=("labforge-k3s-kube:/output",),
         depends_on=("k3s",),
-        note="Applies Madhu Akula's kubernetes-goat manifests to the paired k3s node. Goat "
-             "token read from the K3S_TOKEN env var on this node (set to k3s's own node token). "
+        note="Applies Madhu Akula's kubernetes-goat via the project's own setup script, using "
+             "the admin kubeconfig that k3s writes to the shared 'labforge-k3s-kube' volume. "
              "Not integration-tested against a live Docker engine.",
     ),
     # MITRE Caldera: adversary emulation server that an operator talks to from its web UI on
