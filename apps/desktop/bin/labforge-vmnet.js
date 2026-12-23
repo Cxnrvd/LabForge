@@ -25,12 +25,14 @@ function usage(code = 0) {
     "Usage:",
     "  labforge-vmnet check",
     "  labforge-vmnet check --cidr 10.80.30.0/24 [--cidr 10.81.30.0/24]",
-    "  labforge-vmnet plan  --topology <path.json> [--json]",
+    "  labforge-vmnet plan  --topology <path.json> [--map CIDR=vmnet] [--json]",
     "",
     "Options:",
     "  --cidr <subnet>      Check that this /N subnet fits inside an existing vmnet;",
     "                       repeatable, so you can test every lab at once",
     "  --topology <path>    For plan: the topology JSON (a template file or exported lab)",
+    "  --map CIDR=vmnet     For plan: pin this template CIDR to a specific vmnet;",
+    "                       repeatable, bypasses the auto-picker for that leg",
     "  --api-base <url>     For plan: the LabForge API, default http://127.0.0.1:8100",
     "  --json               Machine-readable output",
     "",
@@ -43,13 +45,19 @@ function usage(code = 0) {
 }
 
 function parseArgs(argv) {
-  const out = { cmd: null, cidrs: [], topology: null, apiBase: "http://127.0.0.1:8100", json: false };
+  const out = { cmd: null, cidrs: [], maps: {}, topology: null, apiBase: "http://127.0.0.1:8100", json: false };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (!out.cmd && (a === "check" || a === "list" || a === "plan")) { out.cmd = a === "list" ? "check" : a; continue; }
     if (a === "--cidr") out.cidrs.push(argv[++i]);
     else if (a === "--topology") out.topology = argv[++i];
     else if (a === "--api-base") out.apiBase = argv[++i];
+    else if (a === "--map") {
+      const raw = argv[++i];
+      const eq = raw && raw.indexOf("=");
+      if (!raw || eq <= 0) { process.stderr.write(`--map expected CIDR=vmnet, got: ${raw}\n`); process.exit(1); }
+      out.maps[raw.slice(0, eq).trim()] = raw.slice(eq + 1).trim();
+    }
     else if (a === "--json") out.json = true;
     else if (a === "-h" || a === "--help") usage(0);
     else { process.stderr.write(`Unknown argument: ${a}\n`); usage(1); }
@@ -175,12 +183,13 @@ function planReport(plan, opts) {
 
 async function runPlan(opts) {
   if (!opts.topology) { process.stderr.write("plan: --topology <path> is required\n"); process.exit(1); }
-  let body;
-  try { body = JSON.parse(fs.readFileSync(opts.topology, "utf8")); }
+  let topology;
+  try { topology = JSON.parse(fs.readFileSync(opts.topology, "utf8")); }
   catch (e) { process.stderr.write(`plan: could not read ${opts.topology}: ${e.message}\n`); process.exit(1); }
+  const payload = { topology, overrides: opts.maps };
   const url = opts.apiBase.replace(/\/$/, "") + "/api/v1/vmnet/plan/raw";
   let res;
-  try { res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }); }
+  try { res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) }); }
   catch (e) {
     process.stderr.write(`plan: could not reach the LabForge API at ${opts.apiBase}: ${e.message}\n`
       + "Start it with `labforge` (or `labforge --no-ui`) and try again.\n");

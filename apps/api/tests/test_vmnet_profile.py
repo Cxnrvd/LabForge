@@ -154,6 +154,15 @@ def test_api_plan_raw_remaps(vmnet_client: TestClient, monkeypatch: pytest.Monke
     assert data["mappings"][0]["host_vmnet"] == "vmnet1"
 
 
+def test_api_plan_raw_accepts_overrides_envelope(vmnet_client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    _with_fixture(monkeypatch, "extra-hostonly")
+    body = {"topology": _topology("192.168.150.0/24"), "overrides": {"192.168.150.0/24": "vmnet1"}}
+    r = vmnet_client.post("/api/v1/vmnet/plan/raw", json=body)
+    assert r.status_code == 200, r.text
+    data = r.json()
+    assert data["mappings"][0]["host_vmnet"] == "vmnet1"
+
+
 def test_api_plan_raw_returns_incomplete_on_hard_fail(vmnet_client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
     _with_fixture(monkeypatch, "default-install")
     r = vmnet_client.post("/api/v1/vmnet/plan/raw", json=_topology("10.42.0.0/16"))
@@ -176,6 +185,40 @@ def test_api_host_lists_vmnets(vmnet_client: TestClient, monkeypatch: pytest.Mon
     assert r.status_code == 200
     names = [n["name"] for n in r.json()["vmnets"]]
     assert "vmnet1" in names and "vmnet8" in names
+
+
+def test_override_pins_cidr_to_named_vmnet(monkeypatch: pytest.MonkeyPatch) -> None:
+    _with_fixture(monkeypatch, "extra-hostonly")
+    # vmnet2 already covers 192.168.150.0/24 so the auto-picker would use it. Override
+    # to vmnet1 and the plan should rewrite the IP onto 192.168.95.x instead.
+    topo = LabConfig.model_validate(_topology("192.168.150.0/24"))
+    out, plan = vmnet_profile.remap_topology(topo, overrides={"192.168.150.0/24": "vmnet1"})
+    assert plan.is_complete
+    assert plan.mappings[0].host_vmnet == "vmnet1"
+    assert out.network_cidr == "192.168.95.0/24"
+
+
+def test_override_names_unknown_vmnet_is_hard_fail(monkeypatch: pytest.MonkeyPatch) -> None:
+    _with_fixture(monkeypatch, "default-install")
+    topo = LabConfig.model_validate(_topology("192.168.150.0/24"))
+    with pytest.raises(vmnet_profile.RemapFailed) as exc:
+        vmnet_profile.remap_topology(topo, overrides={"192.168.150.0/24": "vmnet42"})
+    assert any("vmnet42" in w for w in exc.value.plan.warnings)
+    assert exc.value.plan.unmapped == ("192.168.150.0/24",)
+
+
+def test_override_prefix_mismatch_is_hard_fail(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    (tmp_path / "vmnetdhcp.conf").write_text(
+        "# VMnet1\nsubnet 192.168.95.0 netmask 255.255.255.0 { range 192.168.95.128 192.168.95.254; }\n"
+        "# VMnet2\nsubnet 10.0.0.0 netmask 255.255.0.0 { range 10.0.0.1 10.0.255.254; }\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("LABFORGE_VMNET_CONF_DIR", str(tmp_path))
+    topo = LabConfig.model_validate(_topology("192.168.150.0/24"))
+    with pytest.raises(vmnet_profile.RemapFailed) as exc:
+        vmnet_profile.remap_topology(topo, overrides={"192.168.150.0/24": "vmnet2"})
+    # vmnet2 is /16, the template is /24, so prefix lengths do not match.
+    assert any("prefix lengths" in w for w in exc.value.plan.warnings)
 
 
 def test_dhcp_parser_names_subnets_without_comment(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
