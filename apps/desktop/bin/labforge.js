@@ -14,6 +14,7 @@
 const { spawn } = require("node:child_process");
 const fs = require("node:fs");
 const http = require("node:http");
+const net = require("node:net");
 const path = require("node:path");
 
 const IS_WIN = process.platform === "win32";
@@ -127,22 +128,50 @@ function runApi() {
   return spawnChild("api", "uv", ["run", "uvicorn", "labforge_core.api.main:app", "--host", "127.0.0.1", "--port", "8100"], API, {});
 }
 
-function waitForUrl(url, label, seconds = 60) {
+// Two phase readiness:
+//   phase 1: TCP connect to the port, retrying every 500 ms. This is enough to tell that
+//            `pnpm dev` or uvicorn is listening; `pnpm dev` only compiles on a real request,
+//            so probing GET / here used to trigger (and then abort) a 30 s+ compile.
+//   phase 2: one long GET to confirm the server answers, with a generous 60 s per-request
+//            timeout so the first `next dev` compile can finish.
+function waitForUrl(url, label, seconds = 180) {
+  const u = new URL(url);
+  const port = Number(u.port) || (u.protocol === "https:" ? 443 : 80);
+  const host = u.hostname;
+  const path = u.pathname + (u.search || "") || "/";
+  const deadline = Date.now() + seconds * 1000;
   return new Promise((resolve) => {
-    const deadline = Date.now() + seconds * 1000;
-    const tick = () => {
+    const giveUp = () => {
+      process.stderr.write(`${label} did not answer at ${url} within ${seconds}s.\n`);
+      resolve(false);
+    };
+    const tcpTick = () => {
+      if (shuttingDown) return resolve(false);
+      if (Date.now() > deadline) return giveUp();
+      const sock = net.connect({ host, port });
+      let settled = false;
+      const done = (ok) => {
+        if (settled) return;
+        settled = true;
+        try { sock.destroy(); } catch { /* ignored */ }
+        if (ok) return httpOnce();
+        setTimeout(tcpTick, 500);
+      };
+      sock.once("connect", () => done(true));
+      sock.once("error", () => done(false));
+      sock.setTimeout(1000, () => done(false));
+    };
+    const httpOnce = () => {
       if (shuttingDown) return resolve(false);
       const req = http.get(url, (res) => { res.resume(); resolve(true); });
       req.on("error", () => {
-        if (Date.now() > deadline) {
-          process.stderr.write(`${label} did not answer at ${url} within ${seconds}s.\n`);
-          return resolve(false);
-        }
-        setTimeout(tick, 500);
+        if (Date.now() > deadline) return giveUp();
+        setTimeout(tcpTick, 500);
       });
-      req.setTimeout(1500, () => req.destroy(new Error("timeout")));
+      // Give the first-request compile up to the whole remaining budget.
+      req.setTimeout(Math.max(10000, deadline - Date.now()), () => req.destroy(new Error("timeout")));
     };
-    tick();
+    tcpTick();
   });
 }
 
@@ -205,6 +234,15 @@ async function main() {
     return;
   }
   if (FLAGS.has("--attach")) {
+    // Reuse a stack already running on 8100 / 3000 instead of spawning a second one.
+    process.env.LABFORGE_API_URL = process.env.LABFORGE_API_URL || "http://127.0.0.1:8100";
+    process.env.LABFORGE_WEB_URL = process.env.LABFORGE_WEB_URL || "http://127.0.0.1:3000";
+    const apiOk = await waitForUrl(process.env.LABFORGE_API_URL + "/api/v1/health", "FastAPI", 30);
+    const webOk = apiOk && await waitForUrl(process.env.LABFORGE_WEB_URL, "Next.js", 30);
+    if (!apiOk || !webOk) {
+      process.stderr.write("Nothing is listening on 8100 and 3000 for --attach. Start `labforge --no-ui` first, or just run `labforge` without --attach.\n");
+      return shutdown(1);
+    }
     runDesktop([]);
     return;
   }
@@ -214,8 +252,8 @@ async function main() {
   // (which used to double up: two uvicorns, two next starts, two sets of ports).
   process.env.LABFORGE_API_URL = process.env.LABFORGE_API_URL || "http://127.0.0.1:8100";
   process.env.LABFORGE_WEB_URL = process.env.LABFORGE_WEB_URL || "http://127.0.0.1:3000";
-  const apiOk = await waitForUrl(process.env.LABFORGE_API_URL + "/api/v1/health", "FastAPI", 90);
-  const webOk = apiOk && await waitForUrl(process.env.LABFORGE_WEB_URL, "Next.js", 90);
+  const apiOk = await waitForUrl(process.env.LABFORGE_API_URL + "/api/v1/health", "FastAPI");
+  const webOk = apiOk && await waitForUrl(process.env.LABFORGE_WEB_URL, "Next.js");
   if (!apiOk || !webOk) return shutdown(1);
   runDesktop(FLAGS.has("--dev") ? ["--", "--dev"] : []);
 }
