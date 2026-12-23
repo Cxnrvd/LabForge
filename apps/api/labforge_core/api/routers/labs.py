@@ -138,7 +138,7 @@ def _reconcile_stale_statuses(session: Session, rows: Sequence[Lab]) -> None:
     self-heal without waiting for the next /build/status poll.
     """
     from labforge_core.services import docker_runtime
-    from labforge_core.services.build_runner import read_build_status
+    from labforge_core.services.build_runner import read_build_status, reconcile_if_dead
 
     changed = False
     for lab in rows:
@@ -148,13 +148,32 @@ def _reconcile_stale_statuses(session: Session, rows: Sequence[Lab]) -> None:
         if not workspace.exists():
             continue
         if lab.status in ("building", "partial"):
-            snap = read_build_status(workspace)
+            # reconcile_if_dead synthesizes a sentinel for a crashed shim so a failed build
+            # is reported instead of leaving the lab stuck on 'building' or 'unknown' until
+            # someone opens its detail page.
+            snap = reconcile_if_dead(workspace) if lab.status == "building" else read_build_status(workspace)
             # Partial labs (one slow service, often a Windows guest's first boot) promote
             # to 'running' as soon as the build phase reports success. Without this a lab
             # that eventually comes up healthy stays stuck on 'partial' until someone
             # hits /build/status directly.
             if snap["phase"] == "succeeded":
                 lab.status = "running"
+                lab.updated_at = datetime.now(UTC)
+                session.add(lab)
+                changed = True
+                continue
+            # A buildx error or an image-pull 404 writes .build.exit <nonzero> but the
+            # dashboard was reading lab.status straight and so sat on 'building' or
+            # 'unknown' until someone opened /build/status. Mirror the /build/status
+            # transition here so the list reflects a dead build immediately.
+            if snap["phase"] in ("failed", "aborted") and lab.status == "building":
+                lab.status = "failed"
+                lab.updated_at = datetime.now(UTC)
+                session.add(lab)
+                changed = True
+                continue
+            if snap["phase"] == "partial" and lab.status == "building":
+                lab.status = "partial"
                 lab.updated_at = datetime.now(UTC)
                 session.add(lab)
                 changed = True

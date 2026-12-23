@@ -285,15 +285,60 @@ _ROLES: tuple[DockerRole, ...] = (
              "kibanaserver hashes to that password before running securityadmin.sh. Not "
              "integration-tested.",
     ),
-    # Bloodhound Community Edition's single-container image is the control plane only: it exits
-    # 1 immediately when it cannot reach a Postgres and a Neo4j. The role as it stands here is
-    # a stub, and adding it to a lab leaves the lab in "partial". Keep until the sidecars (own
-    # bloodhound-postgres + bloodhound-neo4j services, GRAPH_DRIVER / DATABASE_URL envs on this
-    # role) are wired in a follow-up. The three red-team / AD templates that reference it build
-    # on this understanding.
-    DockerRole("bloodhound", image="specterops/bloodhound:latest", ports=(8080,),
-               note="STUB: container exits 1 on boot without a Postgres and a Neo4j it can reach. "
-                    "Needs sidecar services wired before it can actually be used in a lab."),
+    # Attacker-node CLI collector. The three templates that reference this role
+    # (basic-ad, red-team-range, telecom-ad-rts) list it alongside impacket and
+    # crackmapexec, so a collector is what they actually need. For the CE web UI see
+    # the bloodhound-ce role plus its postgres and neo4j sidecars below.
+    DockerRole("bloodhound", build_dir="bloodhound", publish_to_host=False,
+               note="bloodhound-python collector. `docker exec <node> bloodhound-python -d <domain> -u <user> -p <pass> -ns <dc-ip> -c All` writes JSON for the CE web UI to ingest."),
+    # BloodHound Community Edition web UI. Pairs with bloodhound-ce-postgres and
+    # bloodhound-ce-neo4j in the same template; the envs below assume those two nodes
+    # are present and use their hostnames.
+    DockerRole(
+        "bloodhound-ce",
+        image="specterops/bloodhound:latest",
+        ports=(8080,),
+        environment={
+            "bhe_database_connection": "user=bloodhound password=bloodhoundcommunity dbname=bloodhound host=bloodhound-ce-postgres",
+            "bhe_neo4j_connection": "neo4j://neo4j:bloodhoundcommunity@bloodhound-ce-neo4j:7687/",
+        },
+        depends_on=("bloodhound-ce-postgres", "bloodhound-ce-neo4j"),
+        note="BloodHound CE web UI (localhost:8080). Template must also include the "
+             "bloodhound-ce-postgres and bloodhound-ce-neo4j nodes.",
+    ),
+    DockerRole(
+        "bloodhound-ce-postgres",
+        image="postgres:16-alpine",
+        environment={
+            "POSTGRES_DB": "bloodhound",
+            "POSTGRES_USER": "bloodhound",
+            "POSTGRES_PASSWORD": "bloodhoundcommunity",
+        },
+        publish_to_host=False,
+        healthcheck={
+            "test": "pg_isready -U bloodhound -d bloodhound",
+            "interval": 5,
+            "retries": 12,
+            "start": 5,
+        },
+        note="Postgres sidecar for bloodhound-ce. Lab-internal only.",
+    ),
+    DockerRole(
+        "bloodhound-ce-neo4j",
+        image="neo4j:4.4-community",
+        environment={
+            "NEO4J_AUTH": "neo4j/bloodhoundcommunity",
+            "NEO4J_dbms_allow__upgrade": "true",
+        },
+        publish_to_host=False,
+        healthcheck={
+            "test": "wget -qO- http://127.0.0.1:7474 >/dev/null 2>&1",
+            "interval": 10,
+            "retries": 12,
+            "start": 20,
+        },
+        note="Neo4j sidecar for bloodhound-ce. Lab-internal only.",
+    ),
     DockerRole("metasploit", image="metasploitframework/metasploit-framework:latest", tty=True),
     # dperson/samba: a small Alpine image that runs smbd/nmbd with an open 'labshare' share
     # exported from /share. The command bakes a single share into the container at start.
