@@ -9,6 +9,12 @@ STAGE="${LABFORGE_STAGE:--1}"
 LAB_USER="${LABFORGE_USER:-analyst}"
 LAB_PASS="${LABFORGE_PASSWORD:-labforge}"
 WAZUH_MANAGER_IP="${WAZUH_MANAGER_IP:-}"
+# Flip to a non-Wazuh SIEM: skip enrolment so a shipper sidecar can handle telemetry.
+SIEM_PICK="${LABFORGE_SIEM:-wazuh}"
+case "$SIEM_PICK" in
+    "" | wazuh) :;;
+    *) WAZUH_MANAGER_IP="";;
+esac
 
 # Reset the analyst password to whatever the lab picked, so the student can SSH in.
 echo "${LAB_USER}:${LAB_PASS}" | chpasswd 2>/dev/null || true

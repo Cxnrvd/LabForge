@@ -9,6 +9,15 @@ set -euo pipefail
 SSH_USER="${LABFORGE_USER:-jdoe}"
 SSH_PASSWORD="${LABFORGE_PASSWORD:-password123}"
 WAZUH_MANAGER_IP="${WAZUH_MANAGER_IP:-}"
+# LABFORGE_SIEM is set by the compose generator when the lab opts into a non-Wazuh SIEM
+# (splunk, elastic, none). Unset or "wazuh" keeps the historical Wazuh enrolment so every
+# existing template works unchanged. Any other value skips the enrolment and the operator
+# is expected to run a shipper sidecar (splunk-forwarder, elastic-agent, etc.).
+SIEM_PICK="${LABFORGE_SIEM:-wazuh}"
+case "$SIEM_PICK" in
+    "" | wazuh) :;;
+    *) WAZUH_MANAGER_IP="";;
+esac
 
 if ! id -u "$SSH_USER" >/dev/null 2>&1; then
     useradd -m -s /bin/bash "$SSH_USER"

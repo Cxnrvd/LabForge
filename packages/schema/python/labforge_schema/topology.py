@@ -600,6 +600,13 @@ class LabConfig(BaseModel):
     # only from peers with an edge to it (and denied for ``rule: deny`` edges). Off by default,
     # so existing labs keep their flat network.
     enforce_edges: bool = False
+    # Which SIEM the lab wires the victim nodes to. None keeps the historical behaviour
+    # (ssh-victim and phantom-victim enrol with Wazuh at boot, which is what every existing
+    # template expects). When set to "splunk" / "elastic" / "none", the victim entrypoint
+    # skips Wazuh enrolment and the operator is expected to add a shipper sidecar
+    # (splunk-forwarder, elastic-agent, etc.) to the topology. "wazuh" is the explicit
+    # equivalent of leaving it unset; it exists so a Launch dialog can hand it in.
+    siem: Optional[Literal["wazuh", "splunk", "elastic", "none"]] = None
     version: str = "1.0"
     # Optional catalog metadata used by the Templates gallery. Old files without
     # these fields still load unchanged.
