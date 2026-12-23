@@ -236,6 +236,7 @@ def remap_topology(
     platform: str | None = None,
     *,
     overrides: dict[str, str] | None = None,
+    reserved_vmnets: dict[str, str] | None = None,
 ) -> tuple[LabConfig, RemapPlan]:
     """Rewrite static IPs so the topology fits the host's existing vmnets.
 
@@ -244,6 +245,12 @@ def remap_topology(
     template network to a specific adapter instead of letting the auto-picker choose.
     An override that names an unknown vmnet, or one whose prefix length does not match,
     raises :class:`RemapFailed` with a plan.warnings entry that names the mismatch.
+
+    ``reserved_vmnets`` is ``{vmnet_name: holder_label}`` for adapters other live labs
+    are already using (the auto-picker skips them; an override that names one fails with
+    a 'already used by ...' warning). Seeded by the caller from vmnet-plan.json files of
+    other live vmware labs so two labs cannot silently share a host-only subnet and
+    collide on the same guest IPs.
 
     No-op on providers other than vmware_desktop/vmware. When every template network
     already fits a host vmnet exactly, the topology is returned unchanged with an empty
@@ -259,10 +266,11 @@ def remap_topology(
         return topo, RemapPlan()
 
     by_name = {n.name: n for n in host_nets}
+    reserved = dict(reserved_vmnets or {})
     mappings: list[NetworkMap] = []
     unmapped: list[str] = []
     warnings: list[str] = []
-    used: set[str] = set()
+    used: set[str] = set(reserved)
 
     for cidr in _cidrs_in(topo):
         override_name = (overrides or {}).get(cidr)
@@ -281,6 +289,13 @@ def remap_topology(
                 warnings.append(
                     f"--map override for {cidr} names {override_name} (/{host_net.prefix}); "
                     f"prefix lengths must match"
+                )
+                unmapped.append(cidr)
+                continue
+            if host_net.name in reserved:
+                warnings.append(
+                    f"--map override for {cidr} names {override_name}, "
+                    f"which is already used by {reserved[host_net.name]}"
                 )
                 unmapped.append(cidr)
                 continue
@@ -355,6 +370,58 @@ def _which_cidr(ip: str, cidrs: Iterable[str]) -> str | None:
         if addr in ipaddress.IPv4Network(c, strict=False):
             return c
     return None
+
+
+_LIVE_LAB_STATUSES = frozenset({"building", "running", "partial", "paused"})
+
+
+def read_plan_file(workspace: Path) -> RemapPlan | None:
+    """Read back a ``vmnet-plan.json`` a previous build dropped. ``None`` if absent or malformed."""
+    path = workspace / "vmnet-plan.json"
+    if not path.is_file():
+        return None
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(raw, dict):
+        return None
+    try:
+        mappings = tuple(NetworkMap(**m) for m in raw.get("mappings") or [])
+    except TypeError:
+        return None
+    return RemapPlan(mappings=mappings, warnings=tuple(raw.get("warnings") or ()), unmapped=tuple(raw.get("unmapped") or ()))
+
+
+def collect_reserved_vmnets(
+    labs: Iterable[tuple[str, str, str | None, int | None]],
+    exclude_lab_id: int | None = None,
+) -> dict[str, str]:
+    """{vmnet_name: 'lab <name>'} from live vmware labs whose vmnet-plan.json is still on disk.
+
+    ``labs`` is ``(provider, status, workspace_path, lab_id)`` rows. The caller hands us
+    those columns rather than the full Lab objects so this service stays database-free
+    and testable with plain tuples.
+    """
+    reserved: dict[str, str] = {}
+    for provider, status, workspace_path, lab_id in labs:
+        if lab_id is not None and lab_id == exclude_lab_id:
+            continue
+        if status not in _LIVE_LAB_STATUSES:
+            continue
+        if provider not in {"vmware", "vmware_desktop", "vmware_workstation"}:
+            continue
+        if not workspace_path:
+            continue
+        plan = read_plan_file(Path(workspace_path))
+        if plan is None:
+            continue
+        label = f"lab {lab_id}" if lab_id is not None else "another lab"
+        for m in plan.mappings:
+            # First writer wins. Two labs on the same vmnet is the exact case we are
+            # trying to prevent, so a later lab's plan does not overwrite an earlier one.
+            reserved.setdefault(m.host_vmnet, label)
+    return reserved
 
 
 def write_plan_file(plan: RemapPlan, workspace: Path) -> Path:

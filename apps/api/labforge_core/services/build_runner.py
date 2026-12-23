@@ -589,13 +589,24 @@ def start_build_detailed(
             # vmnet, rewrite every static IP onto one that does. A hard miss (no vmnet
             # of the right prefix length) raises BuildPrereqError before anything on
             # disk is touched.
+            # Vmnets other live vmware labs already claimed must not be reused, or the two
+            # labs land on the same host-only subnet and collide on guest IPs. Seed the
+            # matcher with their occupancies, read back from each live lab's own
+            # vmnet-plan.json.
+            reserved = vmnet_profile.collect_reserved_vmnets(
+                (
+                    (row.provider, row.status, row.workspace_path, row.id)
+                    for row in session.exec(select(Lab)).all()
+                ),
+                exclude_lab_id=lab.id,
+            )
             try:
-                topology, vmnet_plan = vmnet_profile.remap_topology(topology)
+                topology, vmnet_plan = vmnet_profile.remap_topology(topology, reserved_vmnets=reserved)
             except vmnet_profile.RemapFailed as exc:
                 raise BuildPrereqError(
-                    str(exc) + ". Open VMware's Virtual Network Editor to add a host-only "
-                    "network of the right size, or change the template's network CIDR to "
-                    "match an existing vmnet.",
+                    str(exc) + ". Another running lab may already hold the vmnet this template "
+                    "would use; destroy it first, or open VMware's Virtual Network Editor to add "
+                    "another host-only network.",
                     "vmnet_subnet_unmapped",
                 ) from exc
             if vmnet_plan.mappings:

@@ -14,8 +14,11 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from labforge_schema import LabConfig
+from sqlmodel import Session, SQLModel, create_engine
+from sqlmodel.pool import StaticPool
 
 from labforge_core.api.routers import vmnet as vmnet_router
+from labforge_core.models import Lab, get_session
 from labforge_core.services import vmnet_profile
 
 FIXTURES = Path(__file__).parent / "fixtures" / "vmnet"
@@ -140,9 +143,35 @@ def test_write_plan_file(tmp_path: Path) -> None:
 
 @pytest.fixture
 def vmnet_client() -> TestClient:
+    """TestClient with an empty in-memory SQLite, no live labs on it."""
+    eng = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
+    SQLModel.metadata.create_all(eng)
     app = FastAPI()
     app.include_router(vmnet_router.router, prefix="/api/v1")
-    return TestClient(app)
+
+    def _session():
+        with Session(eng) as s:
+            yield s
+
+    app.dependency_overrides[get_session] = _session
+    client = TestClient(app)
+    client.__engine__ = eng  # type: ignore[attr-defined]
+    return client
+
+
+def _seed_live_lab(client: TestClient, workspace: Path, lab_id: int = 7) -> None:
+    """Drop a live vmware lab row + its vmnet-plan.json so the collector sees occupancy."""
+    plan = vmnet_profile.RemapPlan(
+        mappings=(vmnet_profile.NetworkMap("192.168.150.0/24", "192.168.95.0/24", "vmnet1", "host-only"),),
+    )
+    workspace.mkdir(parents=True, exist_ok=True)
+    vmnet_profile.write_plan_file(plan, workspace)
+    with Session(client.__engine__) as s:  # type: ignore[attr-defined]
+        s.add(Lab(
+            id=lab_id, topology_slug="other", name="Other", provider="vmware",
+            status="running", workspace_path=str(workspace),
+        ))
+        s.commit()
 
 
 def test_api_plan_raw_remaps(vmnet_client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -219,6 +248,40 @@ def test_override_prefix_mismatch_is_hard_fail(monkeypatch: pytest.MonkeyPatch, 
         vmnet_profile.remap_topology(topo, overrides={"192.168.150.0/24": "vmnet2"})
     # vmnet2 is /16, the template is /24, so prefix lengths do not match.
     assert any("prefix lengths" in w for w in exc.value.plan.warnings)
+
+
+def test_reserved_vmnets_skip_auto_pick(monkeypatch: pytest.MonkeyPatch) -> None:
+    _with_fixture(monkeypatch, "extra-hostonly")
+    topo = LabConfig.model_validate(_topology("192.168.150.0/24"))
+    out, plan = vmnet_profile.remap_topology(
+        topo, reserved_vmnets={"vmnet2": "lab 7"}
+    )
+    # vmnet2 (the exact-match host-only) is held by lab 7, so the auto-picker falls to
+    # vmnet1 instead and the IPs get rewritten onto 192.168.95.x.
+    assert plan.is_complete
+    assert plan.mappings[0].host_vmnet == "vmnet1"
+    assert out.network_cidr == "192.168.95.0/24"
+
+
+def test_reserved_vmnets_block_override_with_label(monkeypatch: pytest.MonkeyPatch) -> None:
+    _with_fixture(monkeypatch, "extra-hostonly")
+    topo = LabConfig.model_validate(_topology("192.168.150.0/24"))
+    with pytest.raises(vmnet_profile.RemapFailed) as exc:
+        vmnet_profile.remap_topology(
+            topo, overrides={"192.168.150.0/24": "vmnet1"}, reserved_vmnets={"vmnet1": "lab 4"},
+        )
+    assert any("lab 4" in w for w in exc.value.plan.warnings)
+
+
+def test_api_plan_marks_vmnet_held_by_other_lab(vmnet_client: TestClient, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    _with_fixture(monkeypatch, "extra-hostonly")
+    _seed_live_lab(vmnet_client, tmp_path / "ws", lab_id=7)
+    body = {"topology": _topology("192.168.150.0/24"), "overrides": {"192.168.150.0/24": "vmnet1"}}
+    r = vmnet_client.post("/api/v1/vmnet/plan/raw", json=body)
+    assert r.status_code == 200, r.text
+    data = r.json()
+    assert data["complete"] is False
+    assert data["reserved_vmnets"] == {"vmnet1": "lab 7"}
 
 
 def test_dhcp_parser_names_subnets_without_comment(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
