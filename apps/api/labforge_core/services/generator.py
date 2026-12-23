@@ -46,6 +46,16 @@ from labforge_core.settings import get_settings
 # duplicate downloads.
 SAFE_FALLBACK_BOX = "bento/ubuntu-22.04"
 
+
+def _env_box(env_var: str, fallback: str) -> str:
+    """Env-driven box override: the user preps a Vagrant box from an OVA they own and
+    points us at it. Keeps the OVA out of the repo and lets each user install one once per
+    LabForge checkout. See scripts/prep-ova-box.sh for the import pipeline."""
+    import os as _os
+
+    name = _os.environ.get(env_var)
+    return name.strip() if name and name.strip() else fallback
+
 BOX_MAP: dict[OsType, str] = {
     # ---- Windows: StefanScherer ships eval-licensed boxes for both
     # ``virtualbox`` and ``vmware_desktop`` providers on Win10/11/2019/2022,
@@ -88,8 +98,12 @@ BOX_MAP: dict[OsType, str] = {
     OsType.ROUTEROS_7: SAFE_FALLBACK_BOX,
     OsType.CISCO_IOS_XE: SAFE_FALLBACK_BOX,
     OsType.JUNIPER_JUNOS_22: SAFE_FALLBACK_BOX,
-    OsType.PFSENSE_2_7: SAFE_FALLBACK_BOX,
-    OsType.OPNSENSE_24: SAFE_FALLBACK_BOX,
+    # pfSense and OPNsense: no reliable community Vagrant box exists. Users supply an OVA
+    # they own, prep it into a Vagrant box once (scripts/prep-ova-box.sh), then set the
+    # LABFORGE_PFSENSE_BOX / LABFORGE_OPNSENSE_BOX env to its box name. Unset → Ubuntu
+    # fallback (the historical behaviour; stand-in installer kicks in).
+    OsType.PFSENSE_2_7: _env_box("LABFORGE_PFSENSE_BOX", SAFE_FALLBACK_BOX),
+    OsType.OPNSENSE_24: _env_box("LABFORGE_OPNSENSE_BOX", SAFE_FALLBACK_BOX),
     OsType.FORTIOS_7: SAFE_FALLBACK_BOX,
     OsType.PANOS_11: SAFE_FALLBACK_BOX,
     OsType.SOPHOS_XG_19: SAFE_FALLBACK_BOX,
