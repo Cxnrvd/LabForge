@@ -22,26 +22,27 @@ for i in $(seq 1 30); do
     sleep 2
 done
 
-# Rewrite the admin and kibanaserver hashes to LABFORGE_PASSWORD so the dashboard and every
-# other consumer of the lab's own creds can authenticate. hash.sh is a Java wrapper around
-# bcrypt and does not interpret shell metacharacters; -p takes the plaintext verbatim.
+# Rewrite ONLY admin's hash to LABFORGE_PASSWORD so the Wazuh app login works with the lab's
+# own password. kibanaserver is deliberately left on its demo hash, because the dashboard's
+# own opensearch_dashboards.yml leaves opensearch.username/opensearch.password commented and
+# falls back to the image's baked-in keystore (kibanaserver/kibanaserver) for the internal
+# dashboard-to-indexer channel; rewriting it broke that channel with 'Authentication finally
+# failed for kibanaserver'. hash.sh is a Java wrapper around bcrypt and takes -p verbatim.
 if [ -n "${LABFORGE_PASSWORD:-}" ] && [ -x "$HASH_SH" ] && [ -f "$SEC_DIR/internal_users.yml" ]; then
     NEW_HASH=$(bash "$HASH_SH" -p "$LABFORGE_PASSWORD" 2>/dev/null | tail -n 1)
     if [ -n "$NEW_HASH" ]; then
-        python3 - <<PY || echo "warn: could not rewrite internal_users.yml hashes"
-import re, sys
+        python3 - <<PY || echo "warn: could not rewrite internal_users.yml admin hash"
+import re
 p = "$SEC_DIR/internal_users.yml"
 h = """$NEW_HASH"""
 src = open(p).read()
-# Replace hash: "..." under each top-level user block for admin and kibanaserver.
-for user in ("admin", "kibanaserver"):
-    src = re.sub(
-        r'(^' + user + r':\n(?:[ \t]+[^\n]*\n)*?[ \t]+hash:[ \t]+")[^"]*(")',
-        r'\g<1>' + h + r'\g<2>',
-        src, flags=re.MULTILINE,
-    )
+src = re.sub(
+    r'(^admin:\n(?:[ \t]+[^\n]*\n)*?[ \t]+hash:[ \t]+")[^"]*(")',
+    r'\g<1>' + h + r'\g<2>',
+    src, flags=re.MULTILINE,
+)
 open(p, 'w').write(src)
-print("rewrote admin and kibanaserver hashes in " + p)
+print("rewrote admin hash in " + p)
 PY
     fi
 fi
