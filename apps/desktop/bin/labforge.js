@@ -39,7 +39,8 @@ function usage() {
     "  labforge --api-only     run only the FastAPI service on :8100",
     "  labforge --web-only     run only the Next.js app on :3000",
     "  labforge --no-ui        run both services without a window (prints the URL)",
-    "  labforge --dev          desktop window with the Next.js dev server",
+    "  labforge --dev          desktop window with Electron dev-mode (devtools open)",
+    "  labforge --web-dev      serve the Next.js app from the dev server (hot reload)",
     "  labforge --verbose      stream subprocess output to this terminal",
     "  labforge -h             print this usage",
     "",
@@ -175,9 +176,77 @@ function waitForUrl(url, label, seconds = 180) {
   });
 }
 
-function runWeb() {
+// Watched source paths for the production-build-freshness check. Same list as
+// apps/desktop/src/services.js; keep them in sync.
+const WEB_WATCH = ["app", "components", "lib", "styles", "public", "package.json", "next.config.js", "next.config.mjs", "tsconfig.json"];
+
+function latestWebMtime() {
+  let newest = 0;
+  const visit = (p) => {
+    let st;
+    try { st = fs.statSync(p); } catch { return; }
+    if (st.isDirectory()) {
+      let kids;
+      try { kids = fs.readdirSync(p); } catch { return; }
+      for (const k of kids) {
+        if (k === "node_modules" || k === ".next" || k.startsWith(".")) continue;
+        visit(path.join(p, k));
+      }
+    } else if (st.mtimeMs > newest) {
+      newest = st.mtimeMs;
+    }
+  };
+  for (const item of WEB_WATCH) visit(path.join(WEB, item));
+  return newest;
+}
+
+function webNeedsRebuild() {
+  const buildId = path.join(WEB, ".next", "BUILD_ID");
+  if (!fs.existsSync(buildId)) return true;
+  const stamp = path.join(WEB, ".next", ".labforge-source-mtime");
+  let stamped = 0;
+  try { stamped = Number(fs.readFileSync(stamp, "utf8").trim()) || 0; } catch { /* no stamp yet */ }
+  return !stamped || latestWebMtime() > stamped + 1000;
+}
+
+function stampWebBuild() {
+  const stamp = path.join(WEB, ".next", ".labforge-source-mtime");
+  try { fs.writeFileSync(stamp, String(latestWebMtime()), "utf8"); } catch { /* best effort */ }
+}
+
+function runWebDev() {
   ensureDir(WEB, "apps/web");
   return spawnChild("web", "pnpm", ["-s", "dev"], WEB, { NEXT_PUBLIC_API_BASE: "http://127.0.0.1:8100" });
+}
+
+function runWebProd() {
+  ensureDir(WEB, "apps/web");
+  return spawnChild("web", "pnpm", ["exec", "next", "start", "-H", "127.0.0.1", "-p", "3000"], WEB, { NEXT_PUBLIC_API_BASE: "http://127.0.0.1:8100" });
+}
+
+async function buildWebIfStale() {
+  if (!webNeedsRebuild()) return true;
+  process.stdout.write("Building the interface (first start only, a minute or two)...\n");
+  const b = spawnChild("web-build", "pnpm", ["exec", "next", "build"], WEB, { NEXT_PUBLIC_API_BASE: "http://127.0.0.1:8100" });
+  return new Promise((resolve) => {
+    b.on("exit", (code) => {
+      if (code === 0) {
+        stampWebBuild();
+        resolve(true);
+      } else {
+        process.stderr.write("Interface build failed; run `pnpm -C apps/web build` for details.\n");
+        resolve(false);
+      }
+    });
+  });
+}
+
+// Default: production build + next start. Dev-mode hot-reload with --web-dev.
+async function runWeb({ dev = false } = {}) {
+  if (dev) return runWebDev();
+  const ok = await buildWebIfStale();
+  if (!ok) return null;
+  return runWebProd();
 }
 
 function runDesktop(extra) {
@@ -217,18 +286,21 @@ async function main() {
     process.stdout.write("FastAPI on http://127.0.0.1:8100 (Ctrl-C to stop)\n");
     return;
   }
+  const webDev = FLAGS.has("--web-dev");
   if (FLAGS.has("--web-only")) {
-    runWeb();
-    const ok = await waitForUrl("http://127.0.0.1:3000", "Next.js", 90);
+    const w = await runWeb({ dev: webDev });
+    if (!w) return shutdown(1);
+    const ok = await waitForUrl("http://127.0.0.1:3000", "Next.js");
     if (!ok) return shutdown(1);
     process.stdout.write("Next.js on http://127.0.0.1:3000 (Ctrl-C to stop)\n");
     return;
   }
   if (FLAGS.has("--no-ui")) {
     runApi();
-    runWeb();
-    const apiOk = await waitForUrl("http://127.0.0.1:8100/api/v1/health", "FastAPI", 90);
-    const webOk = apiOk && await waitForUrl("http://127.0.0.1:3000", "Next.js", 90);
+    const w = await runWeb({ dev: webDev });
+    if (!w) return shutdown(1);
+    const apiOk = await waitForUrl("http://127.0.0.1:8100/api/v1/health", "FastAPI");
+    const webOk = apiOk && await waitForUrl("http://127.0.0.1:3000", "Next.js");
     if (!apiOk || !webOk) return shutdown(1);
     process.stdout.write("FastAPI on 8100, Next.js on 3000 (Ctrl-C to stop both)\n");
     return;
@@ -247,7 +319,8 @@ async function main() {
     return;
   }
   runApi();
-  runWeb();
+  const w = await runWeb({ dev: webDev });
+  if (!w) return shutdown(1);
   // Tell Electron to attach to the stack we just started instead of spawning its own
   // (which used to double up: two uvicorns, two next starts, two sets of ports).
   process.env.LABFORGE_API_URL = process.env.LABFORGE_API_URL || "http://127.0.0.1:8100";
