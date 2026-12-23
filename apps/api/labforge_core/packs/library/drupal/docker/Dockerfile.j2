@@ -16,14 +16,20 @@ RUN set -eux \
     && composer --version \
     && rm -rf /var/lib/apt/lists/*
 
-# drush as a global phar is more deterministic than the per-site drush composer brings in.
-RUN curl -fsSL https://github.com/drush-ops/drush-launcher/releases/download/0.10.2/drush.phar -o /usr/local/bin/drush \
-    && chmod +x /usr/local/bin/drush
+# drush-launcher wants drush/drush installed in the Drupal site's composer project; a bare
+# launcher repeats "Please add Drush with Composer to your project" on every call. Install
+# drush/drush into the shipped /opt/drupal project at build time (official drupal image lays
+# the project out there), then symlink vendor/bin/drush to /usr/local/bin/drush so the
+# entrypoint can call `drush` without cd'ing first.
+RUN set -eux \
+    && cd /opt/drupal \
+    && composer require drush/drush --no-interaction \
+    && ln -sf /opt/drupal/vendor/bin/drush /usr/local/bin/drush
 
 COPY entrypoint.sh /usr/local/lib/labforge/entrypoint.sh
 RUN chmod +x /usr/local/lib/labforge/entrypoint.sh \
-    && mkdir -p /var/www/html/sites/default/private \
-    && chown -R www-data:www-data /var/www/html/sites
+    && mkdir -p /opt/drupal/sites/default/private \
+    && chown -R www-data:www-data /opt/drupal/sites /opt/drupal/vendor /opt/drupal/composer.json /opt/drupal/composer.lock
 
 EXPOSE 80
 ENTRYPOINT ["/usr/local/lib/labforge/entrypoint.sh"]

@@ -5,6 +5,19 @@
 set -eu
 
 cd /var/www/html
+
+# The official joomla image's own docker-entrypoint copies /usr/src/joomla/. into
+# /var/www/html only when the directory is empty; LabForge mounts a volume there and seeds
+# configuration.php and extensions-seed/ into it, so the directory is NOT empty and the
+# official entrypoint skips the copy. Seed the Joomla source ourselves if the core files
+# aren't present yet, keeping anything LabForge already dropped in (configuration.php,
+# data/, extensions-seed/).
+if [ ! -f index.php ] && [ -d /usr/src/joomla ]; then
+    # cp -an: archive + no-clobber. configuration.php and extensions-seed/ stay as-is.
+    cp -an /usr/src/joomla/. /var/www/html/
+    chown -R www-data:www-data /var/www/html
+fi
+
 DB=/var/www/html/data/joomla.sqlite
 
 if [ ! -f configuration.php ]; then
