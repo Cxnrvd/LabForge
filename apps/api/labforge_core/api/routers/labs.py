@@ -655,7 +655,12 @@ def build_status(
             detail={"detail": f"Lab {lab_id} not found", "code": "not_found"},
         )
     workspace = _resolve_workspace(lab)
-    snap = read_build_status(workspace)
+    from labforge_core.services.build_runner import reconcile_if_dead
+
+    # If the lab says it is building but the shim has died without writing an exit
+    # sentinel, synthesize one here so the status moves off 'building' instead of sitting
+    # on an eternal 'running' or 'unknown' until the next API restart's orphan sweep.
+    snap = reconcile_if_dead(workspace) if lab.status == "building" else read_build_status(workspace)
     # Reflect terminal state into the persisted lab status the dashboard
     # already shows on /labs.
     #   succeeded → running       (everything came up clean)
@@ -678,6 +683,12 @@ def build_status(
         # written `failed` before all VMs finished hand-shake.
         new_status = "partial"
     elif snap["phase"] in ("failed", "aborted") and lab.status == "building":
+        new_status = "failed"
+    elif snap["phase"] == "unknown" and lab.status == "building":
+        # No pid file, no exit sentinel: the shim never got as far as writing either (a
+        # broken workspace, a host restart between the build dispatch and the shim start).
+        # The lab is not actually building, so surface it as failed instead of leaving it
+        # stuck on 'building' until the next API restart's orphan sweep.
         new_status = "failed"
     if new_status is not None and new_status != lab.status:
         lab.status = new_status

@@ -1898,6 +1898,39 @@ def read_build_status(workspace: Path) -> dict:
     return {"phase": "unknown", "exit_code": None, "finished_at": None, "pid": None}
 
 
+def reconcile_if_dead(workspace: Path) -> dict:
+    """Like ``read_build_status`` but also writes a synthetic ``.build.exit -2`` when the
+    pid file points at a dead process and no exit sentinel is next to it. Callers that want
+    the dashboard to move off 'running' / 'building' on a crashed shim use this; pure reads
+    stay on ``read_build_status``.
+    """
+    snap = read_build_status(workspace)
+    if snap["phase"] in ("running", "unknown"):
+        pid_file = workspace / BUILD_PID
+        exit_file = workspace / BUILD_EXIT
+        if exit_file.exists():
+            return snap
+        pid_val: int | None = None
+        if pid_file.exists():
+            try:
+                pid_val = int(pid_file.read_text().strip())
+            except ValueError:
+                pid_val = None
+        if pid_val is not None and is_pid_alive(pid_val):
+            return snap
+        # Dead pid, or no pid at all, with no exit sentinel: synthesize one and report
+        # 'failed' directly. Don't re-run read_build_status for the answer — a lingering
+        # healthy container from a prior attempt would otherwise promote this crashed
+        # build to 'succeeded'.
+        with contextlib.suppress(OSError):
+            exit_file.write_text(f"-2\n{int(time.time())}\n", encoding="utf-8")
+        if pid_file.exists():
+            with contextlib.suppress(OSError):
+                pid_file.unlink()
+        return {"phase": "failed", "exit_code": -2, "finished_at": None, "pid": None}
+    return snap
+
+
 # Phase parsing — every Vagrant log line prefixed `==> hostname:` is
 # enough to drive a coarse 5-step stepper. The patterns below match the
 # observed text of `vagrant up` for both the virtualbox and the
