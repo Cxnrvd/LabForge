@@ -44,7 +44,7 @@ function needsRebuild(webDir) {
   if (!fs.existsSync(buildId)) return true;
   const stamp = path.join(webDir, ".next", ".labforge-source-mtime");
   let stamped = 0;
-  try { stamped = Number(fs.readFileSync(stamp, "utf8").trim()) || 0; } catch { /* no stamp yet */ }
+  try { stamped = Number(fs.readFileSync(stamp, "utf8").split("\n")[0].trim()) || 0; } catch { /* no stamp yet */ }
   const latest = latestMtime(webDir);
   // Rebuild if either (a) we have no stamp at all (the build came from somewhere else), or
   // (b) a source file has changed since the stamp. A small 1 s epsilon avoids filesystem

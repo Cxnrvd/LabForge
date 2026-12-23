@@ -205,29 +205,50 @@ function webNeedsRebuild() {
   if (!fs.existsSync(buildId)) return true;
   const stamp = path.join(WEB, ".next", ".labforge-source-mtime");
   let stamped = 0;
-  try { stamped = Number(fs.readFileSync(stamp, "utf8").trim()) || 0; } catch { /* no stamp yet */ }
+  try { stamped = Number(fs.readFileSync(stamp, "utf8").split("\n")[0].trim()) || 0; } catch { /* no stamp yet */ }
   return !stamped || latestWebMtime() > stamped + 1000;
 }
 
 function stampWebBuild() {
+  // Line 1: latest source mtime. Line 2: the API URL baked into the production build, so a
+  // later labforge run with a different API URL triggers a rebuild.
   const stamp = path.join(WEB, ".next", ".labforge-source-mtime");
-  try { fs.writeFileSync(stamp, String(latestWebMtime()), "utf8"); } catch { /* best effort */ }
+  try { fs.writeFileSync(stamp, `${latestWebMtime()}\n${WEB_API_URL}\n`, "utf8"); } catch { /* best effort */ }
 }
+
+// The web app's next.config bakes LABFORGE_API_URL into the production build's /api/*
+// rewrite target. Without this, the build default is http://127.0.0.1:8000 and /api/*
+// hits a 500 at 3000 when the user opens the UI in a browser against --no-ui or
+// --web-only (the Electron proxy was the only path that worked because Electron
+// forwarded /api/* itself). Set it once here for build, start and dev.
+const WEB_API_URL = "http://127.0.0.1:8100";
+const WEB_ENV = { NEXT_PUBLIC_API_BASE: WEB_API_URL, LABFORGE_API_URL: WEB_API_URL };
 
 function runWebDev() {
   ensureDir(WEB, "apps/web");
-  return spawnChild("web", "pnpm", ["-s", "dev"], WEB, { NEXT_PUBLIC_API_BASE: "http://127.0.0.1:8100" });
+  return spawnChild("web", "pnpm", ["-s", "dev"], WEB, WEB_ENV);
 }
 
 function runWebProd() {
   ensureDir(WEB, "apps/web");
-  return spawnChild("web", "pnpm", ["exec", "next", "start", "-H", "127.0.0.1", "-p", "3000"], WEB, { NEXT_PUBLIC_API_BASE: "http://127.0.0.1:8100" });
+  return spawnChild("web", "pnpm", ["exec", "next", "start", "-H", "127.0.0.1", "-p", "3000"], WEB, WEB_ENV);
+}
+
+// Rebuild when the baked API URL in the stamp no longer matches the one we would bake now
+// (a later change to WEB_API_URL would otherwise ship a stale rewrite without a rebuild).
+function webStampMatches() {
+  const stamp = path.join(WEB, ".next", ".labforge-source-mtime");
+  try {
+    const body = fs.readFileSync(stamp, "utf8").trim().split("\n");
+    const bakedUrl = body[1] || "";
+    return bakedUrl === WEB_API_URL;
+  } catch { return false; }
 }
 
 async function buildWebIfStale() {
-  if (!webNeedsRebuild()) return true;
+  if (!webNeedsRebuild() && webStampMatches()) return true;
   process.stdout.write("Building the interface (first start only, a minute or two)...\n");
-  const b = spawnChild("web-build", "pnpm", ["exec", "next", "build"], WEB, { NEXT_PUBLIC_API_BASE: "http://127.0.0.1:8100" });
+  const b = spawnChild("web-build", "pnpm", ["exec", "next", "build"], WEB, WEB_ENV);
   return new Promise((resolve) => {
     b.on("exit", (code) => {
       if (code === 0) {
