@@ -349,6 +349,49 @@ def latest_heartbeat(
     return HeartbeatPayload.model_validate(data)
 
 
+_TRANSIENT_PROBE_RE = re.compile(
+    r"(Connection refused|connect: Connection refused|curl:\s*\(7\)|wget:\s*unable to connect"
+    r"|ssh:\s*connect to host .* port \d+: Connection refused|No route to host"
+    r"|dial tcp .*: connect: connection refused|Could not resolve host"
+    r"|Temporary failure in name resolution|handshake failed|context deadline exceeded"
+    r"|retry \d+/\d+|waiting for \S+ to become ready)",
+    re.IGNORECASE,
+)
+
+
+def _fold_transient_probes(lines: list[str]) -> list[str]:
+    """Collapse runs of early-boot probe failures into a single marker line.
+
+    The lab log is a stitched tail of heartbeats whose log_tail is written by a
+    healthcheck probe loop on the daemon side. Before a service binds its port, the
+    probe fails on every tick and fills the Monitor view with 'Connection refused'
+    / 'curl: (7)' / 'ssh: connect to host X port 22: Connection refused'. Fold a
+    consecutive run of those into one line so the real events stay readable.
+    """
+    out: list[str] = []
+    run: list[str] = []
+
+    def flush() -> None:
+        if not run:
+            return
+        if len(run) <= 2:
+            out.extend(run)
+        else:
+            out.append(run[0])
+            out.append(f"... folded {len(run) - 2} probe lines (same pattern)")
+            out.append(run[-1])
+        run.clear()
+
+    for ln in lines:
+        if _TRANSIENT_PROBE_RE.search(ln):
+            run.append(ln)
+            continue
+        flush()
+        out.append(ln)
+    flush()
+    return out
+
+
 @router.get("/{lab_id}/log", response_model=list[str])
 def lab_log(
     lab_id: LabId,
@@ -356,7 +399,8 @@ def lab_log(
     lines: int = Query(default=200, ge=1, le=2000),
 ) -> list[str]:
     """Concatenate `log_tail` from the last few heartbeats so the dashboard
-    can show a rolling tail. Newest entry last."""
+    can show a rolling tail. Newest entry last. Transient early-boot probe
+    failures are folded to one marker line per run."""
     rows = session.exec(
         select(LabHeartbeat)
         .where(LabHeartbeat.lab_id == lab_id)
@@ -373,7 +417,7 @@ def lab_log(
                 continue
             seen.add(line)
             out.append(line)
-    return out[-lines:]
+    return _fold_transient_probes(out)[-lines:]
 
 
 def _lookup_lab(lab_id: int) -> Lab:
