@@ -2,6 +2,8 @@
 
 The set is stored as a small file in the config folder, like tabletop exercises. A check says whether
 this computer can run the whole set at once or one lab at a time, and which images are still missing.
+Starter workshops ship read-only under ``packages/schema/workshops/`` and are cloned into the user's
+own space with :func:`clone_bundled`.
 """
 
 from __future__ import annotations
@@ -9,6 +11,7 @@ from __future__ import annotations
 import json
 import re
 import uuid
+from pathlib import Path
 from typing import Any
 
 from labforge_schema import LabConfig, Provider
@@ -21,6 +24,8 @@ from labforge_core.services.template_loader import TemplateNotFound, get_templat
 
 MAX_ITEMS = 30
 _ID = re.compile(r"^[0-9a-f]{12}$")
+_SLUG = re.compile(r"^[a-z0-9][a-z0-9-]{0,63}$")
+_BUNDLED_DIR = Path(__file__).resolve().parents[3].parent / "packages" / "schema" / "workshops"
 # The same safety margin the Launch dialog uses: leave a quarter of the memory to the computer itself.
 RAM_SHARE = 0.75
 
@@ -110,6 +115,48 @@ def delete(wid: str) -> None:
         _path(wid).unlink()
     except OSError as exc:
         raise NotFound(wid) from exc
+
+
+def _load_bundled(slug: str) -> dict[str, Any]:
+    if not _SLUG.match(slug):
+        raise NotFound(slug)
+    path = _BUNDLED_DIR / f"{slug}.json"
+    try:
+        doc = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise NotFound(slug) from exc
+    if not isinstance(doc, dict) or doc.get("slug") != slug:
+        raise NotFound(slug)
+    return doc
+
+
+def list_bundled() -> list[dict[str, Any]]:
+    """Starter workshops shipped in-tree; read-only. The UI clones one into a draft."""
+    out: list[dict[str, Any]] = []
+    if not _BUNDLED_DIR.is_dir():
+        return out
+    for f in sorted(_BUNDLED_DIR.glob("*.json")):
+        try:
+            doc = json.loads(f.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if isinstance(doc, dict) and _SLUG.match(str(doc.get("slug", ""))):
+            out.append({
+                "slug": doc["slug"],
+                "name": str(doc.get("name", "")),
+                "description": str(doc.get("description", "")),
+                "labs": len(doc.get("items") or []),
+            })
+    return out
+
+
+def clone_bundled(slug: str) -> dict[str, Any]:
+    """Create an editable workshop from a bundled starter and return it."""
+    src = _load_bundled(slug)
+    return save(
+        name=str(src.get("name", "Untitled")),
+        items=src.get("items") or [],
+    )
 
 
 def load_topology(session: Session, item: dict[str, str]) -> LabConfig:

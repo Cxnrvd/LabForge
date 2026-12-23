@@ -1050,6 +1050,8 @@ export const api = {
   tabletopNotesUrl: (id: string) => `/api/v1/tabletops/${id}/notes.md`,
   bundledTabletops: () => request<{ bundled: BundledTabletop[] }>("/tabletops/bundled"),
   cloneBundledTabletop: (slug: string) => request<Tabletop>("/tabletops/bundled/clone", { method: "POST", body: JSON.stringify({ slug }) }),
+  bundledWorkshops: () => request<{ bundled: BundledWorkshop[] }>("/workshops/bundled"),
+  cloneBundledWorkshop: (slug: string) => request<{ id: string; name: string; items: WorkshopItem[] }>("/workshops/bundled/clone", { method: "POST", body: JSON.stringify({ slug }) }),
   coverage: (p: { lab?: number; scenario?: string }) => {
     const qs = new URLSearchParams();
     if (p.lab) qs.set("lab_id", String(p.lab));
@@ -1757,6 +1759,13 @@ export interface WorkshopDraft {
 export interface WorkshopSummary {
   id: string;
   name: string;
+  labs: number;
+}
+
+export interface BundledWorkshop {
+  slug: string;
+  name: string;
+  description: string;
   labs: number;
 }
 
