@@ -72,7 +72,13 @@ function quoteWinArg(a) {
 }
 
 function spawnChild(label, cmd, args, cwd, env) {
-  const stdio = VERBOSE ? "inherit" : ["ignore", "pipe", "pipe"];
+  // Non-verbose piped stdout/stderr that nobody reads will deadlock the child once the OS
+  // pipe buffer fills (~64 KB on Windows). Uvicorn's access log on a busy API fills that
+  // in minutes, and the next log write blocks inside StreamHandler.flush, freezing the
+  // event loop and making :8100 look hung while still LISTENING. "ignore" sends both
+  // streams to /dev/null in the child without allocating a pipe, so there is nothing to
+  // back up. --verbose keeps "inherit" for debugging.
+  const stdio = VERBOSE ? "inherit" : "ignore";
   // On Windows, build the whole command as one string and pass no args array. Node's DEP0190
   // warns against mixing shell:true with an args array (it joins without escaping). shell:true
   // itself we still need so .cmd shims like pnpm.cmd and uv.cmd resolve.
