@@ -117,7 +117,7 @@
       },
       "attack_tags": [
         { "tactic": "credential_access", "technique": "T1003.001", "note": "LSASS dump by affiliate after lateral SMB login" },
-        { "tactic": "discovery", "technique": "T1087.002", "note": "Domain account enumeration via BloodHound SharpHound" }
+        { "tactic": "discovery", "technique": "T1087.002", "note": "Domain account enumeration (bloodhound-python / SharpHound run by hand from the affiliate)" }
       ]
     },
     {
@@ -152,7 +152,7 @@
         "ip": "10.80.30.40",
         "hostname": "affiliate",
         "cves": [],
-        "roles": ["impacket", "bloodhound", "crackmapexec", "nmap"],
+        "roles": ["impacket", "crackmapexec", "nmap"],
         "memory_mb": 2048,
         "cpus": 2,
         "credentials": { "username": "kali", "password": "kali" },
