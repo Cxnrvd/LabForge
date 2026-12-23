@@ -650,6 +650,60 @@ _ROLES: tuple[DockerRole, ...] = (
              "and run 'vtysh' to configure. 'vtysh -c \"show version\"' and "
              "'vtysh -c \"show ip route\"' both work on first boot.",
     ),
+    # VyOS: the one real routing-and-firewall OS with a dependable container image. Unlike
+    # pfSense/OPNsense (no official Vagrant box, no usable container), vyos/current ships a
+    # full CLI with nftables, FRR, BGP/OSPF, IPSec and OpenVPN. Exec in and run `show
+    # configuration` for the real surface. Uses NET_ADMIN + NET_RAW so stateful firewall
+    # rules work.
+    DockerRole(
+        "vyos",
+        image="vyos/vyos:1.4-rolling",
+        cap_add=("NET_ADMIN", "NET_RAW"),
+        sysctls=("net.ipv4.ip_forward=1", "net.ipv6.conf.all.forwarding=1"),
+        command=("/sbin/init",),
+        tty=True,
+        note="VyOS 1.4 rolling: real routing-and-firewall OS. Exec in with 'docker compose "
+             "exec -it <host> su - vyos' then 'configure' for the CLI. Not integration-tested "
+             "against a live Docker engine.",
+    ),
+    # Squid: forward proxy with ACLs. Teaching uses: egress filtering labs, SOCKS inspection,
+    # cache-poisoning demos. Listens on 3128.
+    DockerRole(
+        "squid",
+        image="ubuntu/squid:5.9-24.10_edge",
+        ports=(3128,),
+        healthcheck=_hc(
+            "nc -z localhost 3128",
+            interval=10, retries=10, start=15,
+        ),
+        note="Squid forward proxy on 3128 with the image's default allow-local ACL. Point a "
+             "client's http_proxy at it for egress-filtering labs. Not integration-tested.",
+    ),
+    # HAProxy: reverse proxy and load balancer. The default config forwards :80 to the first
+    # backend you add; mostly a reverse-proxy stand-in for public-service labs.
+    DockerRole(
+        "haproxy",
+        image="haproxy:2.9-alpine",
+        ports=(80, 8404),
+        healthcheck=_hc(
+            "nc -z localhost 80 || exit 1",
+            interval=10, retries=10, start=15,
+        ),
+        note="HAProxy 2.9 reverse proxy. Default config listens on :80 and exposes stats on "
+             "/:8404/stats. Drop a haproxy.cfg over /usr/local/etc/haproxy/haproxy.cfg to steer "
+             "traffic. Not integration-tested.",
+    ),
+    # Mitmproxy in web-mode: a headless MITM proxy with a browser UI on :8081. Good for the
+    # attacker-tool side of a man-in-the-middle teaching lab. CA cert at ~/.mitmproxy in-
+    # container.
+    DockerRole(
+        "mitmproxy",
+        image="mitmproxy/mitmproxy:11.0.0",
+        ports=(8080, 8081),
+        command=("mitmweb", "--web-host", "0.0.0.0", "--set", "web_password="),
+        note="mitmproxy in web mode: proxy on 8080, UI on 8081. Trust the generated CA for "
+             "TLS inspection. Not integration-tested.",
+    ),
     # ------------------------------------------------------- Elastic stack
     DockerRole(
         "elastic",
