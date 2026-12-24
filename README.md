@@ -65,7 +65,7 @@ uv venv                   # create a virtual environment (.venv)
 pnpm run setup            # installs API + agent Python deps via uv
 
 # 3. Start both services
-pnpm dev                  # → API on :8010, web on :3000
+pnpm dev                  # → API on :8000, web on :3000
 ```
 
 > No `concurrently`? Run `pnpm dev:api` and `pnpm dev:web` in two terminals.
@@ -183,7 +183,7 @@ Loaded from `packages/schema/templates/`:
 - `red-team-range` — DMZ + AD + firewall, full kill-chain practice (~15 GB)
 - `smart-factory` — OpenPLC + HMI + IP cameras + Wazuh, all Linux (~12 GB)
 - `telecom-ad-rts` — AD Red Team Specialist-style telecom range: perimeter FW, IIS, DNS, AD forest + MSSQL (~17 GB)
-- `the-beacon` — C2 beacon detection drill: Sliver implant on a target with a Wazuh+Sysmon analyst stack watching (~8 GB, Docker-only)
+- `the-beacon` — C2 beacon detection drill: one VMware victim VM; attacker is your own licensed Kali + Cobalt Strike team server (BYO, LabForge does not touch it). See `docs/labs/the-beacon.md` for the manual network-isolation step and snapshot commands.
 - `wan-sim` — 3-branch multi-subnet routing simulation (~5 GB)
 - `wifi-lab` — real `hostapd` AP on passed-through hardware; switch live between open/WEP/WPA2/WPA3/WPS/hidden-SSID/MAC-filter/Enterprise scenarios from the dashboard, with a Wazuh SIEM watching (~11 GB, VMware)
 
@@ -193,7 +193,7 @@ Each template is just a JSON file; drop your own next to them.
 
 ## API
 
-All routes under `/api/v1/`. Live OpenAPI at <http://127.0.0.1:8010/docs>.
+All routes under `/api/v1/`. Live OpenAPI at <http://127.0.0.1:8000/docs>.
 
 Common endpoints:
 
