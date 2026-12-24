@@ -10,6 +10,7 @@ A role that passes here is a candidate to flip ``verified=True`` in docker_roles
 
 from __future__ import annotations
 
+import re
 import shutil
 import subprocess
 import time
@@ -56,29 +57,67 @@ def _shard(ids: list[str]) -> list[str]:
 ROLE_IDS = _shard(sorted(name for name, r in DOCKER_ROLES.items() if not r.verified and r.role_id == name))
 
 
-def _dep_chain(role_id: str) -> list[str]:
-    """Every role this role transitively depends on, in start order (deps first).
+# Per-role hard wall overrides; defaults to 1500s (set as the module-level
+# @pytest.mark.timeout on the test). caldera's healthcheck window alone is 21
+# min on first boot, and the image pull + HC budget together can run close to
+# 30 min, so it needs more room; everyone else fits the default.
+_HARD_TIMEOUT: dict[str, int] = {"caldera": 2400}
 
-    A role like wazuh-secadmin names wazuh-indexer and wazuh-certgen in its
-    depends_on, and wazuh-indexer in turn depends on wazuh-certgen; compose
-    refuses to start wazuh-secadmin if those services are not in the file, so a
-    one-node smoke test for it fails before anything useful runs.
+
+_PLACEHOLDER = re.compile(r"\{peer(?:_ip)?:([a-z0-9-]+)\}")
+
+
+def _peer_refs(role_id: str) -> set[str]:
+    """Role ids named by {peer:...} or {peer_ip:...} in env / command / volumes.
+
+    wazuh-certgen reads INDEXER_IP, MANAGER_IP and DASHBOARD_IP from these
+    placeholders. Its depends_on is empty because at build-time it is itself
+    the thing every other wazuh role waits on, but to actually generate certs
+    it still needs those three peer IPs; without them compose renders the env
+    as the role-name string, sed writes that string into config.yml, and the
+    cert tool fails. This companion scan plugs the gap.
     """
-    seen: list[str] = []
+    role = DOCKER_ROLES.get(role_id)
+    if role is None:
+        return set()
+    refs: set[str] = set()
+    for text in role.environment.values():
+        refs.update(_PLACEHOLDER.findall(text))
+    for part in role.command or ():
+        refs.update(_PLACEHOLDER.findall(part))
+    for vol in role.volumes:
+        refs.update(_PLACEHOLDER.findall(vol))
+    refs.discard(role_id)
+    return refs
+
+
+def _dep_chain(role_id: str) -> list[str]:
+    """Every role this role needs to actually come up, in start order.
+
+    Walks both depends_on (compose refuses to start a role whose named deps
+    are not in the file) and peer-ref placeholders (envs that resolve to a
+    peer's hostname / IP). Cycle-safe: a role that transitively depends on
+    the one being smoked (wazuh-indexer depends on wazuh-certgen, which
+    references wazuh-indexer) is listed once and never doubles back.
+    """
+    order: list[str] = []
+    seen: set[str] = {role_id}
 
     def walk(rid: str) -> None:
         role = DOCKER_ROLES.get(rid)
         if role is None:
             return
-        for dep in role.depends_on:
-            if dep in seen:
+        companions = list(role.depends_on) + sorted(_peer_refs(rid))
+        for c in companions:
+            if c in seen:
                 continue
-            walk(dep)
-            if dep not in seen:
-                seen.append(dep)
+            seen.add(c)
+            walk(c)
+            if c not in order:
+                order.append(c)
 
     walk(role_id)
-    return seen
+    return order
 
 
 def _topology_with_deps(role_id: str) -> LabConfig:
@@ -191,10 +230,15 @@ def _wait_healthy_or_running(workspace: Path, service: str, budget_s: int) -> st
 
 # Hard per-role wall-clock cap: no one role may hide the others. 25 min covers
 # caldera-lite's git-clone + pip + npm build + 21-min healthcheck window and
-# still leaves the shard time to run the others. Every other role finishes in
-# well under this.
-@pytest.mark.timeout(1500)
-@pytest.mark.parametrize("role_id", ROLE_IDS)
+# still leaves the shard time to run the others; a few heavier roles get more
+# through _HARD_TIMEOUT. pytest.param carries the mark per-role.
+@pytest.mark.parametrize(
+    "role_id",
+    [
+        pytest.param(rid, marks=pytest.mark.timeout(_HARD_TIMEOUT.get(rid, 1500)))
+        for rid in ROLE_IDS
+    ],
+)
 def test_role_comes_up(role_id: str, tmp_path: Path) -> None:
     artifacts = compose_generator.render(_topology_with_deps(role_id))
     _write_project(tmp_path, artifacts)
