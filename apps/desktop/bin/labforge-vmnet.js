@@ -188,8 +188,12 @@ async function runPlan(opts) {
   catch (e) { process.stderr.write(`plan: could not read ${opts.topology}: ${e.message}\n`); process.exit(1); }
   const payload = { topology, overrides: opts.maps };
   const url = opts.apiBase.replace(/\/$/, "") + "/api/v1/vmnet/plan/raw";
+  // When the API is token-protected it answers 401 to an /api/ request without
+  // the bearer token, so send it the same way labforge-atomic.js does.
+  const token = process.env.LABFORGE_AGENT_TOKEN || "";
+  const headers = { "Content-Type": "application/json", ...(token ? { Authorization: "Bearer " + token } : {}) };
   let res;
-  try { res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) }); }
+  try { res = await fetch(url, { method: "POST", headers, body: JSON.stringify(payload) }); }
   catch (e) {
     process.stderr.write(`plan: could not reach the LabForge API at ${opts.apiBase}: ${e.message}\n`
       + "Start it with `labforge` (or `labforge --no-ui`) and try again.\n");
