@@ -20,6 +20,7 @@ from typing import Any
 from labforge_schema import LabConfig
 
 from labforge_core.packs.render import (
+    check_levels,
     check_names,
     parse_verify_output,
     plan_topology,
@@ -267,6 +268,24 @@ def pack_summary(topology: LabConfig) -> dict[str, list[dict[str, Any]]]:
             })
         out[node.config.hostname] = rows
     return out
+
+
+def check_level_map(topology: LabConfig) -> dict[tuple[str, str], str]:
+    """{(pack id, check name) -> proof level} for every pack check in the lab
+    (C-b), so proof can grade each result by the evidence it earned."""
+    levels: dict[tuple[str, str], str] = {}
+    plans = plan_topology(topology)
+    for node in topology.nodes:
+        plan = plans.get(node.id)
+        if plan is None or not plan.uses:
+            continue
+        for use in plan.uses:
+            for name, level in check_levels(node, topology, use).items():
+                levels[(use.pack.id, name)] = level
+            # win_fact checks confirm a real OS fact (version-level evidence).
+            for row in win_fact_checks(node, topology, [use]):
+                levels[(str(row["pack"]), str(row["check"]))] = "version_confirmed"
+    return levels
 
 
 def machine_info(topology: LabConfig) -> dict[str, dict[str, Any]]:

@@ -482,6 +482,24 @@ def check_names(node: TopologyNode, topology: LabConfig, use: PackUse) -> list[s
     return out
 
 
+def check_levels(node: TopologyNode, topology: LabConfig, use: PackUse) -> dict[str, str]:
+    """{check name -> proof level} for this pack on this node (C-b), keyed the
+    same way check_names reports them, so proof can grade each result."""
+    if use.satisfied_by_role:
+        return {}
+    out: dict[str, str] = {}
+    windows = is_windows_node(node)
+    for i, (check, extra) in enumerate(_expand_checks(use)):
+        if windows and check.type != "win_fact":
+            continue
+        if not windows and check.type == "win_fact":
+            continue
+        ctx = {**base_context(node, topology, use.pack, use.params), **extra}
+        name = render_text(check.name or "", ctx) or f"{check.type} #{i + 1}"
+        out[name] = check.proof_level
+    return out
+
+
 def win_fact_checks(node: TopologyNode, topology: LabConfig, uses: list[PackUse]) -> list[dict[str, object]]:
     """The Windows report checks on this node, flattened for the host-side runner."""
     if not is_windows_node(node):

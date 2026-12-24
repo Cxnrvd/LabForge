@@ -241,6 +241,8 @@ export interface LabProof {
     error: string | null;
     state: "ok" | "failed" | "error" | "unchecked" | "no_packs";
     up: boolean;
+    /** Strongest evidence among this machine's passing checks (C-b). */
+    proof_level: "port_open" | "version_confirmed" | "exploit_confirmed" | null;
   }>;
   agents: Array<{ name: string; status: string }>;
 }

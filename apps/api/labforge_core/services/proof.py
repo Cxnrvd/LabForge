@@ -12,14 +12,30 @@ from typing import Any
 VERDICTS = ("proven", "partly", "not_proven", "nothing_to_check")
 
 
+_LEVEL_RANK = {None: 0, "port_open": 1, "version_confirmed": 2, "exploit_confirmed": 3}
+_LEVEL_WORD = {
+    "port_open": "a port is open",
+    "version_confirmed": "the service is confirmed",
+    "exploit_confirmed": "the exploit is confirmed",
+}
+
+
 def build(
     *,
     health: dict[str, Any] | None,
     verify: dict[str, Any] | None,
     packs: dict[str, list[dict[str, Any]]],
     agents: list[dict[str, Any]] | None = None,
+    levels: dict[tuple[str, str], str] | None = None,
 ) -> dict[str, Any]:
-    """Pure function over results already collected, so it is easy to test."""
+    """Pure function over results already collected, so it is easy to test.
+
+    ``levels`` maps (pack id, check name) to the evidence a passing check
+    gives (C-b): ``port_open``, ``version_confirmed`` or
+    ``exploit_confirmed``. When given, a machine whose only passing evidence
+    is an open port is not counted as proven. When omitted, grading is
+    skipped and the verdict is unchanged.
+    """
     containers = {s["service"]: s for s in (health or {}).get("services", [])}
     results = (verify or {}).get("hosts", {})
     hosts = sorted(set(containers) | set(results) | set(packs))
@@ -36,6 +52,14 @@ def build(
         else:
             state = "failed" if failed else "ok"
         up = c is None or c["status"] == "ready"
+        # Strongest evidence among this machine's passing checks (C-b).
+        proof_level: str | None = None
+        if levels is not None:
+            passed = [(x["pack"], x["check"]) for x in checks if x["status"] == "ok"]
+            for key in passed:
+                lvl = levels.get(key)
+                if _LEVEL_RANK.get(lvl, 0) > _LEVEL_RANK.get(proof_level, 0):
+                    proof_level = lvl
         machines.append({
             "hostname": host,
             "container": c["status"] if c else None,
@@ -45,6 +69,7 @@ def build(
             "failed": failed, "error": (r or {}).get("error"),
             "state": state if up else ("failed" if state in ("ok", "unchecked", "no_packs") else state),
             "up": up,
+            "proof_level": proof_level,
         })
     checkable = [m for m in machines if m["packs"]]
     problems = [m for m in machines if not m["up"] or m["state"] in ("failed", "error")]
@@ -67,11 +92,27 @@ def build(
     elif unchecked:
         verdict, summary = "partly", f"Checks have not run yet on {', '.join(m['hostname'] for m in unchecked)}."
     else:
-        verdict = "proven"
-        total = sum(m["checks_total"] for m in machines)
-        if not checkable and siem:
-            summary = (f"Every machine is up and {len(siem)} SIEM agent{'s are' if len(siem) != 1 else ' is'} active. "
-                       "This lab has no pack checks, so nothing more can be proven.")
-            return {"verdict": verdict, "summary": summary, "machines": machines, "agents": siem}
-        summary = f"All {total} checks passed on {len(checkable)} machine{'s' if len(checkable) != 1 else ''}, and every machine is up."
+        # Every machine is up and every check passed. But "proven" is earned
+        # only when the checks confirmed the real software, not just that a
+        # port was open (C-b). A machine whose best passing evidence is an
+        # open port is called out, and the lab is "partly" rather than proven.
+        port_only = [
+            m for m in checkable
+            if m["checks_total"] and m["proof_level"] == "port_open"
+        ]
+        if levels is not None and port_only:
+            verdict = "partly"
+            names = ", ".join(m["hostname"] for m in port_only)
+            summary = (
+                f"Every machine is up and every check passed, but on {names} the checks only "
+                "confirm a port is open, not that the real software is there. That is not proof."
+            )
+        else:
+            verdict = "proven"
+            total = sum(m["checks_total"] for m in machines)
+            if not checkable and siem:
+                summary = (f"Every machine is up and {len(siem)} SIEM agent{'s are' if len(siem) != 1 else ' is'} active. "
+                           "This lab has no pack checks, so nothing more can be proven.")
+                return {"verdict": verdict, "summary": summary, "machines": machines, "agents": siem}
+            summary = f"All {total} checks passed on {len(checkable)} machine{'s' if len(checkable) != 1 else ''}, and every machine is up."
     return {"verdict": verdict, "summary": summary, "machines": machines, "agents": siem}
