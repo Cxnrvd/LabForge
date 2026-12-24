@@ -88,11 +88,11 @@ class DockerRole:
     build_files: Mapping[str, bytes] | None = None
 
 
-def _hc(test: str, *, interval: int = 5, retries: int = 30, start: int = 10) -> dict[str, object]:
+def _hc(test: str, *, interval: int = 5, retries: int = 30, start: int = 10, timeout: int = 5) -> dict[str, object]:
     return {
         "test": ["CMD-SHELL", test],
         "interval": f"{interval}s",
-        "timeout": "5s",
+        "timeout": f"{timeout}s",
         "retries": retries,
         "start_period": f"{start}s",
     }
@@ -253,7 +253,7 @@ _ROLES: tuple[DockerRole, ...] = (
             "/var/ossec/bin/agent_groups -a -g default -q >/dev/null 2>&1; "
             "[ -d default.lf-old ] && cp -an default.lf-old/. default/ 2>/dev/null; "
             "rm -rf default.lf-old; true; }; }; }",
-            interval=5, retries=240, start=15,
+            interval=10, retries=120, start=30, timeout=15,
         ),
         depends_on=("wazuh-indexer", "wazuh-secadmin"),
         note="Needs a Wazuh indexer and dashboard to be useful; wired to both for the "

@@ -495,7 +495,7 @@
             "on_node": "attacker",
             "verify": {
               "kind": "exec",
-              "command": "sshpass -p 'LabWeak!2026' ssh -o StrictHostKeyChecking=no svcuser@virt-host 'ls /home/svcuser/*.txt 2>/dev/null | wc -l' 2>&1 | tr -d ' \\r' | grep -E '^10$'",
+              "command": "sshpass -p 'LabWeak!2026' ssh -o StrictHostKeyChecking=no svcuser@virt-host 'ls /home/svcuser/doc*.txt* 2>/dev/null | wc -l' 2>&1 | tr -d ' \\r' | grep -E '^10$'",
               "on_node": "attacker"
             },
             "hint": ""
