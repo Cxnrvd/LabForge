@@ -181,8 +181,9 @@ _ROLES: tuple[DockerRole, ...] = (
     ),
     DockerRole("ollama", image="ollama/ollama:0.3.14", ports=(11434,)),
     DockerRole("mediamtx", image="bluenviron/mediamtx:1.9.3", ports=(8554, 8889)),
-    DockerRole("openplc", image="openplc/openplc_v3:latest", ports=(8080, 502),
-               note="Image tag is not pinned upstream."),
+    DockerRole("openplc", image="fdamador/openplc:latest", ports=(8080, 502),
+               note="Community-maintained OpenPLC_v3 image (no official image exists). "
+                    "Tag is not pinned upstream."),
     DockerRole("suricata", image="jasonish/suricata:7.0.7",
                note="Needs host networking or an interface mirror to see lab traffic."),
     DockerRole(
@@ -710,7 +711,7 @@ _ROLES: tuple[DockerRole, ...] = (
     # enrols against the server's self-signed CA which is baked in at first boot.
     DockerRole(
         "velociraptor-server",
-        image="wlambert/velociraptor:0.73.3",
+        image="wlambert/velociraptor:0.76.3",
         ports=(8000, 8001, 8889),
         environment={
             "VELOX_USER": "admin",
@@ -728,7 +729,7 @@ _ROLES: tuple[DockerRole, ...] = (
     ),
     DockerRole(
         "velociraptor-agent",
-        image="wlambert/velociraptor:0.73.3",
+        image="wlambert/velociraptor:0.76.3",
         environment={
             "VELOX_SERVER": "{peer:velociraptor-server}:8000",
             "VELOX_ROLE": "client",
@@ -824,19 +825,12 @@ _ROLES: tuple[DockerRole, ...] = (
         note="OWASP ModSecurity CRS on nginx. Set BACKEND to a {peer:<role>} URL to front "
              "that service. Blocks hit the container stderr. Not integration-tested.",
     ),
-    # Sliver C2: open-source C2 framework. Server exposes the mTLS listener on 31337 and
-    # the operator console on 1337. Operator connects with the sliver client (apt install
-    # sliver-client on Kali) using the server's auto-generated config file.
-    DockerRole(
-        "sliver-server",
-        image="ghcr.io/bishopfox/sliver-server:latest",
-        ports=(31337, 1337),
-        volumes=("sliver-state:/home/sliver/.sliver",),
-        note="Sliver C2 server. Operator console on 1337, mTLS listener on 31337. Grab the "
-             "operator config with 'docker compose exec -it <host> sliver-server operator "
-             "--name lab --lhost <host>' and import it into sliver-client. Not "
-             "integration-tested.",
-    ),
+    # Sliver C2 used to be here as a Docker role pointing at
+    # ghcr.io/bishopfox/sliver-server:latest, but Bishop Fox never published that
+    # image publicly (the manifest is denied). No other public, maintained Sliver
+    # server image stands in for it, so the Docker version is gone. The real way
+    # to run Sliver in a lab is to install it from the GitHub release on a Linux
+    # VM (`sliver` role on Vagrant).
     # ------------------------------------------------------- Elastic stack
     DockerRole(
         "elastic",

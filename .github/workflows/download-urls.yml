@@ -16,6 +16,7 @@ on:
     paths:
       - "apps/api/labforge_core/provisioners/role_installers.py"
       - "apps/api/labforge_core/docker_roles/**"
+      - "apps/api/labforge_core/services/docker_roles.py"
       - "scripts/check_download_urls.py"
       - ".github/workflows/download-urls.yml"
   workflow_dispatch:

@@ -16,6 +16,8 @@ Usage: python scripts/check_download_urls.py
 from __future__ import annotations
 
 import re
+import shutil
+import subprocess
 import sys
 import urllib.request
 
@@ -25,6 +27,7 @@ from labforge_core.provisioners.role_installers import (  # noqa: E402
     LINUX_INSTALLERS,
     WINDOWS_INSTALLERS,
 )
+from labforge_core.services.docker_roles import DOCKER_ROLES  # noqa: E402
 
 _URL = re.compile(r"https://[^\s\"'`)]+")
 _PLACEHOLDER = re.compile(r"\$\{|\{\{|%[A-Za-z]")
@@ -71,8 +74,40 @@ def _check(url: str) -> tuple[bool, str]:
     return False, "unreachable"
 
 
+def _docker_images() -> dict[str, set[str]]:
+    """Map each registry image reference to the role ids that use it."""
+    found: dict[str, set[str]] = {}
+    for role_id, role in DOCKER_ROLES.items():
+        if role.image:  # build_dir roles have no image to check upstream.
+            found.setdefault(role.image, set()).add(role_id)
+    return found
+
+
+def _check_image(image: str) -> tuple[bool, str]:
+    """`docker manifest inspect` returns non-zero for denied / missing tags.
+
+    This catches the Sliver / OpenPLC / stale-velociraptor class of bug that a
+    literal-URL check cannot see.
+    """
+    if not shutil.which("docker"):
+        return False, "docker CLI unavailable"
+    try:
+        result = subprocess.run(
+            ["docker", "manifest", "inspect", image],
+            capture_output=True, text=True, timeout=60,
+        )
+    except subprocess.TimeoutExpired:
+        return False, "timeout"
+    if result.returncode == 0:
+        return True, "ok"
+    err = (result.stderr or result.stdout or "").strip().splitlines()
+    tail = err[-1] if err else f"rc={result.returncode}"
+    return False, tail[:120]
+
+
 def main() -> int:
     urls = _literal_urls()
+    images = _docker_images()
     failures: list[str] = []
     for url in sorted(urls):
         ok, detail = _check(url)
@@ -81,12 +116,20 @@ def main() -> int:
         print(f"[{mark}] {detail:>12}  {url}  ({roles})")
         if not ok:
             failures.append(f"{url} -> {detail} (used by {roles})")
+    print()
+    for image in sorted(images):
+        ok, detail = _check_image(image)
+        roles = ", ".join(sorted(images[image]))
+        mark = "ok " if ok else "DEAD"
+        print(f"[{mark}] image: {image}  ({roles})  {detail}")
+        if not ok:
+            failures.append(f"image {image} -> {detail} (used by {roles})")
     if failures:
-        print("\nDEAD download URLs:", file=sys.stderr)
+        print("\nDEAD assets:", file=sys.stderr)
         for f in failures:
             print("  " + f, file=sys.stderr)
         return 1
-    print(f"\nAll {len(urls)} literal download URLs are live.")
+    print(f"\nAll {len(urls)} literal download URLs and {len(images)} docker images are live.")
     return 0
 
 
