@@ -665,7 +665,7 @@ def start_build_detailed(
             # `recover_hosts` here — a first `vagrant up` already runs every
             # `run: "always"` provisioner itself, so chaining USB recovery
             # again would just duplicate it.
-            argv = _vagrant_up_argv(["vagrant", "up", "--provider", provider])
+            argv = _vagrant_up_argv(["vagrant", "up", "--provider", provider, _VAGRANT_UP_SERIAL])
             banner = f"--- runtime=vagrant provider={provider} ---"
             env_extra = {"VAGRANT_DEFAULT_PROVIDER": provider}
         for warning in warnings:
@@ -1425,6 +1425,15 @@ def _release_usb_radios(workspace: Path, only_host: str | None = None) -> None:
 # `vagrant up <that-one-host>` alone resolves it without touching the other
 # machines or reporting a false failure to the user.
 _VAGRANT_UP_FLAKE_SIGNATURE = "SSH connection was unexpectedly closed"
+
+# VirtualBox's provider has been default-serial on `vagrant up` for years, but
+# other providers (VMware, libvirt) default to parallel, and a parallel up
+# across a lab that mixes a Linux `vagrant ssh` probe (SSH-cache warmup) with
+# a Windows guest's long post-boot provisioner has raced the machine lock on
+# at least one Windows retest. Force serial everywhere so each guest finishes
+# before the next starts; the wall-time cost on an AD lab is small compared
+# with AD DS promotion, and the ordering is exactly what domain-joined wants.
+_VAGRANT_UP_SERIAL = "--no-parallel"
 
 
 def _vagrant_up_argv(base_argv: list[str] | None = None, recover_hosts: list[str] | None = None) -> list[str]:
