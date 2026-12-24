@@ -102,6 +102,27 @@ def load_template():
     return _load
 
 
+def pytest_collection_modifyitems(config, items):
+    """Make the docker_smoke suite opt-in in a way ``-m`` cannot undo.
+
+    test_docker_role_smoke.py starts a real container for every unverified
+    Docker role. The ``-m 'not docker_smoke'`` in addopts was being overridden
+    whenever CI (or anyone) passed its own ``-m`` (e.g. ``-m "not
+    docker_role"``), which silently launched ~44 real Docker roles on the
+    runner and hung CI for an hour. Skipping here, keyed on an env var rather
+    than a marker expression, cannot be re-enabled by a stray ``-m``. The
+    nightly smoke workflow sets LABFORGE_DOCKER_SMOKE=1 to run them.
+    """
+    import os
+
+    if os.environ.get("LABFORGE_DOCKER_SMOKE") == "1":
+        return
+    skip = pytest.mark.skip(reason="docker_smoke is opt-in: set LABFORGE_DOCKER_SMOKE=1 to run it")
+    for item in items:
+        if "docker_smoke" in item.keywords:
+            item.add_marker(skip)
+
+
 @pytest.fixture(autouse=True)
 def _reset_rate_limits():
     """Rate-limit buckets are process-global; clear them so tests don't

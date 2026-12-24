@@ -1,0 +1,40 @@
+name: docker-smoke
+
+# Heavy single-node "does this Docker role come up healthy?" smoke tests.
+# These start a real container per unverified role, so they NEVER run on push
+# or pull_request — only nightly and on demand. The roles are split across
+# parallel shards so no one job runs them all, and each shard is capped.
+on:
+  schedule:
+    - cron: "23 4 * * *"  # 04:23 UTC nightly
+  workflow_dispatch:
+
+concurrency:
+  group: docker-smoke-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  smoke:
+    name: Docker role smoke (shard ${{ matrix.shard }}/4)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    env:
+      # Opt in (conftest skips the suite otherwise) and take only this shard.
+      LABFORGE_DOCKER_SMOKE: "1"
+      LABFORGE_SMOKE_SHARD: "${{ matrix.shard }}/4"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install backend
+        run: |
+          pip install -e packages/schema/python
+          pip install -e packages/agent
+          pip install -e "apps/api[dev]"
+      - name: Smoke this shard's Docker roles
+        run: cd apps/api && pytest -q --durations=15 -m docker_smoke
