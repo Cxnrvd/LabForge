@@ -2,7 +2,7 @@
 
 import * as React from "react";
 
-import { labWsUrl } from "./ws-origin";
+import { labWsUrl, wsAuthProtocols } from "./ws-origin";
 
 /**
  * Tiny client for the lab live bus (`/api/v1/labs/{id}/ws`).
@@ -72,7 +72,9 @@ export function useLiveBus(
       if (cancelled) return;
       setStatus("connecting");
       try {
-        ws = new WebSocket(resolveWsUrl(labId));
+        const url = resolveWsUrl(labId);
+        const subprotos = wsAuthProtocols();
+        ws = subprotos ? new WebSocket(url, subprotos) : new WebSocket(url);
       } catch {
         setStatus("error");
         return;

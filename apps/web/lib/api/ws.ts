@@ -2,7 +2,7 @@
 
 import * as React from "react";
 
-import { labWsUrl } from "./ws-origin";
+import { labWsUrl, wsAuthProtocols } from "./ws-origin";
 
 /**
  * React hook that subscribes to the lab-telemetry WebSocket at
@@ -58,7 +58,8 @@ export function useLabStream({ labId, enabled = true, onMessage }: UseLabStreamO
     const connect = () => {
       if (cancelled) return;
       setStatus("connecting");
-      socket = new WebSocket(url);
+      const subprotos = wsAuthProtocols();
+      socket = subprotos ? new WebSocket(url, subprotos) : new WebSocket(url);
       socket.onopen = () => {
         if (cancelled) return;
         attempt = 0;

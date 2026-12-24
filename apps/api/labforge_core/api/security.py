@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from typing import Annotated
 
-from fastapi import Depends, Header, HTTPException, Request, status
+from fastapi import Depends, Header, HTTPException, Request, WebSocket, status
 from sqlmodel import Session
 
 from labforge_core.models import get_engine
@@ -56,3 +56,46 @@ def require_agent_token(
             detail={"detail": "Invalid bearer token", "code": "auth_invalid"},
             headers={"WWW-Authenticate": "Bearer"},
         )
+
+
+async def require_agent_token_ws(websocket: WebSocket) -> bool:
+    """Token check for a WebSocket handshake.
+
+    Browsers can't set ``Authorization`` on a ``WebSocket`` constructor,
+    so this accepts the token via (in order) an ``Authorization: Bearer``
+    header (CLI clients), a ``Sec-WebSocket-Protocol`` entry of the form
+    ``labforge.token.<token>``, or a ``?token=<token>`` query parameter
+    (web client). When no token is configured in settings, the API is
+    open and this returns True without checking anything.
+
+    The caller must still call ``websocket.accept()`` after a True return.
+    On False the socket has been closed with policy-violation (1008) and
+    the caller should return immediately.
+    """
+    expected = get_settings().agent_token
+    if not expected:
+        return True
+
+    presented: str | None = None
+    authorization = websocket.headers.get("authorization")
+    if authorization and authorization.lower().startswith("bearer "):
+        presented = authorization.split(" ", 1)[1].strip()
+    if not presented:
+        subprotos = websocket.headers.get("sec-websocket-protocol", "")
+        for part in (p.strip() for p in subprotos.split(",")):
+            if part.startswith("labforge.token."):
+                presented = part[len("labforge.token.") :].strip()
+                break
+    if not presented:
+        presented = websocket.query_params.get("token")
+
+    if presented == expected:
+        return True
+    if presented and presented.startswith(api_tokens.PREFIX):
+        with Session(get_engine()) as session:
+            problem = api_tokens.authenticate(session, presented, "GET", websocket.url.path)
+        if problem is None:
+            return True
+
+    await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
+    return False
