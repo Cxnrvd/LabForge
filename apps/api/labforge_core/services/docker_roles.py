@@ -501,11 +501,13 @@ _ROLES: tuple[DockerRole, ...] = (
             "curl -skf -u admin:${SPLUNK_PASSWORD:-LabForge!2026} https://127.0.0.1:8089/services/server/info -o /dev/null",
             interval=15, retries=40, start=120,
         ),
+        verified=True,
         note="Splunk Enterprise free tier (500 MB/day indexer cap). Open http://<host>:8000; "
              "admin password is the node's `credentials.password`. Forwarder receiver on 9997, "
              "HEC on 8088 (token labforge-hec-token). First boot pulls ~800 MB and takes 3-5 "
-             "min; the start_period reflects that. Not integration-tested against a live "
-             "Docker engine.",
+             "min; the start_period reflects that. Exercised end to end by the "
+             "splunk-walkthrough-lab template (auth.log via splunk-hec-shipper -> HEC -> "
+             "index=main; REST search returns svcuser events).",
     ),
     # Splunk Universal Forwarder: the sidecar that ships a host's logs to splunk-enterprise.
     # Tails /var/log and forwards every line to {peer:splunk-enterprise}:9997. Pair this with
