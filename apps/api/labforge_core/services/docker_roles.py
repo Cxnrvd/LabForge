@@ -606,9 +606,16 @@ _ROLES: tuple[DockerRole, ...] = (
         "caldera-lite",
         build_dir="caldera-lite",
         ports=(8888,),
+        # A plain socket probe: a urllib check raises HTTPError on 4xx (Caldera's
+        # login flow can return 401 before the magma redirect wires up on first
+        # boot), so the check never passed and the container sat unhealthy. The
+        # socket probe asks the honest question: "is :8888 accepting?". Caldera's
+        # first boot on a cold runner (git clone caldera + submodules, pip, npm
+        # ci, npm run build, plugin init) often takes 10-15 min, so give it
+        # room: start_period 180 + 120 retries * 10s = 21 min before unhealthy.
         healthcheck=_hc(
-            "python3 -c 'import urllib.request,sys; sys.exit(0 if urllib.request.urlopen(\"http://127.0.0.1:8888/\", timeout=2).status < 500 else 1)'",
-            interval=10, retries=60, start=60,
+            "python3 -c 'import socket; socket.create_connection((\"127.0.0.1\", 8888), 2).close()'",
+            interval=10, retries=120, start=180,
         ),
         note="Source-built Caldera with only the access and sandcat plugins. Open "
              "http://<host>:8888; credentials print to the container log at first boot "
@@ -661,8 +668,11 @@ _ROLES: tuple[DockerRole, ...] = (
         "squid",
         image="ubuntu/squid:6.6-24.04_edge",
         ports=(3128,),
+        # ubuntu/squid carries no nc, curl, wget, or python, only bash, so the
+        # old `nc -z` check never ran. Use bash's /dev/tcp redirect: opening the
+        # fd succeeds iff squid is accepting on 3128.
         healthcheck=_hc(
-            "nc -z localhost 3128",
+            "bash -c 'exec 3<>/dev/tcp/127.0.0.1/3128'",
             interval=10, retries=10, start=15,
         ),
         note="Squid forward proxy on 3128 with the image's default allow-local ACL. Point a "
@@ -710,8 +720,10 @@ _ROLES: tuple[DockerRole, ...] = (
             "VELOX_PASSWORD": "{password}",
             "VELOX_ROLE": "administrator",
         },
+        # wlambert/velociraptor has bash + curl, no nc or python. The web UI
+        # at :8889 is https with a self-signed cert, so curl needs -k.
         healthcheck=_hc(
-            "nc -z localhost 8889",
+            "curl -skf -o /dev/null https://localhost:8889/",
             interval=10, retries=20, start=30,
         ),
         volumes=("velociraptor-data:/velociraptor",),
@@ -789,20 +801,38 @@ _ROLES: tuple[DockerRole, ...] = (
             "ENABLE_FAIL2BAN": "0",
         },
         volumes=("mail-data:/var/mail", "mail-state:/var/mail-state"),
+        # DMS refuses to start Dovecot (and so leaves 25/143/465/587/993 closed)
+        # until at least one mailbox exists. Seed one before supervisord takes
+        # over: hash the password with the image's own doveadm, write the
+        # account file DMS reads at start, then exec the normal CMD. Keeps the
+        # upstream ENTRYPOINT (dumb-init --) in place.
+        command=(
+            "sh", "-c",
+            "mkdir -p /tmp/docker-mailserver && "
+            "if [ ! -s /tmp/docker-mailserver/postfix-accounts.cf ]; then "
+            "printf 'test@mail.labforge.local|%s\\n' "
+            "\"$(doveadm pw -s SHA512-CRYPT -p labforge)\" "
+            "> /tmp/docker-mailserver/postfix-accounts.cf; fi && "
+            "exec supervisord -c /etc/supervisor/supervisord.conf",
+        ),
         healthcheck=_hc(
             "nc -z localhost 25",
             interval=15, retries=20, start=30,
         ),
-        note="Postfix + Dovecot mail server for phishing teaching. Add mailbox users via "
-             "'docker compose exec -it <host> setup email add user@mail.labforge.local lab'. "
-             "Not integration-tested.",
+        note="Postfix + Dovecot mail server for phishing teaching. Boots with a seed "
+             "mailbox test@mail.labforge.local (password: labforge) so Dovecot actually "
+             "starts; add more via 'docker compose exec -it <host> setup email add "
+             "user@mail.labforge.local lab'. Not integration-tested end to end.",
     ),
     # OWASP ModSecurity CRS on nginx. In front of a victim web role, catches the usual SQLi
     # and XSS patterns. The blocked log goes to stderr so docker compose logs picks it up.
     DockerRole(
         "modsec-waf",
         image="owasp/modsecurity-crs:nginx",
-        ports=(80, 443),
+        # The CRS image's nginx listens on 8080 (HTTP) and 8443 (HTTPS), not
+        # 80/443, so the old ports plus an `nc -z localhost 80` check could
+        # never pass. nc is not installed either, only curl.
+        ports=(8080, 8443),
         environment={
             "BACKEND": "http://{peer:dvwa}:80",
             "PARANOIA": "1",
@@ -811,11 +841,15 @@ _ROLES: tuple[DockerRole, ...] = (
             "SERVER_NAME": "waf.labforge.local",
         },
         healthcheck=_hc(
-            "nc -z localhost 80",
+            # -o /dev/null + no -f: nginx returns 502 until the BACKEND peer is
+            # up, and a 502 is still proof the WAF is listening. We only want
+            # "did the request complete at all?".
+            "curl -sS -o /dev/null http://localhost:8080",
             interval=10, retries=20, start=20,
         ),
-        note="OWASP ModSecurity CRS on nginx. Set BACKEND to a {peer:<role>} URL to front "
-             "that service. Blocks hit the container stderr. Not integration-tested.",
+        note="OWASP ModSecurity CRS on nginx, listening on 8080 (HTTP) and 8443 (HTTPS). "
+             "Set BACKEND to a {peer:<role>} URL to front that service. Blocks hit the "
+             "container stderr. Not integration-tested.",
     ),
     # Sliver C2 used to be here as a Docker role pointing at
     # ghcr.io/bishopfox/sliver-server:latest, but Bishop Fox never published that
