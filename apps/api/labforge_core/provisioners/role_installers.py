@@ -71,7 +71,7 @@ LINUX_INSTALLERS: dict[str, RoleSnippet] = {
         "Wazuh agent — auto-registers with manager via WAZUH_MANAGER env",
         _APT_PREAMBLE + r"""
 apt-get install -y curl gnupg lsb-release apt-transport-https
-curl -s https://packages.wazuh.com/key/GPG-KEY-WAZUH | gpg --no-default-keyring --keyring gnupg-ring:/usr/share/keyrings/wazuh.gpg --import
+curl -fsS https://packages.wazuh.com/key/GPG-KEY-WAZUH | gpg --no-default-keyring --keyring gnupg-ring:/usr/share/keyrings/wazuh.gpg --import
 chmod 644 /usr/share/keyrings/wazuh.gpg
 echo "deb [signed-by=/usr/share/keyrings/wazuh.gpg] https://packages.wazuh.com/4.x/apt/ stable main" > /etc/apt/sources.list.d/wazuh.list
 apt-get update -y
@@ -122,7 +122,7 @@ systemctl restart wazuh-agent || true
         "Wazuh single-node manager (manager + indexer + dashboard via the official quickstart script)",
         _APT_PREAMBLE + r"""
 apt-get install -y curl
-curl -sO https://packages.wazuh.com/4.9/wazuh-install.sh
+curl -fsSO https://packages.wazuh.com/4.9/wazuh-install.sh
 bash ./wazuh-install.sh -a -i || echo "[!] Wazuh installer reported non-zero; check /var/log/wazuh-install.log"
 
 # The installer generates a random dashboard admin password and only ever
@@ -296,7 +296,7 @@ dpkg -i "$SPLUNK_DEB" 2>/dev/null || apt-get install -fy
         _APT_PREAMBLE + r"""
 apt-get install -y curl
 ELASTIC_VER="8.15.0"
-cd /tmp && curl -sLO "https://artifacts.elastic.co/downloads/beats/elastic-agent/elastic-agent-${ELASTIC_VER}-linux-x86_64.tar.gz"
+cd /tmp && curl -fsSLO "https://artifacts.elastic.co/downloads/beats/elastic-agent/elastic-agent-${ELASTIC_VER}-linux-x86_64.tar.gz"
 tar -xzf "elastic-agent-${ELASTIC_VER}-linux-x86_64.tar.gz"
 cd "elastic-agent-${ELASTIC_VER}-linux-x86_64"
 ./elastic-agent install --non-interactive || true
@@ -464,13 +464,20 @@ systemctl enable --now openplc || true
     ),
     "rapidscada": _bash(
         "rapidscada",
-        "Rapid SCADA (Linux) — installed under /opt/scada, web on :10008",
+        "Rapid SCADA (Linux) — NOT auto-installable: see note, needs a maintained download",
         _APT_PREAMBLE + r"""
-apt-get install -y wget unzip default-jre
+apt-get install -y curl unzip default-jre
 if [ ! -d /opt/scada ]; then
-  cd /tmp && wget -q https://github.com/RapidScada/scada/releases/download/v6.1.0/scada-6.1.0-linux.zip
-  unzip -q scada-6.1.0-linux.zip -d /opt/ || true
-  ln -sf /opt/scada-6.1.0-linux /opt/scada || true
+  # The old RapidScada/scada v6.1.0 release asset is gone (404) and the
+  # current RapidScada/scada-v6 repo attaches no binary to any release, so
+  # there is no pinnable URL to fetch. The previous `wget -q ... || true`
+  # saved a 404 page and carried on, leaving nothing under /opt/scada while
+  # the build reported success and the lab claimed "web on :10008".
+  # Fail loudly instead of faking it. To make this role real, point it at a
+  # maintained Rapid SCADA v6 Linux build (rapidscada.org) and start it
+  # under systemd, then check :10008 answers.
+  echo '[rapidscada] no pinnable Rapid SCADA v6 Linux download exists; install it from https://rapidscada.org and re-point this role before using it in a lab' >&2
+  exit 1
 fi
 """,
     ),
@@ -607,7 +614,7 @@ pip3 install --break-system-packages vllm 2>/dev/null || pip3 install vllm
         _APT_PREAMBLE + r"""
 if ! command -v msfconsole >/dev/null; then
   apt-get install -y curl
-  curl -sSL https://raw.githubusercontent.com/rapid7/metasploit-omnibus/master/config/templates/metasploit-framework-wrappers/msfupdate.erb > /tmp/msfinstall
+  curl -fsSL https://raw.githubusercontent.com/rapid7/metasploit-omnibus/master/config/templates/metasploit-framework-wrappers/msfupdate.erb > /tmp/msfinstall
   chmod +x /tmp/msfinstall && /tmp/msfinstall || true
 fi
 """,
@@ -706,7 +713,7 @@ systemctl enable --now nftables || true
         _APT_PREAMBLE + r"""
 apt-get install -y openjdk-17-jre-headless curl
 KC_VER="25.0.4"
-cd /opt && curl -sLO "https://github.com/keycloak/keycloak/releases/download/${KC_VER}/keycloak-${KC_VER}.zip"
+cd /opt && curl -fsSLO "https://github.com/keycloak/keycloak/releases/download/${KC_VER}/keycloak-${KC_VER}.zip"
 apt-get install -y unzip
 unzip -q "keycloak-${KC_VER}.zip" || true
 ln -sf "/opt/keycloak-${KC_VER}" /opt/keycloak
@@ -1664,7 +1671,12 @@ sudo -u cowrie bash -c 'cd /opt/cowrie && python3 -m venv cowrie-env && ./cowrie
         _APT_PREAMBLE + r"""
 apt-get install -y curl ca-certificates
 cd /opt
-curl -sLo velociraptor "https://github.com/Velocidex/velociraptor/releases/download/v0.73.3/velociraptor-v0.73.3-linux-amd64"
+# The 0.73.x binaries all hang off the single `v0.73` release tag, not a
+# per-patch `v0.73.3` tag (which 404s). -f makes curl exit non-zero on a
+# dead URL instead of saving the 9-byte "Not Found" body as the program,
+# and the sha256 check refuses a tampered or truncated download.
+curl -fsSL -o velociraptor "https://github.com/Velocidex/velociraptor/releases/download/v0.73/velociraptor-v0.73.3-linux-amd64"
+echo "d11f8191f44afa41562d4bf080672b7e3ca12345d1972458af55cf0a941658fe  velociraptor" | sha256sum -c -
 chmod +x velociraptor
 ./velociraptor config generate --merge '{"Frontend":{"BindAddress":"0.0.0.0"}}' > /opt/velociraptor.config.yaml 2>/dev/null || true
 """,
@@ -1675,7 +1687,9 @@ chmod +x velociraptor
         _APT_PREAMBLE + r"""
 apt-get install -y curl ca-certificates
 cd /opt
-curl -sLo velociraptor "https://github.com/Velocidex/velociraptor/releases/download/v0.73.3/velociraptor-v0.73.3-linux-amd64"
+# See velociraptor-server: single v0.73 tag, -f to fail on 404, sha256 pin.
+curl -fsSL -o velociraptor "https://github.com/Velocidex/velociraptor/releases/download/v0.73/velociraptor-v0.73.3-linux-amd64"
+echo "d11f8191f44afa41562d4bf080672b7e3ca12345d1972458af55cf0a941658fe  velociraptor" | sha256sum -c -
 chmod +x velociraptor
 mkdir -p /etc/velociraptor
 """,
@@ -1754,12 +1768,15 @@ if (-not (Get-Service -Name WazuhSvc -ErrorAction SilentlyContinue)) {
     ),
     "rapidscada": _pwsh(
         "rapidscada",
-        "Rapid SCADA (Windows installer)",
+        "Rapid SCADA (Windows) — NOT auto-installable: see note, needs a maintained download",
         r"""
-$zip = "$env:TEMP\rapidscada.zip"
+$ErrorActionPreference = "Stop"
 if (-not (Test-Path "C:\SCADA")) {
-    Invoke-WebRequest -Uri "https://github.com/RapidScada/scada/releases/download/v6.1.0/scada-6.1.0-windows.zip" -OutFile $zip
-    Expand-Archive -Path $zip -DestinationPath "C:\" -Force
+    # Same as the Linux rapidscada role: the v6.1.0 release zip is gone and
+    # scada-v6 ships no release binary, so there is no pinnable URL. Fail
+    # loudly instead of letting Invoke-WebRequest save a 404 page.
+    Write-Error "[rapidscada] no pinnable Rapid SCADA v6 Windows download exists; install it from https://rapidscada.org and re-point this role before using it in a lab"
+    exit 1
 }
 """,
     ),
