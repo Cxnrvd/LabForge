@@ -1,12 +1,24 @@
 name: docker-smoke
 
 # Heavy single-node "does this Docker role come up healthy?" smoke tests.
-# These start a real container per unverified role, so they NEVER run on push
-# or pull_request — only nightly and on demand. The roles are split across
-# parallel shards so no one job runs them all, and each shard is capped.
+# These start a real container per role, so they are kept out of ci.yml and
+# never run on a pull_request: ci.yml stays fast and green, this runs on its own.
+#
+# GitHub runs `schedule` and `workflow_dispatch` only from a workflow on the
+# default branch, and this project ships from beta, not main, so a nightly cron
+# here would never fire. Run instead on push to beta whenever the Docker roles
+# or the code that renders/smokes them (or this workflow) change; the workflow
+# is in its own paths so this commit starts the first run. The roles are split
+# across parallel shards so no one job runs them all, and each shard is capped.
 on:
-  schedule:
-    - cron: "23 4 * * *"  # 04:23 UTC nightly
+  push:
+    branches: [beta]
+    paths:
+      - "apps/api/labforge_core/docker_roles/**"
+      - "apps/api/labforge_core/services/docker_roles.py"
+      - "apps/api/labforge_core/services/compose_generator.py"
+      - "apps/api/tests/test_docker_role_smoke.py"
+      - ".github/workflows/docker-smoke.yml"
   workflow_dispatch:
 
 concurrency:
