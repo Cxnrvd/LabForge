@@ -458,10 +458,13 @@ def provider_warnings(provider: Provider, status: dict[str, object] | None = Non
     out: list[str] = []
     if is_windows() and status.get("hypervisor_present") and provider is Provider.VIRTUALBOX:
         out.append(
-            "Hyper-V or WSL2 is active, so VirtualBox has to share the CPU features with it. "
-            "VMs usually start but run slower, and sometimes fail with VERR_NEM_VM_CREATE_FAILED. "
-            "If that happens, use VMware Workstation or turn Hyper-V off (bcdedit /set hypervisorlaunchtype off, "
-            "then reboot). Turning it off stops Docker Desktop's WSL2 backend."
+            "Hyper-V, WSL2 or Virtualization-Based Security is active, so VirtualBox falls back "
+            "to the slow NEM path ('VT-x is not available' in VBox.log). Linux guests usually "
+            "boot; Windows guests often take 30+ min to reach WinRM or never do at all on this "
+            "path (seen on real Server 2019 and Windows 10 boxes). If a lab has Windows guests, "
+            "use VMware Workstation instead, or on an admin prompt run "
+            "`bcdedit /set hypervisorlaunchtype off` and reboot. Turning it off stops Docker "
+            "Desktop's WSL2 backend."
         )
     # Not on a Mac: USB wifi passthrough is a Linux/Windows host feature, so the advice only confuses.
     if provider is Provider.VIRTUALBOX and not is_macos() and not status.get("virtualbox_extpack"):
