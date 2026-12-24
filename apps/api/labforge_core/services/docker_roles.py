@@ -719,29 +719,36 @@ _ROLES: tuple[DockerRole, ...] = (
             "VELOX_USER": "admin",
             "VELOX_PASSWORD": "{password}",
             "VELOX_ROLE": "administrator",
+            # wlambert/velociraptor 0.7x reads these out of /entrypoint to build
+            # Frontend.hostname and Client.server_urls in the generated
+            # server.config.yaml. Without them the container panics with
+            # "Unable to deduce the Frontend.hostname" (what the smoke saw as a
+            # restart loop) or "Client.server_urls must end with /".
+            "VELOX_FRONTEND_HOSTNAME": "velociraptor-server",
+            "VELOX_SERVER_URL": "https://velociraptor-server:8000/",
         },
         # wlambert/velociraptor has bash + curl, no nc or python. The web UI
-        # at :8889 is https with a self-signed cert, so curl needs -k.
+        # at :8889 is https with a self-signed cert, so curl needs -k. First
+        # boot runs `velociraptor config generate` + per-platform client
+        # repack, which can take ~90s on CI; widen the window accordingly.
         healthcheck=_hc(
             "curl -skf -o /dev/null https://localhost:8889/",
-            interval=10, retries=20, start=30,
+            interval=10, retries=30, start=90,
         ),
         volumes=("velociraptor-data:/velociraptor",),
-        note="Velociraptor server: web UI https://<host>:8889 (admin / lab password). The "
-             "server generates its own CA at first boot; velociraptor-agent peers use it to "
-             "enrol. Not integration-tested.",
+        note="Velociraptor server: web UI https://<host>:8889 (admin / lab password). First "
+             "boot generates its own CA and repacks the Linux / Mac / Windows clients into "
+             "/velociraptor/clients. The wlambert image has no client mode of its own, so "
+             "clients enrol by running one of those repacked binaries on a VM, not by "
+             "running a second Velociraptor container. Not integration-tested end to end.",
     ),
-    DockerRole(
-        "velociraptor-agent",
-        image="wlambert/velociraptor:0.76.3",
-        environment={
-            "VELOX_SERVER": "{peer:velociraptor-server}:8000",
-            "VELOX_ROLE": "client",
-        },
-        depends_on=("velociraptor-server",),
-        note="Velociraptor agent: enrols against velociraptor-server automatically. Not "
-             "integration-tested.",
-    ),
+    # velociraptor-agent used to be a second container of the same wlambert
+    # image with VELOX_ROLE=client. The 0.7x entrypoint doesn't branch on role
+    # though, so it ran `velociraptor frontend` and panicked for no hostname.
+    # There is no second image we can point this at: clients are per-platform
+    # binaries repacked by the server at first boot and dropped into
+    # /velociraptor/clients, so a VM in the lab runs one of those. Removing the
+    # Docker role is honest; keeping it would mislabel the shape.
     # Cowrie: SSH / Telnet honeypot that fakes a shell, records every command and
     # downloads every binary an attacker drops. Listens on 2222 (SSH) and 2223 (Telnet);
     # map those to 22/23 in the compose if you want it on the standard ports. Logs under
