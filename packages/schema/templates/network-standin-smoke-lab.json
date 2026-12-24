@@ -70,10 +70,10 @@
           {
             "title": "Check the sysctl",
             "body": "Read net.ipv4.ip_forward on the fw node and keep the output.",
-            "command": "sysctl net.ipv4.ip_forward | tee /tmp/fw-forward.out",
+            "command": "cat /proc/sys/net/ipv4/ip_forward | tee /tmp/fw-forward.out",
             "on_node": "fw",
-            "verify": {"kind": "exec", "command": "grep -q 'ip_forward = 1' /tmp/fw-forward.out", "on_node": "fw"},
-            "hint": "If this is 0, the role did not launch with net.ipv4.ip_forward in sysctls; look at the role definition in docker_roles.py."
+            "verify": {"kind": "exec", "command": "grep -q '^1$' /tmp/fw-forward.out", "on_node": "fw"},
+            "hint": "The image does not ship procps/sysctl; this reads /proc directly. If the value is 0, the role did not launch with net.ipv4.ip_forward in sysctls; look at the role definition in docker_roles.py."
           }
         ],
         "artefacts": [
