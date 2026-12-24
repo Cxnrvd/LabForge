@@ -4,7 +4,11 @@ version = "0.1.0"
 description = "LabForge FastAPI backend"
 requires-python = ">=3.12"
 dependencies = [
-    "fastapi>=0.115.0",
+    # Capped below 0.137: FastAPI's deferred router inclusion (_IncludedRouter)
+    # added after 0.136 stops app.routes from flattening included routers, which
+    # breaks the app-wide auth route walk and test isolation. The suite is green
+    # on 0.136.x; supporting 0.16x+ needs code changes (see tests/test_global_auth.py).
+    "fastapi>=0.136.1,<0.137",
     "uvicorn[standard]>=0.30.0",
     "sqlmodel>=0.0.22,<0.0.40",  # 0.0.4x rejects the naive datetimes the models store
     "pydantic>=2.7.0",
