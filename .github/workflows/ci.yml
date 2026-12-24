@@ -5,10 +5,17 @@ on:
     branches: [main, beta]
   pull_request:
 
+# Only the latest run per branch matters; cancel older in-flight ones so a
+# push doesn't queue behind a run it supersedes.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   schema-sync:
     name: Schema sync (Zod ↔ Pydantic)
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -28,6 +35,7 @@ jobs:
   backend:
     name: API (ruff + mypy + pytest)
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -45,11 +53,16 @@ jobs:
         # in the generator/templates doesn't reach main.
         run: cd apps/api && mypy labforge_core
       - name: Tests
-        run: cd apps/api && pytest -q -m "not docker_role"
+        # Exclude BOTH the container-backed suites explicitly. A bare
+        # `-m "not docker_role"` overrode the `-m 'not docker_smoke'` in
+        # addopts, which silently launched ~44 real Docker roles here and hung
+        # the job. --durations surfaces the slowest tests if it ever creeps up.
+        run: cd apps/api && pytest -q --durations=15 -m "not docker_role and not docker_smoke"
 
   role-scripts:
     name: Role scripts (actually run in a container)
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     # Renders each role's provisioner script through the real generator and
     # runs it in a throwaway Linux container — real apt installs, real
     # service starts. Catches the class of bug a template-rendering test
@@ -74,6 +87,7 @@ jobs:
   web:
     name: Web (lint + typecheck + build)
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

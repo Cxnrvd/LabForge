@@ -37,7 +37,20 @@ pytestmark = [
     pytest.mark.skipif(not DOCKER_AVAILABLE, reason="docker is not installed or its daemon is not running"),
 ]
 
-ROLE_IDS = sorted(name for name, r in DOCKER_ROLES.items() if not r.verified and r.role_id == name)
+def _shard(ids: list[str]) -> list[str]:
+    """Optionally keep only this shard's roles, for the nightly smoke workflow
+    that splits them across parallel jobs. LABFORGE_SMOKE_SHARD is "i/n"
+    (1-based); unset means every role."""
+    import os
+
+    spec = os.environ.get("LABFORGE_SMOKE_SHARD")
+    if not spec:
+        return ids
+    i, n = (int(x) for x in spec.split("/"))
+    return [r for idx, r in enumerate(ids) if idx % n == (i - 1)]
+
+
+ROLE_IDS = _shard(sorted(name for name, r in DOCKER_ROLES.items() if not r.verified and r.role_id == name))
 
 
 def _one_node_topology(role_id: str) -> LabConfig:
