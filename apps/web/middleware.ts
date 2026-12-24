@@ -14,11 +14,16 @@ import { NextResponse, type NextRequest } from "next/server";
  * full API access. The network boundary is the real protection: `next start`
  * and the desktop launcher both bind 127.0.0.1, so a lab container (which
  * reaches the host only through a gateway IP, never loopback) cannot connect.
- * On top of that, we refuse to inject the token for a cross-origin browser
- * request (Sec-Fetch-Site cross-site/same-site), which closes the DNS-rebinding
- * path where a hostile page in the user's own browser rides the token. A
- * per-launch token scoped to the app's own window (Electron Phase D) is the
- * remaining hardening for the shared-machine, other-local-process case.
+ * On top of that, we refuse to inject the token for a cross-site or
+ * cross-subdomain browser request (Sec-Fetch-Site cross-site/same-site), so a
+ * hostile page in the user's own browser cannot have the token attached to a
+ * cross-origin call it makes. This is NOT what stops DNS rebinding: a rebound
+ * page talks to itself, so the browser marks that fetch same-origin and
+ * Sec-Fetch-Site would allow it. Rebinding is stopped by the Host check above,
+ * because the rebound request still carries the attacker's domain in the Host
+ * header and that name is not in the allow-list. A per-launch token scoped to
+ * the app's own window (Electron Phase D) is the remaining hardening for the
+ * shared-machine, other-local-process case.
  */
 const DEFAULT_HOSTS = ["127.0.0.1", "localhost", "[::1]", "::1"];
 
@@ -37,11 +42,13 @@ export function hostName(host: string): string {
 }
 
 /**
- * Whether the token may be injected for this request. A cross-origin or
- * cross-subdomain browser fetch (the DNS-rebinding vector) sets
- * Sec-Fetch-Site to cross-site/same-site; the app's own same-origin calls
- * send same-origin/none, and non-browser callers omit the header. We inject
- * for the latter two and refuse the former.
+ * Whether the token may be injected for this request. A cross-site or
+ * cross-subdomain browser fetch sets Sec-Fetch-Site to cross-site/same-site;
+ * the app's own same-origin calls send same-origin/none, and non-browser
+ * callers omit the header. We inject for the latter two and refuse the former,
+ * so a hostile page cannot get the token attached to a cross-origin request.
+ * (DNS rebinding looks same-origin to the browser, so it is caught by the Host
+ * check, not here.)
  */
 export function mayInjectToken(secFetchSite: string | null): boolean {
   if (secFetchSite === "cross-site" || secFetchSite === "same-site") return false;
