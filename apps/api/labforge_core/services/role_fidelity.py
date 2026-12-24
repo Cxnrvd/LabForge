@@ -28,10 +28,23 @@ LABEL_ONLY = "label-only"
 #: Roles that run a substitute for the named product. They install real,
 #: reachable software, so the detector would call them ``real``; the truth
 #: is that they stand in for something else. pfSense/OPNsense/OpenWrt are an
-#: nftables+dnsmasq box; pfsense-emulator is the same container stand-in.
+#: nftables+dnsmasq box; pfsense-emulator is the same container stand-in;
+#: orion-standin is a hand-built SolarWinds Orion stand-in (its name says so).
 _STAND_IN: frozenset[str] = frozenset({
-    "pfsense", "opnsense", "pfsense-emulator", "openwrt",
+    "pfsense", "opnsense", "pfsense-emulator", "openwrt", "orion-standin",
 })
+
+#: A few roles are honest on one platform and a substitute on another, so the
+#: curated sets above (which apply to every platform) cannot capture them.
+#: ``(role_id, platform) -> fidelity`` wins over everything else.
+#: splunk-enterprise is the real splunk/splunk image under Docker, but on a VM
+#: its installer pulls the Universal Forwarder, which only ships logs — a
+#: stand-in for the full Enterprise product the name implies.
+_PLATFORM_OVERRIDES: dict[tuple[str, str], str] = {
+    ("splunk-enterprise", "linux"): STAND_IN,
+    ("splunk-enterprise", "windows"): STAND_IN,
+    ("splunk-enterprise", "docker"): REAL,
+}
 
 #: Roles whose install script does nothing real (a marker/comment). The
 #: detector catches these too; listing them makes the intent explicit and
@@ -71,9 +84,18 @@ def is_label_only_script(script: str) -> bool:
     return True
 
 
-def fidelity_of(role_id: str, script: str | None, *, is_docker: bool = False) -> str:
-    """Classify one role. ``script`` is its install snippet (None for a
-    docker-only or folder role)."""
+_RANK = {REAL: 2, STAND_IN: 1, LABEL_ONLY: 0}
+
+
+def fidelity_of(role_id: str, script: str | None, *, platform: str = "linux", is_docker: bool = False) -> str:
+    """Classify one role on one platform. ``script`` is that platform's install
+    snippet (None for Docker and folder roles). The same role can be real on one
+    platform and a marker or stand-in on another — e.g. AD-Domain-Services is a
+    real forest promotion on Windows but only a marker comment on Linux — so the
+    platform matters and must be passed."""
+    override = _PLATFORM_OVERRIDES.get((role_id, platform))
+    if override is not None:
+        return override
     if role_id in _STAND_IN:
         return STAND_IN
     if role_id in _LABEL_ONLY:
@@ -81,3 +103,12 @@ def fidelity_of(role_id: str, script: str | None, *, is_docker: bool = False) ->
     if script is not None and is_label_only_script(script):
         return LABEL_ONLY
     return REAL
+
+
+def headline_fidelity(by_platform: dict[str, str]) -> str:
+    """The single badge for a role shown across its platforms: the most honest
+    level it reaches anywhere (real beats stand-in beats label-only). The
+    per-platform detail still shows where it is only a marker or a stand-in."""
+    if not by_platform:
+        return REAL
+    return max(by_platform.values(), key=lambda f: _RANK.get(f, 0))

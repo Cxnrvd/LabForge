@@ -42,7 +42,20 @@ def list_roles() -> dict[str, Any]:
     out = []
     for rid in sorted(ids, key=str.lower):
         systems = [s for s, has in (("linux", rid in role_installers.LINUX_INSTALLERS), ("windows", rid in role_installers.WINDOWS_INSTALLERS), ("docker", rid in docker_roles.DOCKER_ROLES)) if has]
-        snippet = role_installers.LINUX_INSTALLERS.get(rid) or role_installers.WINDOWS_INSTALLERS.get(rid)
+        linux = role_installers.LINUX_INSTALLERS.get(rid)
+        windows = role_installers.WINDOWS_INSTALLERS.get(rid)
+        snippet = linux or windows
+        # Fidelity is per platform: a role can be a real install on Windows and
+        # only a marker on Linux (AD-Domain-Services), or the real product under
+        # Docker and a forwarder stand-in on a VM (splunk-enterprise). Classify
+        # each platform from its own script.
+        fidelity_by_system = {}
+        if "linux" in systems:
+            fidelity_by_system["linux"] = role_fidelity.fidelity_of(rid, linux.script if linux else None, platform="linux")
+        if "windows" in systems:
+            fidelity_by_system["windows"] = role_fidelity.fidelity_of(rid, windows.script if windows else None, platform="windows")
+        if "docker" in systems:
+            fidelity_by_system["docker"] = role_fidelity.fidelity_of(rid, None, platform="docker")
         custom = by_id.get(rid)
         out.append({
             "id": rid,
@@ -52,9 +65,8 @@ def list_roles() -> dict[str, Any]:
             "source": "Folder" if custom else "Built-in",
             "description": (custom["description"] if custom else (snippet.description if snippet else "")),
             "templates": len(used.get(rid, [])),
-            "fidelity": role_fidelity.fidelity_of(
-                rid, snippet.script if snippet else None, is_docker=rid in docker_roles.DOCKER_ROLES
-            ),
+            "fidelity": role_fidelity.headline_fidelity(fidelity_by_system),
+            "fidelity_by_system": fidelity_by_system,
         })
     return {"roles": out, "categories": role_files.CATEGORIES, "problems": problems, "folder": str(role_files.roles_dirs()[0])}
 

@@ -36,6 +36,20 @@ function FidelityBadge({ fidelity }: { fidelity: RoleFidelity }): React.ReactEle
   );
 }
 
+/** One OS chip. When the role's fidelity differs across platforms, the chip
+ *  carries that platform's own level and colour, so "real on Windows, marker on
+ *  Linux" is visible rather than hidden behind a single headline badge. */
+function SystemChip({ os, fidelity, mixed }: { os: string; fidelity?: RoleFidelity; mixed: boolean }): React.ReactElement {
+  const label = OS_LABEL[os] ?? os;
+  if (!mixed || !fidelity) return <Chip>{label}</Chip>;
+  const f = FIDELITY[fidelity] ?? FIDELITY.real;
+  return (
+    <span title={f.title} className={`rounded-full border px-1.5 py-0.5 text-[10px] font-medium ${f.className}`}>
+      {label} · {f.label}
+    </span>
+  );
+}
+
 export default function RolesPage(): React.ReactElement {
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ["roles"], queryFn: api.roles, retry: 0 });
@@ -76,7 +90,7 @@ export default function RolesPage(): React.ReactElement {
                 <span className="flex items-center gap-2"><span className="font-medium">{r.name}</span><Chip>{r.category}</Chip><FidelityBadge fidelity={r.fidelity} /></span>
                 <span className="mt-1 block font-mono text-[11px] text-muted-foreground">{r.id}</span>
                 <span className="mt-2 block text-xs text-muted-foreground">{r.description || "No description yet."}</span>
-                <span className="mt-3 flex flex-wrap gap-1 text-[11px]">{r.systems.map((s) => <Chip key={s}>{OS_LABEL[s] ?? s}</Chip>)}<Chip>{r.source}</Chip>{r.templates > 0 && <Chip>{r.templates} template{r.templates === 1 ? "" : "s"}</Chip>}</span>
+                <span className="mt-3 flex flex-wrap gap-1 text-[11px]">{(() => { const vals = r.systems.map((s) => r.fidelity_by_system?.[s]); const mixed = new Set(vals).size > 1; return r.systems.map((s) => <SystemChip key={s} os={s} fidelity={r.fidelity_by_system?.[s]} mixed={mixed} />); })()}<Chip>{r.source}</Chip>{r.templates > 0 && <Chip>{r.templates} template{r.templates === 1 ? "" : "s"}</Chip>}</span>
               </button>
             </li>
           ))}
