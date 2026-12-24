@@ -58,7 +58,7 @@ def require_agent_token(
         )
 
 
-async def require_agent_token_ws(websocket: WebSocket) -> bool:
+async def require_agent_token_ws(websocket: WebSocket, *, scope_method: str = "GET") -> bool:
     """Token check for a WebSocket handshake.
 
     Browsers can't set ``Authorization`` on a ``WebSocket`` constructor,
@@ -67,6 +67,14 @@ async def require_agent_token_ws(websocket: WebSocket) -> bool:
     ``labforge.token.<token>``, or a ``?token=<token>`` query parameter
     (web client). When no token is configured in settings, the API is
     open and this returns True without checking anything.
+
+    ``scope_method`` is the HTTP method a scoped API token is checked
+    against for this socket. A WebSocket has no method of its own, so the
+    caller names the privilege level: a read-only stream passes ``"GET"``
+    (needs ``labs:read``), but an interactive endpoint that can change the
+    box -- the machine console is a root shell -- must pass ``"POST"`` so
+    it requires ``labs:launch``. Without this a ``labs:read`` token opened
+    a root console (B2).
 
     The caller must still call ``websocket.accept()`` after a True return.
     On False the socket has been closed with policy-violation (1008) and
@@ -93,7 +101,7 @@ async def require_agent_token_ws(websocket: WebSocket) -> bool:
         return True
     if presented and presented.startswith(api_tokens.PREFIX):
         with Session(get_engine()) as session:
-            problem = api_tokens.authenticate(session, presented, "GET", websocket.url.path)
+            problem = api_tokens.authenticate(session, presented, scope_method, websocket.url.path)
         if problem is None:
             return True
 

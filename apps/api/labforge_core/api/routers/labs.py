@@ -1616,7 +1616,9 @@ def build_preflight(
 async def machine_console(websocket: WebSocket, lab_id: LabId, hostname: str) -> None:
     """A shell in one machine. Binary frames carry the terminal's bytes both ways; a text frame
     ``{"type": "resize", "rows": 24, "cols": 80}`` changes its size."""
-    if not await require_agent_token_ws(websocket):
+    # A console is a root shell on the box: require a launch-level token,
+    # not labs:read (B2).
+    if not await require_agent_token_ws(websocket, scope_method="POST"):
         return
     subprotos = websocket.headers.get("sec-websocket-protocol", "")
     picked = "labforge.v1" if "labforge.v1" in subprotos else None
