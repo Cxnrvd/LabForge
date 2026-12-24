@@ -92,20 +92,33 @@ def build(
     elif unchecked:
         verdict, summary = "partly", f"Checks have not run yet on {', '.join(m['hostname'] for m in unchecked)}."
     else:
-        # Every machine is up and every check passed. But "proven" is earned
-        # only when the checks confirmed the real software, not just that a
-        # port was open (C-b). A machine whose best passing evidence is an
-        # open port is called out, and the lab is "partly" rather than proven.
-        port_only = [
-            m for m in checkable
-            if m["checks_total"] and m["proof_level"] == "port_open"
-        ]
-        if levels is not None and port_only:
+        # Every machine is up and every check passed. But "proven" is earned only
+        # when EVERY pack on EVERY machine has at least one passing check that
+        # confirms the real software (version_confirmed or better). A machine's
+        # single strongest piece of evidence is not enough: a pack that ships no
+        # checks, a passing check of unknown strength, or a pack whose only pass
+        # is an open port each fall short — even when another pack on the same
+        # machine is fully confirmed (C-b, retest item 5).
+        weak_machines: list[str] = []
+        if levels is not None:
+            need = _LEVEL_RANK["version_confirmed"]
+            for m in checkable:
+                host_checks = (results.get(m["hostname"]) or {}).get("checks", [])
+                best: dict[str, int] = {}
+                for x in host_checks:
+                    if x["status"] != "ok":
+                        continue
+                    rank = _LEVEL_RANK.get(levels.get((x["pack"], x["check"])), 0)
+                    best[x["pack"]] = max(best.get(x["pack"], 0), rank)
+                if any(best.get(pack_id, 0) < need for pack_id in m["packs"]):
+                    weak_machines.append(m["hostname"])
+        if weak_machines:
             verdict = "partly"
-            names = ", ".join(m["hostname"] for m in port_only)
+            names = ", ".join(weak_machines)
             summary = (
-                f"Every machine is up and every check passed, but on {names} the checks only "
-                "confirm a port is open, not that the real software is there. That is not proof."
+                f"Every machine is up and every check passed, but on {names} not every pack "
+                "confirms the real software is there: a check shows only that a port is open, "
+                "is of unknown strength, or the pack ships no checks at all. That is not proof."
             )
         else:
             verdict = "proven"
