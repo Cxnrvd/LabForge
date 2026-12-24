@@ -53,8 +53,68 @@ def _shard(ids: list[str]) -> list[str]:
 ROLE_IDS = _shard(sorted(name for name, r in DOCKER_ROLES.items() if not r.verified and r.role_id == name))
 
 
-def _one_node_topology(role_id: str) -> LabConfig:
-    """A minimal one-node LabConfig that carries ``role_id``."""
+def _dep_chain(role_id: str) -> list[str]:
+    """Every role this role transitively depends on, in start order (deps first).
+
+    A role like wazuh-secadmin names wazuh-indexer and wazuh-certgen in its
+    depends_on, and wazuh-indexer in turn depends on wazuh-certgen; compose
+    refuses to start wazuh-secadmin if those services are not in the file, so a
+    one-node smoke test for it fails before anything useful runs.
+    """
+    seen: list[str] = []
+
+    def walk(rid: str) -> None:
+        role = DOCKER_ROLES.get(rid)
+        if role is None:
+            return
+        for dep in role.depends_on:
+            if dep in seen:
+                continue
+            walk(dep)
+            if dep not in seen:
+                seen.append(dep)
+
+    walk(role_id)
+    return seen
+
+
+def _topology_with_deps(role_id: str) -> LabConfig:
+    """A LabConfig that carries ``role_id`` plus every role it depends on.
+
+    The main role lives on n1 so the health wait still targets the same name as
+    the old one-node topology. Dep nodes come after, named dep1..depN and given
+    a fixed .20+ ip each; the base network is wide enough to hold them all.
+    """
+    deps = _dep_chain(role_id)
+    nodes: list[dict] = [
+        {
+            "id": "n1",
+            "type": "server",
+            "label": role_id,
+            "position": {"x": 0, "y": 0},
+            "config": {
+                "hostname": "n1",
+                "os": "ubuntu_2204",
+                "ip": "10.99.0.10",
+                "roles": [role_id],
+                "credentials": {"username": "admin", "password": "LabForge!2026"},
+            },
+        }
+    ]
+    for idx, dep in enumerate(deps):
+        nodes.append({
+            "id": f"dep{idx+1}",
+            "type": "server",
+            "label": dep,
+            "position": {"x": 0, "y": 0},
+            "config": {
+                "hostname": dep,
+                "os": "ubuntu_2204",
+                "ip": f"10.99.0.{20 + idx}",
+                "roles": [dep],
+                "credentials": {"username": "admin", "password": "LabForge!2026"},
+            },
+        })
     return LabConfig.model_validate(
         {
             "id": f"smoke-{role_id}",
@@ -62,21 +122,7 @@ def _one_node_topology(role_id: str) -> LabConfig:
             "description": "",
             "network_cidr": "10.99.0.0/24",
             "provider": "docker",
-            "nodes": [
-                {
-                    "id": "n1",
-                    "type": "server",
-                    "label": role_id,
-                    "position": {"x": 0, "y": 0},
-                    "config": {
-                        "hostname": "n1",
-                        "os": "ubuntu_2204",
-                        "ip": "10.99.0.10",
-                        "roles": [role_id],
-                        "credentials": {"username": "admin", "password": "LabForge!2026"},
-                    },
-                }
-            ],
+            "nodes": nodes,
             "edges": [],
         }
     )
@@ -140,12 +186,20 @@ def _wait_healthy_or_running(workspace: Path, service: str, budget_s: int) -> st
     return last or "timeout"
 
 
+# Hard per-role wall-clock cap: no one role may hide the others. 25 min covers
+# caldera-lite's git-clone + pip + npm build + 21-min healthcheck window and
+# still leaves the shard time to run the others. Every other role finishes in
+# well under this.
+@pytest.mark.timeout(1500)
 @pytest.mark.parametrize("role_id", ROLE_IDS)
 def test_role_comes_up(role_id: str, tmp_path: Path) -> None:
-    artifacts = compose_generator.render(_one_node_topology(role_id))
+    artifacts = compose_generator.render(_topology_with_deps(role_id))
     _write_project(tmp_path, artifacts)
     try:
-        up = _compose(tmp_path, "up", "-d", "--wait=false", timeout=600)
+        # Build + pull may be slow for source-built roles (caldera-lite runs
+        # git clone + pip install + npm ci + npm run build on first boot). Give
+        # the up itself 20 min; the HC wait that follows has its own budget.
+        up = _compose(tmp_path, "up", "-d", "--wait=false", timeout=1200)
         assert up.returncode == 0, f"compose up failed: {up.stderr[-512:]}"
         role = DOCKER_ROLES[role_id]
         start = int((role.healthcheck or {}).get("start_period", "60s").rstrip("s")) if role.healthcheck else 60

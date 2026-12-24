@@ -27,17 +27,20 @@ concurrency:
 
 jobs:
   smoke:
-    name: Docker role smoke (shard ${{ matrix.shard }}/4)
+    name: Docker role smoke (shard ${{ matrix.shard }}/8)
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # Eight shards of ~5-6 roles each, with a 25-min per-role wall in the test
+    # itself (@pytest.mark.timeout); 60 min gives a shard that holds caldera-lite
+    # (20+ min first-boot) room to finish the others afterwards.
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
     env:
       # Opt in (conftest skips the suite otherwise) and take only this shard.
       LABFORGE_DOCKER_SMOKE: "1"
-      LABFORGE_SMOKE_SHARD: "${{ matrix.shard }}/4"
+      LABFORGE_SMOKE_SHARD: "${{ matrix.shard }}/8"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -49,4 +52,6 @@ jobs:
           pip install -e packages/agent
           pip install -e "apps/api[dev]"
       - name: Smoke this shard's Docker roles
-        run: cd apps/api && pytest -q --durations=15 -m docker_smoke
+        # -v prints a pass/fail line per role as it goes, so a shard that times
+        # out still shows which roles passed before the cap hit.
+        run: cd apps/api && pytest -v --durations=15 -m docker_smoke
