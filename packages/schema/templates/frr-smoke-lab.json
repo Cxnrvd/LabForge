@@ -1,0 +1,95 @@
+{
+  "category": "Network defence",
+  "difficulty": "beginner",
+  "id": "frr-smoke-lab",
+  "name": "FRRouting smoke test (Docker)",
+  "description": "A one-router sanity lab for the frr role: confirms zebra and staticd are up, vtysh opens, and a static route added live through vtysh lands in the kernel RIB. OSPF stays off by default; a hint stage shows how to turn it on when you want the WAN-sim shape.",
+  "network_cidr": "10.70.0.0/24",
+  "provider": "docker",
+  "version": "1.0",
+  "nodes": [
+    {
+      "id": "rtr",
+      "type": "router",
+      "label": "FRR Router",
+      "position": {"x": 0, "y": 0},
+      "config": {
+        "os": "ubuntu_2204",
+        "ip": "10.70.0.10",
+        "hostname": "rtr",
+        "cves": [],
+        "roles": ["frr"],
+        "memory_mb": 384,
+        "cpus": 1,
+        "credentials": {"username": "root", "password": "LabForge!2026"},
+        "vlan": null,
+        "gateway": "10.70.0.1"
+      }
+    }
+  ],
+  "edges": [],
+  "story": {
+    "slug": "frr-smoke",
+    "headline": "Confirm the frr role actually runs: zebra, staticd, vtysh, static route into the kernel RIB",
+    "source_url": "",
+    "source_title": "LabForge frr smoke test",
+    "authors": [],
+    "prerequisites": [
+      "Lab is Running (rtr healthy)",
+      "You can docker-exec into rtr"
+    ],
+    "stages": [
+      {
+        "index": 1,
+        "title": "vtysh opens and reports the running daemons",
+        "narrative": "Open vtysh non-interactively and ask which daemons are running. zebra and staticd must be in the list; ospfd and bgpd stay off until you flip them in /etc/frr/daemons.",
+        "techniques": [],
+        "detect_hint": "A missing zebra line here means the container is up but frr itself failed to start; check `docker logs rtr`.",
+        "expect": ["vtysh -c 'show version' shows FRRouting", "zebra and staticd are listed"],
+        "steps": [
+          {
+            "title": "Show version",
+            "body": "`show version` from vtysh is the cheapest proof FRR is up.",
+            "command": "vtysh -c 'show version' | tee /tmp/frr-version.out",
+            "on_node": "rtr",
+            "verify": {"kind": "exec", "command": "grep -qi FRRouting /tmp/frr-version.out", "on_node": "rtr"},
+            "hint": "If vtysh errors with 'cannot connect to zebra socket', the zebra daemon has not come up yet; wait 10 s and retry."
+          },
+          {
+            "title": "Which daemons are running",
+            "body": "List the frr daemons the container has launched. Zebra and staticd must be running; everything else is off until the role config flips it on.",
+            "command": "ps -o cmd= -C zebra -C staticd -C ospfd -C bgpd 2>&1 | tee /tmp/frr-daemons.out",
+            "on_node": "rtr",
+            "verify": {"kind": "exec", "command": "grep -q zebra /tmp/frr-daemons.out && grep -q staticd /tmp/frr-daemons.out", "on_node": "rtr"},
+            "hint": ""
+          }
+        ],
+        "artefacts": [
+          {"path": "/tmp/frr-version.out", "on_node": "rtr", "description": "FRR version banner"},
+          {"path": "/tmp/frr-daemons.out", "on_node": "rtr", "description": "Running FRR daemons"}
+        ]
+      },
+      {
+        "index": 2,
+        "title": "Add a static route through vtysh and confirm the kernel RIB picks it up",
+        "narrative": "This is the end-to-end proof. We write a static route in vtysh, exit back to the shell, then ask the kernel what it thinks of 10.70.99.0/24. The route must be there and tagged as proto static.",
+        "techniques": [],
+        "detect_hint": "A route that shows up in vtysh but not `ip route show` means staticd is not pushing to zebra, which means the role is misconfigured.",
+        "expect": ["10.70.99.0/24 appears in `ip route show` with proto static"],
+        "steps": [
+          {
+            "title": "ip route via vtysh",
+            "body": "Write a static route for 10.70.99.0/24 through the gateway, then verify it against the kernel RIB.",
+            "command": "vtysh -c 'configure terminal' -c 'ip route 10.70.99.0/24 10.70.0.1' -c 'end' -c 'write memory' && ip route show 10.70.99.0/24 | tee /tmp/frr-static.out",
+            "on_node": "rtr",
+            "verify": {"kind": "exec", "command": "grep -q 'proto static' /tmp/frr-static.out", "on_node": "rtr"},
+            "hint": "If the route is missing, `vtysh -c 'show ip route static'` shows what staticd knows; if the entry is there but `ip route show` is empty, zebra is not syncing to the kernel."
+          }
+        ],
+        "artefacts": [
+          {"path": "/tmp/frr-static.out", "on_node": "rtr", "description": "Kernel RIB entry for the static route added through vtysh"}
+        ]
+      }
+    ]
+  }
+}
