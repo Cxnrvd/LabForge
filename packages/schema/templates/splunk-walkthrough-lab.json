@@ -148,22 +148,32 @@
       },
       {
         "index": 3,
-        "title": "Open Splunk Web and find the events",
-        "narrative": "Switch to the browser. Open http://<host>:8000, log in as admin with the node's credentials.password, and search `index=main svcuser` to see the ssh session and sudo events the forwarder shipped.",
+        "title": "Prove the forwarder's events reached Splunk",
+        "narrative": "This is the end-to-end proof: the forwarder on the victim shipped /var/log/auth.log to the receiver on splunk:9997, Splunk indexed it, and we can search for the svcuser SSH login from the REST API. Open http://<host>:8000 in a browser if you want to see it on a dashboard, but the search below confirms the chain works without a browser.",
         "techniques": [],
-        "detect_hint": "You are the SIEM now. The useful queries are `index=main sourcetype=linux_secure` and `index=main source=\"*auth.log\"`.",
-        "expect": [],
+        "detect_hint": "Useful searches: `index=main sourcetype=linux_secure svcuser`, `index=main source=\"*auth.log\"`, `| metadata type=sourcetypes`.",
+        "expect": ["Splunk REST search for svcuser returns at least one event from auth.log"],
         "steps": [
           {
-            "title": "Confirm the forwarder is connected",
-            "body": "From the Splunk node, run splunkd status so the student can see the forwarder is up and the receiver on 9997 is listening.",
-            "command": "ss -tlnp | grep -E '8000|8088|9997'",
+            "title": "Confirm the receiver is listening",
+            "body": "From inside the Splunk node confirm the forwarder receiver (9997), management (8089) and Web (8000) sockets are up.",
+            "command": "ss -tln | grep -E '8000|8088|8089|9997' || true",
             "on_node": "splunk",
             "verify": {"kind": "exec", "command": "ss -tln 2>&1 | grep -E '9997'", "on_node": "splunk"},
-            "hint": "If 9997 is not listening, the splunk-enterprise role has not finished first boot; wait 2-3 min and retry."
+            "hint": "If 9997 is not listening, splunk-enterprise has not finished first boot; wait 2-3 min and retry. First boot pulls ~800 MB."
+          },
+          {
+            "title": "Search the REST API for an auth.log event",
+            "body": "Give the forwarder about a minute after S2 to ship the new session, then ask Splunk directly: `search index=main sourcetype=linux_secure svcuser` through the oneshot search endpoint. A non-empty result proves logs reached the indexer.",
+            "command": "sleep 60 && curl -sk -u admin:LabForge!2026 -d 'search=search index=main sourcetype=linux_secure svcuser | head 1' -d 'output_mode=raw' https://127.0.0.1:8089/services/search/jobs/export | tee /tmp/splunk-s3.out",
+            "on_node": "splunk",
+            "verify": {"kind": "exec", "command": "test -s /tmp/splunk-s3.out && grep -q svcuser /tmp/splunk-s3.out", "on_node": "splunk"},
+            "hint": "If this is empty, the forwarder has not shipped yet. `/opt/splunkforwarder/bin/splunk list forward-server` on the forwarder shows whether it reached splunk:9997; a missing linux_secure sourcetype means Splunk did not auto-detect the file, so run `docker compose exec forwarder /opt/splunkforwarder/bin/splunk add monitor /host/var/log/auth.log -index main -sourcetype linux_secure -auth admin:LabForge!2026`."
           }
         ],
-        "artefacts": []
+        "artefacts": [
+          {"path": "/tmp/splunk-s3.out", "on_node": "splunk", "description": "Raw REST-search output showing the first svcuser event the forwarder shipped"}
+        ]
       }
     ]
   }

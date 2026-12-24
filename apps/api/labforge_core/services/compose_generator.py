@@ -139,6 +139,23 @@ def has_windows_guests(topology: LabConfig) -> bool:
     return any(is_windows_guest(n) for n in topology.nodes)
 
 
+# Roles whose first boot regularly runs past the default 15 min compose --wait window
+# on shared / low-spec hosts: wazuh-manager starts authd/filebeat/wazuh-db in sequence
+# (agent reports ~9 min under contention), splunk-enterprise pulls ~800 MB and runs its
+# ansible bootstrap, elastic's first boot provisions indices. When any of these is in
+# the topology the build runner uses a longer --wait-timeout so the whole stack has
+# time to go healthy rather than compose dropping it as "partial" at the first timeout.
+_SLOW_FIRST_BOOT_ROLES = frozenset({"wazuh-manager", "splunk-enterprise", "elastic"})
+
+
+def has_slow_first_boot_roles(topology: LabConfig) -> bool:
+    for node in topology.nodes:
+        for role in (node.config.roles or ()):
+            if role in _SLOW_FIRST_BOOT_ROLES:
+                return True
+    return False
+
+
 def _is_container_capable(node: TopologyNode, primary: DockerRole | None) -> bool:
     if node.type in _HARD_VM_ONLY:
         return False
