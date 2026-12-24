@@ -22,7 +22,6 @@ from __future__ import annotations
 
 import shutil
 import subprocess
-from pathlib import Path
 
 import pytest
 from labforge_schema import LabConfig
@@ -32,6 +31,7 @@ from labforge_core.provisioners.role_installers import (
     WINDOWS_INSTALLERS,
 )
 from labforge_core.services.generator import _jinja_env, _render_role_block
+from tests.shell_helpers import working_posix_sh
 
 # A password with every HTML-significant character the schema permits.
 # Schema regex: ^[^"'`$;\\\r\n]+$ — so quotes/backtick/$/;/backslash are
@@ -41,18 +41,7 @@ _TRICKY_PASSWORD = "Lab & <pw> 1!"
 _HTML_ENTITIES = ("&amp;", "&lt;", "&gt;", "&#39;", "&#34;", "&quot;", "&#x27;")
 
 
-def _find_bash() -> str | None:
-    for path in filter(None, [shutil.which("bash"), "/bin/bash", "/usr/bin/bash"]):
-        if Path(path).exists():
-            try:
-                if subprocess.run([path, "-c", ":"], capture_output=True, timeout=5).returncode == 0:
-                    return path
-            except OSError:
-                continue
-    return None
-
-
-BASH = _find_bash()
+BASH = working_posix_sh()
 PWSH = shutil.which("pwsh")
 
 

@@ -16,7 +16,7 @@ from labforge_core.api.routers import scenarios as scenarios_router
 from labforge_core.scenarios import ScenarioError, compile_scenario, get_scenarios, runner
 from labforge_core.scenarios.compile import bind_slots, grade, seed_values
 from labforge_core.scenarios.model import ScenarioSpec, parse_offset
-from tests.shell_helpers import needs_posix, run_sh
+from tests.shell_helpers import needs_posix, needs_posix_sh, run_sh
 
 
 def _node(nid: str, ntype: str, host: str, ip: str, *, os: str = "ubuntu_2204", packs=None, cves=None) -> dict:
@@ -55,6 +55,7 @@ def _spec(**over: Any) -> ScenarioSpec:
 # ------------------------------------------------------------------ library
 
 
+@needs_posix_sh
 def test_every_bundled_scenario_loads_and_compiles():
     reg = get_scenarios()
     assert reg.errors == {}
