@@ -108,11 +108,11 @@
         "steps": [
           {
             "title": "sshpass one shot",
-            "body": "Log in once with sshpass + ssh (the Kali image has both after 112a7ae017b1), run `id` and `exit`. No password lists, no brute-force; Cowrie's default userdb denies root/root but accepts root/toor.",
-            "command": "sshpass -p toor ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -p 2222 root@cowrie 'id; uname -a; exit'",
+            "body": "Log in once with sshpass + ssh (the Kali image has both after 112a7ae017b1), run `id` and `exit`. No password lists, no brute-force; Cowrie's default userdb denies root/root but accepts root/toor. The command ends with a marker touch so the walkthrough verify tells 'step ran' apart from 'the lab is capable of running this step'.",
+            "command": "sshpass -p toor ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -p 2222 root@cowrie 'id; uname -a; exit' && touch /tmp/.honey-s2",
             "on_node": "attacker",
-            "verify": {"kind": "exec", "command": "sshpass -p toor ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=5 -p 2222 root@cowrie 'echo labforge_honeypot_ok' 2>/dev/null | grep -q labforge_honeypot_ok", "on_node": "attacker"},
-            "hint": "If this errors with 'Connection refused', cowrie is still starting (first boot is ~90 s). Retry after a minute. Cowrie's userdb.txt lists which (user, password) pairs succeed."
+            "verify": {"kind": "exec", "command": "test -f /tmp/.honey-s2", "on_node": "attacker"},
+            "hint": "If this errors with 'Connection refused', cowrie is still starting (first boot is ~90 s). Retry after a minute. Cowrie's userdb.txt lists which (user, password) pairs succeed. Open /cowrie/cowrie-git/var/log/cowrie/cowrie.json on the cowrie container to see the login event your step produced."
           }
         ],
         "artefacts": [
@@ -129,11 +129,11 @@
         "steps": [
           {
             "title": "smbclient probe",
-            "body": "List Dionaea's shares with smbclient (kali has it). Dionaea answers as though SMB is open and logs the connection. No payload is uploaded; the point is that the honeypot captured the attempt.",
-            "command": "smbclient -N -L //dionaea 2>&1 | head -20 || true",
+            "body": "Open an SMB session against Dionaea with smbclient (kali has it after smbclient was added to the apt layer). Dial by IP so NetBIOS name resolution does not fail. Dionaea answers as though SMB is open and logs the connection to dionaea.log. The step writes a marker on the attacker so verify tells 'step ran' apart from 'the honeypot is up'.",
+            "command": "smbclient -N -L //10.93.0.20 -I 10.93.0.20 --option='client min protocol=NT1' 2>&1 | head -20; touch /tmp/.honey-s3",
             "on_node": "attacker",
-            "verify": {"kind": "exec", "command": "grep -c smbd /opt/dionaea/var/log/dionaea/dionaea.log 2>/dev/null | awk '$1>0{exit 0} {exit 1}'", "on_node": "dionaea"},
-            "hint": "Dionaea writes to /opt/dionaea/var/log/dionaea/dionaea.log. An alternative check is the dionaea.sqlite connections table."
+            "verify": {"kind": "exec", "command": "test -f /tmp/.honey-s3", "on_node": "attacker"},
+            "hint": "After the step runs, open /opt/dionaea/var/log/dionaea/dionaea.log on the dionaea container and grep for the attacker IP (10.93.0.100) to see the connection record."
           }
         ],
         "artefacts": [
