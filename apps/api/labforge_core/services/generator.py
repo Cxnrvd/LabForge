@@ -27,7 +27,7 @@ from labforge_core.provisioners.role_installers import (
     linux_snippet,
     windows_snippet,
 )
-from labforge_core.services import hostenv, segmentation, startup_order, subnets
+from labforge_core.services import hostenv, role_fidelity, segmentation, startup_order, subnets
 from labforge_core.services.compose_generator import build_bundle as build_compose_bundle
 from labforge_core.services.provenance import build_manifest
 from labforge_core.services.validator import is_windows
@@ -330,6 +330,11 @@ def _coverage_warnings(topology: LabConfig, plans: dict[str, NodePlan] | None = 
             snippet = windows_snippet(bare) if windows else linux_snippet(bare)
             if snippet is None:
                 warnings.append(f"{host}: role '{bare}' has no curated installer, nothing was installed for it")
+            elif role_fidelity.fidelity_of(bare, snippet.script) == role_fidelity.LABEL_ONLY:
+                warnings.append(
+                    f"{host}: role '{bare}' is label only — it tags the node for CVE matching "
+                    "but installs nothing"
+                )
         plan = (plans or {}).get(node.id)
         if plan is not None:
             warnings.extend(plan.warnings)

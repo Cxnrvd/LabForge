@@ -121,7 +121,16 @@ def test_every_role_on_a_template_resolves_to_a_curated_installer(topology):
 # build uses the CVE's curated script, and both produce the same real vulnerable app. The role has
 # no Vagrant installer by design, so generate_artifacts() correctly warns about it there; that one
 # warning is expected and not itself a gap, unlike every other case this test guards against.
-_EXPECTED_WARNING_TEMPLATES = {"cve-lab-log4shell": {"log4shell-target"}}
+# Roles each template may legitimately warn about on its own provider. log4shell-target has no
+# Vagrant installer; the rest are label-only roles (C-a) that exist to tag a node for CVE matching
+# and install nothing, so the build now warns about them on purpose.
+_EXPECTED_WARNING_TEMPLATES = {
+    "cve-lab-log4shell": {"log4shell-target"},
+    "smart-factory": {"rapidscada", "siemens-simatic", "schneider-modicon", "hikvision", "dahua"},
+    "telecom-ad-rts": {"'DNS'", "domain-joined"},
+    "basic-ad": {"'DNS'", "domain-joined"},
+    "red-team-range": {"'DNS'", "domain-joined"},
+}
 
 
 @pytest.mark.parametrize("topology", [t for t in TEMPLATES if t.provider.value != "docker"], ids=[t.id for t in TEMPLATES if t.provider.value != "docker"])
