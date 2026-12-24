@@ -137,3 +137,38 @@ __all__ = [
 def _isolated_config_dir(tmp_path_factory, monkeypatch):
     """The saved workspace choice lives in the config dir. Tests must never touch the real one."""
     monkeypatch.setenv("LABFORGE_CONFIG_DIR", str(tmp_path_factory.mktemp("lf-config")))
+
+
+import labforge_core.models.db as _db_mod  # noqa: E402
+
+# The real lru_cached engine factory, captured before any test can rebind the
+# module attribute (some tests reassign db.get_engine directly).
+_REAL_GET_ENGINE = _db_mod.get_engine
+
+
+@pytest.fixture(autouse=True)
+def _isolated_database(tmp_path_factory, monkeypatch):
+    """Every test gets its own empty SQLite database with the tables created.
+
+    Without this, tests that reach the global engine (``get_engine`` — the
+    app-wide auth check, the proof and labs endpoints) silently used whatever
+    ``labforge.db`` happened to be in the developer's working tree. On a clean
+    clone or in CI there is no such file, so those tests failed with
+    ``no such table: labs``. Point the engine at a throwaway file and create
+    the schema, clearing the settings/engine caches so the redirect takes.
+
+    db.get_engine is restored to the real factory at setup and teardown so a
+    test that reassigns it (and never puts it back) cannot leak into the next.
+    """
+    from labforge_core.settings import get_settings
+
+    _db_mod.get_engine = _REAL_GET_ENGINE
+    db_path = tmp_path_factory.mktemp("lf-db") / "test.db"
+    monkeypatch.setenv("LABFORGE_DATABASE_URL", f"sqlite:///{db_path}")
+    get_settings.cache_clear()
+    _REAL_GET_ENGINE.cache_clear()
+    _db_mod.create_db_and_tables()
+    yield
+    _db_mod.get_engine = _REAL_GET_ENGINE
+    _REAL_GET_ENGINE.cache_clear()
+    get_settings.cache_clear()
