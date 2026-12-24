@@ -38,8 +38,8 @@ DOCKER_ONLY_ROLES = {
     "elastic-agent",
     # Orion stand-in is a container-only teaching role.
     "orion-standin",
-    # Mail, WAF and extra C2: Docker images.
-    "mailserver", "modsec-waf", "sliver-server",
+    # Mail and WAF: Docker images.
+    "mailserver", "modsec-waf",
     # linux-kill-chain-phantom teaching stack: both the staged victim and the benign C2 nginx
     # stand-in only ship as container roles.
     "phantom-victim", "benign-c2",
