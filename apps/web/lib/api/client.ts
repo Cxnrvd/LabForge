@@ -1599,8 +1599,12 @@ export interface RoleCard {
   source: string;
   description: string;
   templates: number;
-  /** How honestly the role delivers what its name claims (C-a). */
+  /** How honestly the role delivers what its name claims (C-a): the most
+   *  honest level it reaches on any platform it supports. */
   fidelity: RoleFidelity;
+  /** Per-platform fidelity: a role can be real on one OS and a marker or
+   *  stand-in on another (e.g. AD DS is real on Windows, a marker on Linux). */
+  fidelity_by_system: Partial<Record<string, RoleFidelity>>;
 }
 export interface RolesPayload {
   roles: RoleCard[];

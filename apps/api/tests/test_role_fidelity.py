@@ -58,3 +58,34 @@ def test_catalog_labels_every_role():
     # The catalog must contain at least one of each type (sanity on the mix).
     kinds = {r["fidelity"] for r in roles}
     assert valid == kinds, f"missing fidelity kinds: {valid - kinds}"
+
+
+# Retest item 4: fidelity is per platform. A role can be a real install on one
+# platform and a marker or a stand-in on another; a single snippet-pick hid this.
+def _by_system(role_id: str) -> dict[str, str]:
+    row = next(r for r in roles_catalog.list_roles()["roles"] if r["id"] == role_id)
+    return row["fidelity_by_system"]
+
+
+def test_ad_domain_services_is_real_on_windows_a_marker_on_linux():
+    # The Windows provisioner promotes a real AD forest; the Linux entry is only
+    # a marker comment. Reported label-only before, because the Linux snippet won.
+    bs = _by_system("AD-Domain-Services")
+    assert bs["windows"] == role_fidelity.REAL
+    assert bs["linux"] == role_fidelity.LABEL_ONLY
+
+
+def test_splunk_enterprise_is_a_forwarder_stand_in_on_a_vm_real_in_docker():
+    bs = _by_system("splunk-enterprise")
+    assert bs["linux"] == role_fidelity.STAND_IN
+    assert bs["docker"] == role_fidelity.REAL
+
+
+def test_orion_standin_is_a_stand_in():
+    assert _by_system("orion-standin")["docker"] == role_fidelity.STAND_IN
+
+
+def test_headline_is_the_most_honest_level_reached_anywhere():
+    assert role_fidelity.headline_fidelity({"linux": role_fidelity.LABEL_ONLY, "windows": role_fidelity.REAL}) == role_fidelity.REAL
+    assert role_fidelity.headline_fidelity({"linux": role_fidelity.STAND_IN, "docker": role_fidelity.REAL}) == role_fidelity.REAL
+    assert role_fidelity.headline_fidelity({"docker": role_fidelity.STAND_IN}) == role_fidelity.STAND_IN
