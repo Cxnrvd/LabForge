@@ -642,11 +642,17 @@ docker compose up -d 2>/dev/null || true
     ),
     "crackmapexec": _bash(
         "crackmapexec",
-        "NetExec (CrackMapExec fork)",
+        "NetExec (maintained CrackMapExec fork)",
         _APT_PREAMBLE + r"""
-apt-get install -y pipx
+# CrackMapExec was renamed to NetExec and removed from PyPI; install from the
+# maintained source. pipx keeps it in its own venv so it never fights Kali's
+# own python3 packages. The wheel route (`pipx install netexec`) is kept as a
+# fallback for the occasional day when PyPI has it again.
+apt-get install -y pipx git
 pipx ensurepath
-pipx install netexec || pipx install crackmapexec || true
+pipx install git+https://github.com/Pennyw0rth/NetExec.git \
+  || pipx install netexec \
+  || { echo 'ERROR: netexec install failed; see role_installers.py:crackmapexec'; exit 1; }
 """,
     ),
     "nmap": _bash(
