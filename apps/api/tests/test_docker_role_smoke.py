@@ -60,8 +60,10 @@ ROLE_IDS = _shard(sorted(name for name, r in DOCKER_ROLES.items() if not r.verif
 # Per-role hard wall overrides; defaults to 1500s (set as the module-level
 # @pytest.mark.timeout on the test). caldera's healthcheck window alone is 21
 # min on first boot, and the image pull + HC budget together can run close to
-# 30 min, so it needs more room; everyone else fits the default.
-_HARD_TIMEOUT: dict[str, int] = {"caldera": 2400}
+# 30 min, so it needs more room; splunk-forwarder waits for splunk-enterprise's
+# 12-min healthcheck before its own 14.5-min HC window starts, so it can run
+# past the default. Everyone else fits the default.
+_HARD_TIMEOUT: dict[str, int] = {"caldera": 3000, "splunk-forwarder": 2100}
 
 
 _PLACEHOLDER = re.compile(r"\{peer(?:_ip)?:([a-z0-9-]+)\}")

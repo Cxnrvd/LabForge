@@ -457,11 +457,13 @@ _ROLES: tuple[DockerRole, ...] = (
         # Socket probe: Caldera's login flow returns 401 before magma redirects
         # wire up on first boot, and a urllib.request.urlopen check would raise
         # HTTPError on that and never pass (same bug caldera-lite had). The
-        # honest question here is "is :8888 accepting?". Budget 180 + 120*10 =
-        # 21 min matches the per-role pytest-timeout(1500) cap below with room.
+        # honest question here is "is :8888 accepting?". First boot of the
+        # :latest image compiles stockpile / atomic / training and has been
+        # seen at 23+ min on a CI runner; 240 + 240*10 = 44 min HC window
+        # matches the per-role pytest-timeout(3000) cap below for caldera.
         healthcheck=_hc(
             "python3 -c 'import socket; socket.create_connection((\"127.0.0.1\", 8888), 2).close()'",
-            interval=10, retries=120, start=180,
+            interval=10, retries=240, start=240,
         ),
         note="Open http://<host>:8888 to reach the UI. Credentials are generated at first "
              "boot: read them with `docker logs <container> | grep -iE \"red|blue\"`. First "
