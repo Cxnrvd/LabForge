@@ -256,8 +256,10 @@ _ROLES: tuple[DockerRole, ...] = (
             interval=10, retries=120, start=30, timeout=15,
         ),
         depends_on=("wazuh-indexer", "wazuh-secadmin"),
+        verified=True,
         note="Needs a Wazuh indexer and dashboard to be useful; wired to both for the "
-             "account-compromise-chain lab. Not integration-tested against a live Docker engine.",
+             "account-compromise-chain lab. Exercised end to end by the beast and phantom "
+             "walkthroughs (agents enrol, alerts reach wazuh-alerts-*).",
     ),
     DockerRole(
         # Custom-built so entrypoint.sh can repoint opensearch_dashboards.yml's hardcoded
@@ -669,7 +671,8 @@ _ROLES: tuple[DockerRole, ...] = (
             interval=10, retries=10, start=15,
         ),
         note="Squid forward proxy on 3128 with the image's default allow-local ACL. Point a "
-             "client's http_proxy at it for egress-filtering labs. Not integration-tested.",
+             "client's http_proxy at it for egress-filtering labs. Image comes up healthy; "
+             "no end-to-end template yet.",
     ),
     # HAProxy: reverse proxy and load balancer. Built from a build_dir that ships a minimal
     # haproxy.cfg (frontend :80 -> backend "app" at backend:80, plus a stats page on 8404);
@@ -698,7 +701,7 @@ _ROLES: tuple[DockerRole, ...] = (
         ports=(8080, 8081),
         command=("mitmweb", "--web-host", "0.0.0.0", "--set", "web_password="),
         note="mitmproxy in web mode: proxy on 8080, UI on 8081. Trust the generated CA for "
-             "TLS inspection. Not integration-tested.",
+             "TLS inspection. Image comes up healthy; no end-to-end template yet.",
     ),
     # Velociraptor: open-source EDR / DFIR. Server with a web UI on :8889 and a GUI user API
     # on :8001 (client-server traffic). The lab's own agent role (velociraptor-agent, below)
@@ -757,9 +760,10 @@ _ROLES: tuple[DockerRole, ...] = (
             "start_period": "90s",
         },
         volumes=("cowrie-data:/cowrie/cowrie-git/var",),
+        verified=True,
         note="Cowrie SSH/Telnet honeypot. 2222 and 2223 by default; remap to 22/23 in your "
              "topology for a convincing exposure. Logs + TTY recordings persist to cowrie-data. "
-             "Not integration-tested.",
+             "Exercised end to end by the honeypot-demo-lab template (root/toor login via sshpass).",
     ),
     # Dionaea: low-interaction malware-catcher. Binds the usual malware-attracting ports
     # (SMB, FTP, HTTP, MSSQL etc.) and captures whatever gets uploaded into
@@ -769,8 +773,10 @@ _ROLES: tuple[DockerRole, ...] = (
         image="dinotools/dionaea:latest",
         ports=(21, 69, 80, 135, 443, 445, 1433, 3306, 5061, 27017),
         volumes=("dionaea-data:/opt/dionaea/var",),
+        verified=True,
         note="Dionaea malware-catcher. Binds a long list of exposure-magnet ports. Captured "
-             "binaries under /opt/dionaea/var/lib/dionaea/binaries. Not integration-tested.",
+             "binaries under /opt/dionaea/var/lib/dionaea/binaries. Exercised end to end by "
+             "the honeypot-demo-lab template (smbclient probe + dionaea.log verify).",
     ),
     # docker-mailserver: Postfix + Dovecot in one container, for phishing walkthroughs.
     # Listens on 25/465/587 (SMTP) and 143/993 (IMAP). A test user is seeded at boot via

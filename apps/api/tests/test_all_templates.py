@@ -43,6 +43,9 @@ DOCKER_ONLY_ROLES = {
     # linux-kill-chain-phantom teaching stack: both the staged victim and the benign C2 nginx
     # stand-in only ship as container roles.
     "phantom-victim", "benign-c2",
+    # BloodHound Community Edition web UI and its database sidecars are image-only; no
+    # curated Vagrant installer. Use the `bloodhound` collector role (python) on a VM.
+    "bloodhound-ce", "bloodhound-ce-postgres", "bloodhound-ce-neo4j",
 }
 
 
@@ -269,3 +272,24 @@ def test_every_template_has_catalog_metadata():
     for t in TEMPLATES:
         assert t.category, f"{t.id} has no category"
         assert t.difficulty in {"beginner", "intermediate", "advanced"}, f"{t.id} has no difficulty"
+
+
+def test_every_docker_role_has_a_linux_installer_or_is_in_docker_only_roles():
+    """Catches the quietest kind of drift: a new DockerRole lands in the catalogue but no
+    Linux installer is written for it AND it's not in DOCKER_ONLY_ROLES — so a VM-provider
+    template that picks it silently installs nothing. The existing per-template test
+    (``test_every_role_on_a_template_resolves_to_a_curated_installer``) only catches this
+    for roles already on a bundled template; this one guards the catalogue itself."""
+    from labforge_core.services.docker_roles import DOCKER_ROLES
+
+    missing = []
+    for role_id in sorted(DOCKER_ROLES):
+        if role_id in DOCKER_ONLY_ROLES:
+            continue
+        if linux_snippet(role_id) is None:
+            missing.append(role_id)
+    assert not missing, (
+        "These Docker roles have no Linux installer and are not marked DOCKER_ONLY_ROLES. "
+        "Either add an installer in role_installers.py or add the role to DOCKER_ONLY_ROLES "
+        "in this test: " + ", ".join(missing)
+    )
