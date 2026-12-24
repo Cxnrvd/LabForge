@@ -9,6 +9,7 @@ import subprocess
 import pytest
 
 from labforge_core.services import machine_ops
+from tests.shell_helpers import needs_posix_sh
 
 
 def _proc(out: str = "", rc: int = 0, err: str = "") -> subprocess.CompletedProcess[str]:
@@ -128,6 +129,7 @@ def api(monkeypatch, tmp_path):
     return TestClient(app), lab, calls
 
 
+@needs_posix_sh
 def test_routes_restart_reprovision_and_move_files(api, tmp_path):
     client, _, calls = api
     assert client.post("/api/v1/labs/1/nodes/web01/restart").json() == {"hostname": "web01", "action": "restart"}
@@ -165,6 +167,7 @@ def test_load_is_read_for_docker_and_vm_labs(api, monkeypatch):
 # ------------------------------------------------------------------ console
 
 
+@needs_posix_sh
 def test_terminal_runs_a_real_shell_and_resizes(tmp_path):
     import time
 
@@ -203,6 +206,7 @@ def test_console_argv_checks_names_and_needs_a_project(tmp_path):
         console.console_argv(tmp_path, "web01", use_docker=True)
 
 
+@needs_posix_sh
 def test_console_websocket_streams_a_shell_and_reports_errors(api, monkeypatch, tmp_path):
     client, lab, _ = api
     from labforge_core.services import console
@@ -231,6 +235,7 @@ def test_a_failed_lab_can_re_run_one_machines_setup_but_not_restart_it(api):
     assert client.post("/api/v1/labs/1/nodes/web01/restart").status_code == 409
 
 
+@needs_posix_sh
 def test_vm_load_reads_cpu_and_ram_from_a_real_shell(monkeypatch, tmp_path):
     import os
 
@@ -247,6 +252,7 @@ def test_parse_load_rejects_partial_output():
     assert machine_ops.parse_load("cpu x\nram 1\n") is None
 
 
+@needs_posix_sh
 def test_run_command_returns_output_and_checks_input(monkeypatch, tmp_path):
     monkeypatch.setattr(machine_ops, "_run", lambda ws, h, s, **k: subprocess.run(["sh", "-c", s], capture_output=True, text=True, timeout=20))
     assert machine_ops.run_command(tmp_path, "kali", "echo hi; exit 3", use_docker=True) == {"exit_code": 3, "output": "hi\n"}
