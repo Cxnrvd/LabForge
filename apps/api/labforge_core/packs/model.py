@@ -118,6 +118,15 @@ class Platforms(_Strict):
 
 CheckType = Literal["http", "tcp", "file", "command", "service", "win_fact"]
 
+# How strong the evidence a passing check gives is (C-b). Read-only pack
+# checks never exploit anything, so EXPLOIT is defined for completeness but
+# not reachable here. "Proven" is earned only at VERSION or above; a bare
+# open port is not proof that the real software is there.
+PORT_OPEN = "port_open"
+VERSION_CONFIRMED = "version_confirmed"
+EXPLOIT_CONFIRMED = "exploit_confirmed"
+PROOF_LEVEL_RANK = {None: 0, PORT_OPEN: 1, VERSION_CONFIRMED: 2, EXPLOIT_CONFIRMED: 3}
+
 
 class VerifyCheck(_Strict):
     """One post-build check, run inside the machine itself (no exploitation, read-only)."""
@@ -160,6 +169,21 @@ class VerifyCheck(_Strict):
             if getattr(self, key) in (None, ""):
                 raise ValueError(f"a {self.type} check needs '{key}'")
         return self
+
+    @property
+    def proof_level(self) -> str:
+        """The evidence level a pass gives (C-b). A bare TCP port, or an HTTP
+        URL that only has to answer, proves only that something listens
+        (``port_open``). A check that inspects the response, a file's
+        contents, a command's output, a named service or a Windows fact
+        confirms the real software is there (``version_confirmed``)."""
+        if self.type == "tcp":
+            return PORT_OPEN
+        if self.type == "http" and self.expect_status is None and not self.expect_body_regex:
+            return PORT_OPEN
+        if self.type == "command" and not self.expect_regex:
+            return PORT_OPEN
+        return VERSION_CONFIRMED
 
 
 class Extends(_Strict):

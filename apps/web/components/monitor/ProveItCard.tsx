@@ -19,6 +19,25 @@ const HEAD: Record<LabProof["verdict"], { text: string; cls: string }> = {
   nothing_to_check: { text: "Nothing to check", cls: "bg-muted text-muted-foreground" },
 };
 
+type ProofLevel = NonNullable<LabProof["machines"][number]["proof_level"]>;
+const PROOF_LEVEL: Record<ProofLevel, { label: string; title: string; className: string }> = {
+  port_open: {
+    label: "port open",
+    title: "The checks only confirm a port is listening, not that the real software is there. Not proof.",
+    className: "border-amber-500/40 text-amber-600 dark:text-amber-400",
+  },
+  version_confirmed: {
+    label: "service confirmed",
+    title: "The checks confirmed the real service responding as itself (version/config), not just an open port.",
+    className: "border-emerald-500/40 text-emerald-600 dark:text-emerald-400",
+  },
+  exploit_confirmed: {
+    label: "exploit confirmed",
+    title: "An exploit against the service was confirmed.",
+    className: "border-emerald-500/40 text-emerald-600 dark:text-emerald-400",
+  },
+};
+
 export function ProveItCard({ labId, labStatus }: { labId: number; labStatus: string | undefined }): React.ReactElement | null {
   const run = useMutation<LabProof, ApiError>({ mutationFn: () => api.proveLab(labId) });
   if (labStatus !== "running" && labStatus !== "partial") return null;
@@ -51,6 +70,14 @@ export function ProveItCard({ labId, labStatus }: { labId: number; labStatus: st
                     {m.packs.length ? m.packs.join(", ") : "no packs"}
                     {m.checks_total > 0 ? ` · ${m.checks_ok} of ${m.checks_total} checks passed` : ""}
                   </span>
+                  {m.state === "ok" && m.up && m.checks_total > 0 && m.proof_level && (
+                    <span
+                      title={PROOF_LEVEL[m.proof_level].title}
+                      className={`rounded-full border px-1.5 py-0.5 text-[10px] font-medium ${PROOF_LEVEL[m.proof_level].className}`}
+                    >
+                      {PROOF_LEVEL[m.proof_level].label}
+                    </span>
+                  )}
                   {!m.up && <span className="ml-auto text-xs text-red-600 dark:text-red-400">{m.container_message ?? "not running"}</span>}
                 </div>
                 {m.failed.map((f) => (

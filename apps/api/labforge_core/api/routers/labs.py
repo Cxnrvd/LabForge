@@ -596,16 +596,19 @@ def lab_proof(lab_id: LabId) -> dict[str, object]:
         verify = pack_verify.run_verify(workspace, use_docker=use_docker)
     health = lab_health.detail(workspace) if use_docker and docker_runtime.is_docker_workspace(workspace) else None
     packs: dict[str, list[dict[str, object]]] = {}
+    levels: dict[tuple[str, str], str] | None = None
     topology_file = workspace / "topology.json"
     if topology_file.exists():
         try:
-            packs = dict(pack_verify.pack_summary(LabConfig.model_validate_json(topology_file.read_text(encoding="utf-8"))))
+            topo = LabConfig.model_validate_json(topology_file.read_text(encoding="utf-8"))
+            packs = dict(pack_verify.pack_summary(topo))
+            levels = pack_verify.check_level_map(topo)
         except (OSError, ValueError, PackError) as exc:
             _LOGGER.warning("lab_proof_pack_summary_failed lab=%s %s", lab_id, exc)
     agents: list[dict[str, object]] = []
     if use_docker:
         agents = atomics.siem_agents(workspace)  # type: ignore[assignment]
-    return proof.build(health=health, verify=verify, packs=packs, agents=agents)  # type: ignore[arg-type]
+    return proof.build(health=health, verify=verify, packs=packs, agents=agents, levels=levels)  # type: ignore[arg-type]
 
 
 @router.post("/{lab_id}/wifi-scenario/{hostname}", dependencies=_LIFECYCLE_LIMIT)
