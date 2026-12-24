@@ -37,7 +37,7 @@ def test_scenario_story_steps_round_trip():
     assert again.stages[0].steps[0].command == "echo ok"
 
 
-def _wire(tmp: Path, story: dict | None) -> TestClient:
+def _wire(tmp: Path, story: dict | None, monkeypatch) -> TestClient:
     engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
     SQLModel.metadata.create_all(engine)
     with Session(engine) as s:
@@ -83,33 +83,36 @@ def _wire(tmp: Path, story: dict | None) -> TestClient:
     from labforge_core.api import security
     app.dependency_overrides[security.require_agent_token] = lambda: None
 
-    # Route _lookup_lab through the same test engine. _lookup_lab opens its own session;
-    # patch get_engine so it finds our in-memory db.
+    # Route _lookup_lab through the same test engine. _lookup_lab (in the labs
+    # router) opens its own session via its own get_engine reference, so patch
+    # get_engine in every module that reads it — including labs_router, or the
+    # lab lookup falls through to the real database. monkeypatch restores them
+    # after the test so nothing leaks into the next.
     import labforge_core.models.db as db_mod
-
-    db_mod.get_engine = lambda: engine  # type: ignore[assignment]
-    walkthroughs.get_engine = lambda: engine  # type: ignore[assignment]
-
-    # _resolve_workspace: return the tmp dir directly.
     from labforge_core.api.routers import labs as labs_router
 
+    monkeypatch.setattr(db_mod, "get_engine", lambda: engine)
+    monkeypatch.setattr(walkthroughs, "get_engine", lambda: engine)
+    monkeypatch.setattr(labs_router, "get_engine", lambda: engine)
+
+    # _resolve_workspace: return the tmp dir directly.
     def _resolve(lab):
         return tmp
 
-    labs_router._resolve_workspace = _resolve  # type: ignore[attr-defined]
-    walkthroughs._resolve_workspace = _resolve  # type: ignore[attr-defined]
+    monkeypatch.setattr(labs_router, "_resolve_workspace", _resolve)
+    monkeypatch.setattr(walkthroughs, "_resolve_workspace", _resolve)
 
     return TestClient(app)
 
 
-def test_get_walkthrough_empty_when_no_story(tmp_path):
-    client = _wire(tmp_path, story=None)
+def test_get_walkthrough_empty_when_no_story(tmp_path, monkeypatch):
+    client = _wire(tmp_path, story=None, monkeypatch=monkeypatch)
     r = client.get("/api/v1/labs/1/walkthrough")
     assert r.status_code == 200
     assert r.json() == {"story": {}, "progress": []}
 
 
-def test_get_walkthrough_returns_story_and_advance_writes_progress(tmp_path):
+def test_get_walkthrough_returns_story_and_advance_writes_progress(tmp_path, monkeypatch):
     story = {
         "slug": "t",
         "headline": "T",
@@ -124,7 +127,7 @@ def test_get_walkthrough_returns_story_and_advance_writes_progress(tmp_path):
             }
         ],
     }
-    client = _wire(tmp_path, story=story)
+    client = _wire(tmp_path, story=story, monkeypatch=monkeypatch)
 
     r = client.get("/api/v1/labs/1/walkthrough")
     assert r.status_code == 200
@@ -144,8 +147,8 @@ def test_get_walkthrough_returns_story_and_advance_writes_progress(tmp_path):
     assert progress[0]["verified_at"] is None
 
 
-def test_advance_404_on_missing_step(tmp_path):
+def test_advance_404_on_missing_step(tmp_path, monkeypatch):
     story = {"slug": "t", "headline": "T", "stages": [{"index": 1, "title": "A", "steps": [{"title": "S1"}]}]}
-    client = _wire(tmp_path, story=story)
+    client = _wire(tmp_path, story=story, monkeypatch=monkeypatch)
     r = client.post("/api/v1/labs/1/walkthrough/advance", json={"stage_index": 1, "step_index": 99})
     assert r.status_code == 404
