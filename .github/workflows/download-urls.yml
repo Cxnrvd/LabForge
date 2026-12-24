@@ -1,11 +1,23 @@
 name: download-urls
 
-# Weekly check that every pinned download URL in the role installers is
-# still live, so a vanished release asset (the Rapid SCADA / velociraptor
-# class of bug) is caught before a user hits it on a build.
+# Check that every pinned download URL in the role installers is still live, so
+# a vanished release asset (the Rapid SCADA / velociraptor class of bug) is
+# caught before a user hits it on a build.
+#
+# GitHub runs `schedule` and `workflow_dispatch` only from a workflow that lives
+# on the default branch. This project ships from beta, not main, so a cron here
+# would never fire. Instead run on push to beta whenever the URLs (or this
+# workflow) change; the workflow is listed in its own paths so this very commit
+# starts the first run. Kept separate from ci.yml so it never slows or reddens
+# the main build.
 on:
-  schedule:
-    - cron: "17 6 * * 1"  # Mondays 06:17 UTC
+  push:
+    branches: [beta]
+    paths:
+      - "apps/api/labforge_core/provisioners/role_installers.py"
+      - "apps/api/labforge_core/docker_roles/**"
+      - "scripts/check_download_urls.py"
+      - ".github/workflows/download-urls.yml"
   workflow_dispatch:
 
 jobs:
