@@ -58,10 +58,10 @@
           {
             "title": "Which daemons are running",
             "body": "List the frr daemons the container has launched. Zebra and staticd must be running; everything else is off until the role config flips it on.",
-            "command": "ps -o cmd= -C zebra -C staticd -C ospfd -C bgpd 2>&1 | tee /tmp/frr-daemons.out",
+            "command": "pgrep -a zebra; pgrep -a staticd; pgrep -a ospfd; pgrep -a bgpd; echo --- ; ls /var/run/frr/*.pid 2>/dev/null; echo --- | tee /tmp/frr-daemons.out; { pgrep -a zebra; pgrep -a staticd; } >> /tmp/frr-daemons.out",
             "on_node": "rtr",
             "verify": {"kind": "exec", "command": "grep -q zebra /tmp/frr-daemons.out && grep -q staticd /tmp/frr-daemons.out", "on_node": "rtr"},
-            "hint": ""
+            "hint": "The image is busybox ps which does not support -C; this uses pgrep instead. If pgrep is also missing, `ls /var/run/frr/*.pid` shows the daemon PID files."
           }
         ],
         "artefacts": [
@@ -82,8 +82,8 @@
             "body": "Write a static route for 10.70.99.0/24 through the gateway, then verify it against the kernel RIB.",
             "command": "vtysh -c 'configure terminal' -c 'ip route 10.70.99.0/24 10.70.0.1' -c 'end' -c 'write memory' && ip route show 10.70.99.0/24 | tee /tmp/frr-static.out",
             "on_node": "rtr",
-            "verify": {"kind": "exec", "command": "grep -q 'proto static' /tmp/frr-static.out", "on_node": "rtr"},
-            "hint": "If the route is missing, `vtysh -c 'show ip route static'` shows what staticd knows; if the entry is there but `ip route show` is empty, zebra is not syncing to the kernel."
+            "verify": {"kind": "exec", "command": "grep -qE '10.70.99.0/24 .* via 10.70.0.1' /tmp/frr-static.out && grep -qE 'proto (static|196)' /tmp/frr-static.out", "on_node": "rtr"},
+            "hint": "zebra uses protocol number 196 for staticd, and `ip route` prints 'proto 196' rather than 'proto static' on distributions that do not translate it (/etc/iproute2/rt_protos may be missing). The verify accepts both."
           }
         ],
         "artefacts": [

@@ -15,7 +15,7 @@
       "position": {"x": -120, "y": 0},
       "config": {
         "os": "ubuntu_2204",
-        "ip": "10.71.0.1",
+        "ip": "10.71.0.2",
         "hostname": "fw",
         "cves": [],
         "roles": ["pfsense"],
@@ -41,7 +41,7 @@
         "cpus": 1,
         "credentials": {"username": "analyst", "password": "LabForge!2026"},
         "vlan": null,
-        "gateway": "10.71.0.1"
+        "gateway": "10.71.0.2"
       }
     }
   ],
