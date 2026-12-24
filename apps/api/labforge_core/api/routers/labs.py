@@ -137,7 +137,7 @@ def _reconcile_stale_statuses(session: Session, rows: Sequence[Lab]) -> None:
     may have set a stale status (an interrupted halt, a cancelled teardown); this makes /labs
     self-heal without waiting for the next /build/status poll.
     """
-    from labforge_core.services.build_runner import _live_lab_status, reconcile_if_dead
+    from labforge_core.services.build_runner import _live_lab_status, reconcile_if_dead, runtime_of
 
     changed = False
     for lab in rows:
@@ -151,6 +151,7 @@ def _reconcile_stale_statuses(session: Session, rows: Sequence[Lab]) -> None:
         # signal. A crashed or failed build must surface instead of sitting on
         # 'building' or 'unknown'; reconcile_if_dead synthesizes a sentinel for a
         # dead shim so that transition happens here, not only on /build/status.
+        # reconcile_if_dead only reads sentinel files, so it runs no vagrant.
         build_done_status: str | None = None
         if lab.status == "building":
             snap = reconcile_if_dead(workspace)
@@ -162,18 +163,21 @@ def _reconcile_stale_statuses(session: Session, rows: Sequence[Lab]) -> None:
                 continue
             if snap["phase"] not in ("succeeded", "partial"):
                 continue  # still building; nothing to reconcile yet
-            # Build finished. Fall through to the live runtime, but remember what the
-            # build claimed so a lab whose runtime can't be read doesn't get stuck.
+            # Build finished. A VM lab must still leave 'building' here; remember what
+            # the build claimed so it does, without reading the live runtime below.
             build_done_status = "running" if snap["phase"] == "succeeded" else "partial"
 
-        # 'stopped', 'partial', or a finished build: trust what is actually running.
-        # _live_lab_status uses the same _compose_status/_vagrant_status the heartbeat
-        # does, which reports "running" ONLY when every container is up — so stopping
-        # one machine (status -> 'partial') is no longer flipped back to 'running' by a
-        # build that succeeded long ago. Prefer the live reading; fall back to the
-        # build's own claim only when the runtime can't be read.
-        live = _live_lab_status(workspace)
-        new_status = live if (live and live != "unknown") else build_done_status
+        # A GET must never run `vagrant status`: it blocks for seconds per lab, and
+        # the dashboard polls /labs every few seconds (retest item 3). So read the
+        # live runtime only for Docker labs, where it is a quick `docker compose ps`.
+        # runtime_of only inspects the workspace, so it starts no process. For a VM
+        # lab the heartbeat and explicit per-node actions keep lab.status current;
+        # here it moves only on the build sentinel (building -> running/partial).
+        if runtime_of(workspace) == "docker":
+            live = _live_lab_status(workspace)
+            new_status = live if (live and live != "unknown") else build_done_status
+        else:
+            new_status = build_done_status
         if new_status and new_status != lab.status:
             lab.status = new_status
             lab.updated_at = datetime.now(UTC)
