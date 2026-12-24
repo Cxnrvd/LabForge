@@ -37,11 +37,15 @@ function installAgentToken(sess) {
   // attach it here, on the window's outgoing requests. We do NOT do this in the
   // local proxy: the proxy stays a dumb pass-through, and the token never has to
   // live in a forwarding rule or be handed to the web server. Scoped to /api/ on
-  // loopback, which is the only thing the window talks to. onBeforeSendHeaders
-  // fires for WebSocket upgrades too, so the machine console (ws) is covered.
+  // loopback, which is the only thing the window talks to. The machine console
+  // is a WebSocket, and Electron's `*://` match pattern does NOT cover the ws
+  // scheme, so ws:// loopback is listed explicitly or the upgrade goes out with
+  // no token and the console gets a 401.
   const token = process.env.LABFORGE_AGENT_TOKEN;
   if (!token || typeof sess?.webRequest?.onBeforeSendHeaders !== "function") return;
-  const filter = { urls: ["*://127.0.0.1/*", "*://localhost/*"] };
+  const filter = {
+    urls: ["*://127.0.0.1/*", "*://localhost/*", "ws://127.0.0.1/*", "ws://localhost/*"],
+  };
   sess.webRequest.onBeforeSendHeaders(filter, (details, callback) => {
     let pathname = "";
     try {
@@ -157,9 +161,32 @@ async function smoke() {
     // own requests carry the injected bearer token (else it is a 401). With no
     // token it is simply open, so 200 either way is the pass condition.
     const guarded = await win.webContents.executeJavaScript(`fetch("/api/v1/labs").then(r => r.status).catch(() => "error")`);
+    // Watch the WebSocket UPGRADE itself, not just whether the socket opened. A
+    // closed-by-server socket (there is no lab 0) still sends an upgrade request,
+    // and that request is where the token must appear. onSendHeaders sees the
+    // final headers and is a separate event from the onBeforeSendHeaders injector,
+    // so it does not clobber it. "none" here with a token set is the real failure
+    // the old smoke hid by passing on the close reason alone.
+    const tokenSet = Boolean(process.env.LABFORGE_AGENT_TOKEN);
+    let wsUpgradeAuth = "none";
+    const wsHeaderSeen = new Promise((res) => {
+      win.webContents.session.webRequest.onSendHeaders(
+        { urls: ["ws://127.0.0.1/*", "ws://localhost/*", "*://127.0.0.1/*", "*://localhost/*"] },
+        (details) => {
+          if (!/\/ws(\?|$)/.test(details.url)) return;
+          const h = details.requestHeaders || {};
+          wsUpgradeAuth = h.Authorization || h.authorization ? "bearer" : "none";
+          res(wsUpgradeAuth);
+        },
+      );
+    });
     const ws = await win.webContents.executeJavaScript(`new Promise((res) => { const s = new WebSocket(location.origin.replace("http", "ws") + "/api/v1/labs/0/ws"); s.onerror = () => res("closed-by-server"); s.onclose = () => res("closed"); s.onopen = () => res("open"); setTimeout(() => res("timeout"), 4000); })`);
+    await Promise.race([wsHeaderSeen, new Promise((r) => setTimeout(() => r("timeout"), 4000))]);
+    // With a token set the upgrade MUST carry the bearer header; with none the
+    // API is open, so any value passes.
+    const wsTokenOk = !tokenSet || wsUpgradeAuth === "bearer";
     const bridge = await win.webContents.executeJavaScript(`typeof (window.labforge && window.labforge.retry)`);
-    Object.assign(result, { ok: health === 200 && guarded === 200 && /labforge/i.test(title) && bridge === "function", platform: process.platform, url, title, health, guarded, bridge, websocket: ws });
+    Object.assign(result, { ok: health === 200 && guarded === 200 && wsTokenOk && /labforge/i.test(title) && bridge === "function", platform: process.platform, url, title, health, guarded, bridge, websocket: ws, wsUpgradeAuth });
   } catch (err) {
     result.error = err instanceof Error ? err.message : String(err);
   }
