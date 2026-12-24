@@ -25,8 +25,11 @@ from labforge_core.services.docker_roles import DOCKER_ROLES
 def _docker_daemon_running() -> bool:
     if shutil.which("docker") is None:
         return False
+    # The GitHub ubuntu-latest runner's docker daemon can need more than 5s on
+    # first contact (one shard reported `docker info` timing out at 5s and
+    # skipped every role in its slice); give it more room.
     try:
-        return subprocess.run(["docker", "info"], capture_output=True, timeout=5).returncode == 0
+        return subprocess.run(["docker", "info"], capture_output=True, timeout=30).returncode == 0
     except (OSError, subprocess.TimeoutExpired):
         return False
 
