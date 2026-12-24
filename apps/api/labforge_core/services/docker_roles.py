@@ -511,8 +511,11 @@ _ROLES: tuple[DockerRole, ...] = (
     # Wazuh. The forwarder reads the password from the SPLUNK_PASSWORD env so the sidecar can
     # authenticate against the receiver with the same credentials as the Enterprise node.
     DockerRole(
+        # Pinned to :9.3.2 after floating :9.3 moved to a build whose ansible bootstrap
+        # fails under python 3.13 (environ.py unparseable: "No inventory was parsed").
+        # Bump this only after confirming the new tag's ansible works.
         "splunk-forwarder",
-        image="splunk/universalforwarder:9.3",
+        image="splunk/universalforwarder:9.3.2",
         environment={
             "SPLUNK_START_ARGS": "--accept-license",
             "SPLUNK_PASSWORD": "{password}",
@@ -591,10 +594,11 @@ _ROLES: tuple[DockerRole, ...] = (
             "curl -sf http://127.0.0.1:17778/health -o /dev/null",
             interval=5, retries=30, start=10,
         ),
+        verified=True,
         note="Orion stand-in for the SolarWinds walkthrough. Open http://<host>:17778/plugins "
              "to see which plugins loaded. Pair with benign-c2 (the attacker's C2 stand-in) "
-             "so the backdoored plugin has somewhere to beacon to. Not integration-tested "
-             "against a live Docker engine.",
+             "so the backdoored plugin has somewhere to beacon to. Exercised end to end by "
+             "the solarwinds-walkthrough-lab template.",
     ),
     # Lighter Caldera: source build, access + sandcat plugins only. First boot skips the
     # stockpile/atomic/training compile step the :latest image is stuck on. Agents enrol
@@ -925,10 +929,11 @@ _ROLES: tuple[DockerRole, ...] = (
         # Published (on 127.0.0.1) so the instructor's own Kali can reach the SSH port.
         ports=(22,),
         depends_on=("wazuh-manager",),
-        verified=False,
+        verified=True,
         note="SSH brute-force target for the account-compromise-chain lab. No volume is attached "
              "on purpose: 'resetting' this lab for a re-run is `docker compose up -d "
-             "--force-recreate ssh-victim`, which starts from this same image, not a saved disk.",
+             "--force-recreate ssh-victim`, which starts from this same image, not a saved disk. "
+             "Exercised end to end by the beast and splunk walkthrough templates.",
     ),
     DockerRole(
         # Ubuntu victim seeded with the detectable side effects of the Phantom Dropper /
@@ -940,10 +945,11 @@ _ROLES: tuple[DockerRole, ...] = (
         environment={"WAZUH_MANAGER_IP": "{peer_ip:wazuh-manager}", "C2_HOST": "{peer:benign-c2}"},
         ports=(22,),
         depends_on=("wazuh-manager",),
-        verified=False,
+        verified=True,
         note="Seeded Ubuntu for the linux-kill-chain-phantom workshop. Attack artefacts are "
              "staged by LABFORGE_STAGE on the topology node (1=persistence, 2=+credential hook "
-             "source, 3=+masqueraded beacon).",
+             "source, 3=+masqueraded beacon). Exercised end to end by the "
+             "linux-kill-chain-phantom template.",
     ),
     DockerRole(
         # Benign C2 stand-in: a tiny Python HTTP server on 80. Answers every path with the
@@ -954,7 +960,7 @@ _ROLES: tuple[DockerRole, ...] = (
         build_dir="benign-c2",
         ports=(80,),
         publish_to_host=False,
-        verified=False,
+        verified=True,
         healthcheck=_hc(
             "python3 -c 'import urllib.request; urllib.request.urlopen(\"http://127.0.0.1/\", timeout=2).read()'",
             interval=5, retries=20, start=5,

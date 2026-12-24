@@ -128,7 +128,7 @@ def test_siem_splunk_auto_injects_shipper_sidecar():
     document = yaml.safe_load(artifacts.compose_yaml)
     services = document["services"]
     assert "victim-shipper" in services
-    assert services["victim-shipper"]["image"] == "splunk/universalforwarder:9.3"
+    assert services["victim-shipper"]["image"] == "splunk/universalforwarder:9.3.2"
     assert services["victim-shipper"]["environment"]["SPLUNK_FORWARD_SERVER"].startswith("splunk-enterprise:")
     assert "victim-logs:/host/var/log:ro" in services["victim-shipper"]["volumes"]
     assert "victim-logs:/var/log" in services["victim"]["volumes"]
