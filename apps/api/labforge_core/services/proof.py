@@ -64,7 +64,10 @@ def build(
             "hostname": host,
             "container": c["status"] if c else None,
             "container_message": c["message"] if c else None,
-            "packs": [p["id"] if isinstance(p, dict) and "id" in p else str(p) for p in packs.get(host, [])],
+            # pack_summary() rows key the id as "pack_id"; keep "id" as a
+            # fallback so a hand-built row still resolves rather than being
+            # stringified (which never matched the graded pack ids below).
+            "packs": [(p.get("pack_id") or p.get("id") or str(p)) if isinstance(p, dict) else str(p) for p in packs.get(host, [])],
             "checks_ok": len(checks) - len(failed), "checks_total": len(checks),
             "failed": failed, "error": (r or {}).get("error"),
             "state": state if up else ("failed" if state in ("ok", "unchecked", "no_packs") else state),
