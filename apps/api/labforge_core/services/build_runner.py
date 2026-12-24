@@ -668,6 +668,27 @@ def start_build_detailed(
             argv = _vagrant_up_argv(["vagrant", "up", "--provider", provider, _VAGRANT_UP_SERIAL])
             banner = f"--- runtime=vagrant provider={provider} ---"
             env_extra = {"VAGRANT_DEFAULT_PROVIDER": provider}
+            # On a Windows host with Hyper-V / WSL2 / VBS active, VirtualBox falls back to
+            # the slow NEM path and Windows guests have been seen to never reach WinRM
+            # inside a 30-min boot_timeout (host-level finding from the Dec-24 retest, both
+            # gusztavvargadr and StefanScherer boxes behaved the same with LabForge out of
+            # the loop). Surface that in the build log before we start, so the operator
+            # does not stare at a boot_timeout for half an hour wondering what went wrong.
+            if (
+                provider == "virtualbox"
+                and hostenv.is_windows()
+                and hostenv.hypervisor_present()
+                and any(n.config.os.value.startswith("windows") for n in topology.nodes)
+            ):
+                warnings.append(
+                    "This Windows host has Hyper-V, WSL2 or VBS active, so VirtualBox will "
+                    "run through the slow NEM path. Windows guests on that path typically "
+                    "never reach WinRM inside the boot_timeout; Linux guests still boot "
+                    "fine. For a lab with Windows VMs on this computer, use VMware "
+                    "Workstation, or turn Hyper-V off with `bcdedit /set "
+                    "hypervisorlaunchtype off` + reboot (stops Docker Desktop's WSL2 "
+                    "backend)."
+                )
         for warning in warnings:
             _LOGGER.info("compose_warning lab=%s %s", lab.id, warning)
         pid = _spawn_build(workspace, argv, banner=banner, env_extra=env_extra)
