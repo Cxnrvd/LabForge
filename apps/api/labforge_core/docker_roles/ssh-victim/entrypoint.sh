@@ -24,6 +24,17 @@ if ! id -u "$SSH_USER" >/dev/null 2>&1; then
 fi
 echo "${SSH_USER}:${SSH_PASSWORD}" | chpasswd
 
+# Deliberate weakness that makes the account-compromise chain work: the SSH login
+# account is a local admin (sudo group) with a weak password. That weak-admin
+# combination is the real-world root cause these labs teach - once the attacker
+# brute-forces the password they can escalate, so the privilege-escalation step
+# (create a backdoor account, edit /etc/sudoers) succeeds and Wazuh's sudo rules
+# and the FIM watches on /etc/passwd and /etc/sudoers fire. The membership is
+# written to /etc/group here at startup, before the agent's realtime FIM begins,
+# so it raises no alert of its own. The attacker still needs the password: sudo
+# prompts for it (they have it from the brute force), and nothing is passwordless.
+usermod -aG sudo "$SSH_USER"
+
 # rsyslog is what turns sshd/PAM's syslog(3) calls into a real /var/log/auth.log; a bare
 # container has no systemd/journald (so no `service` command either, hence calling the daemon
 # directly), and without this step journalctl -u ssh shows nothing and the raw-log half of the

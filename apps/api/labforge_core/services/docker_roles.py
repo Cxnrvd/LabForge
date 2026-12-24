@@ -938,7 +938,9 @@ _ROLES: tuple[DockerRole, ...] = (
         ports=(22,),
         depends_on=("wazuh-manager",),
         verified=True,
-        note="SSH brute-force target for the account-compromise-chain lab. No volume is attached "
+        note="SSH brute-force target for the account-compromise-chain lab. The login account is a "
+             "local admin (sudo group) with a weak password on purpose, so a brute force leads to "
+             "a full compromise and the privilege-escalation step works. No volume is attached "
              "on purpose: 'resetting' this lab for a re-run is `docker compose up -d "
              "--force-recreate ssh-victim`, which starts from this same image, not a saved disk. "
              "Exercised end to end by the beast and splunk walkthrough templates.",
