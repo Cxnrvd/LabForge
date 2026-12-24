@@ -160,7 +160,7 @@
             "body": "Read the benign-c2 request log and look for /beacon GETs from the orion container. Run this from a terminal on the lab host (`cd` into the lab workspace first).",
             "command": "docker compose exec -T c2 sh -c 'grep /beacon /var/log/c2.log | tail'",
             "on_node": "attacker",
-            "verify": {"kind": "exec", "command": "grep -c /beacon /var/log/c2.log | awk '$1>0{exit 0} {exit 1}'", "on_node": "c2"},
+            "verify": {"kind": "exec", "command": "grep -c /beacon /var/log/c2.log | awk '$1>0{exit 0} {exit 1}'", "on_node": "benign-c2"},
             "hint": "If this fails, the plugin may still be dormant; run the wait step again and retry. /var/log/c2.log is the benign-c2 role's own request log (not a symlink)."
           }
         ],

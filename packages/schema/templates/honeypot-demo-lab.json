@@ -108,11 +108,11 @@
         "steps": [
           {
             "title": "sshpass one shot",
-            "body": "Log in once with sshpass + ssh (the Kali image has both after 112a7ae017b1), run `id` and `exit`. No password lists, no brute-force; Cowrie's default accepts root/root.",
-            "command": "sshpass -p root ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -p 2222 root@cowrie 'id; uname -a; exit'",
+            "body": "Log in once with sshpass + ssh (the Kali image has both after 112a7ae017b1), run `id` and `exit`. No password lists, no brute-force; Cowrie's default userdb denies root/root but accepts root/toor.",
+            "command": "sshpass -p toor ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -p 2222 root@cowrie 'id; uname -a; exit'",
             "on_node": "attacker",
-            "verify": {"kind": "exec", "command": "sshpass -p root ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=5 -p 2222 root@cowrie 'echo labforge_honeypot_ok' 2>/dev/null | grep -q labforge_honeypot_ok", "on_node": "attacker"},
-            "hint": "If this errors with 'Connection refused', cowrie is still starting (first boot is ~90 s). Retry after a minute."
+            "verify": {"kind": "exec", "command": "sshpass -p toor ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=5 -p 2222 root@cowrie 'echo labforge_honeypot_ok' 2>/dev/null | grep -q labforge_honeypot_ok", "on_node": "attacker"},
+            "hint": "If this errors with 'Connection refused', cowrie is still starting (first boot is ~90 s). Retry after a minute. Cowrie's userdb.txt lists which (user, password) pairs succeed."
           }
         ],
         "artefacts": [
@@ -121,23 +121,23 @@
       },
       {
         "index": 3,
-        "title": "Drop a payload at Dionaea",
-        "narrative": "Upload a small text file to Dionaea's FTP server. Dionaea treats every upload as a sample of interest and writes it under /opt/dionaea/var/lib/dionaea/binaries. In a real deployment you would see the actual malware the attacker tried.",
-        "techniques": ["T1105"],
-        "detect_hint": "A new file in the binaries directory is an unambiguous event; auditd or inotify on that path is the SOC-side rule.",
-        "expect": ["a file lands in /opt/dionaea/var/lib/dionaea/binaries"],
+        "title": "Knock on Dionaea's SMB",
+        "narrative": "Hit Dionaea's SMB listener with smbclient. Dionaea answers as an exposed SMB server and logs every connection to dionaea.log; its sqlite record also carries a row per session. In a real deployment the attacker's follow-up (an SMB-relay or EternalBlue shape) would deliver a binary that lands under /opt/dionaea/var/lib/dionaea/binaries. For the demo we just want the connection logged.",
+        "techniques": ["T1021.002"],
+        "detect_hint": "An SMB connection on a host that is not a file server is the teaching signal; the dionaea.log line carries src IP + protocol and is the gold evidence.",
+        "expect": ["dionaea.log records an smbd connection from the attacker"],
         "steps": [
           {
-            "title": "curl upload",
-            "body": "Send a small file to Dionaea over FTP with curl (no ftp client needed). Dionaea answers as an open FTP server and keeps every upload as a sample.",
-            "command": "echo 'labforge payload' > /tmp/payload.txt && curl -s --max-time 10 -T /tmp/payload.txt ftp://anonymous:anonymous@dionaea/payload.txt || true",
+            "title": "smbclient probe",
+            "body": "List Dionaea's shares with smbclient (kali has it). Dionaea answers as though SMB is open and logs the connection. No payload is uploaded; the point is that the honeypot captured the attempt.",
+            "command": "smbclient -N -L //dionaea 2>&1 | head -20 || true",
             "on_node": "attacker",
-            "verify": {"kind": "exec", "command": "find /opt/dionaea/var/lib/dionaea/binaries -type f 2>/dev/null | head -1 | grep -q .", "on_node": "dionaea"},
-            "hint": "Dionaea renames every upload to its SHA1 under /opt/dionaea/var/lib/dionaea/binaries, so the file name you uploaded is not what you will find there."
+            "verify": {"kind": "exec", "command": "grep -c smbd /opt/dionaea/var/log/dionaea/dionaea.log 2>/dev/null | awk '$1>0{exit 0} {exit 1}'", "on_node": "dionaea"},
+            "hint": "Dionaea writes to /opt/dionaea/var/log/dionaea/dionaea.log. An alternative check is the dionaea.sqlite connections table."
           }
         ],
         "artefacts": [
-          {"path": "/opt/dionaea/var/lib/dionaea/binaries", "on_node": "dionaea", "description": "Dionaea sample directory: every upload lands here"}
+          {"path": "/opt/dionaea/var/log/dionaea/dionaea.log", "on_node": "dionaea", "description": "Dionaea event log; one line per connection"}
         ]
       }
     ]
