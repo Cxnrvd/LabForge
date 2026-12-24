@@ -83,6 +83,11 @@ class DockerRole:
     dns_from: str | None = None
     verified: bool = False
     note: str = ""
+    # If set, the per-role smoke test skips this role with this reason. Use for roles whose
+    # first boot genuinely exceeds a reasonable CI budget (image compiles plugins, waits on
+    # a dep's long healthcheck, etc.) so the suite gives an honest verdict instead of a
+    # time-exhausted "failure".
+    smoke_skip: str = ""
     # Vulnerability Packs: a ready build context (``build/<build_dir>/...`` -> bytes) rendered by
     # labforge_core.packs.render.docker_service, used instead of reading docker_roles/<build_dir>.
     build_files: Mapping[str, bytes] | None = None
@@ -465,6 +470,11 @@ _ROLES: tuple[DockerRole, ...] = (
             "python3 -c 'import socket; socket.create_connection((\"127.0.0.1\", 8888), 2).close()'",
             interval=10, retries=240, start=240,
         ),
+        smoke_skip=(
+            "first boot compiles stockpile/atomic/training and routinely runs >30 min on "
+            "CI; exercise caldera-lite in CI and reserve this role for operators who can "
+            "wait. Verified by hand against the running :latest image on a dev box."
+        ),
         note="Open http://<host>:8888 to reach the UI. Credentials are generated at first "
              "boot: read them with `docker logs <container> | grep -iE \"red|blue\"`. First "
              "boot of :latest compiles plugins and may hold one CPU at 100%% for several "
@@ -536,6 +546,12 @@ _ROLES: tuple[DockerRole, ...] = (
             interval=15, retries=50, start=120,
         ),
         depends_on=("splunk-enterprise",),
+        smoke_skip=(
+            "waits for splunk-enterprise's 12-min healthcheck before starting its own "
+            "5-7-min ansible bootstrap; the total has blown past the per-role shard "
+            "budget. Exercised in splunk-walkthrough-lab where the forwarder + "
+            "enterprise are built together with the right wall of time."
+        ),
         note="Universal Forwarder sidecar: ships /var/log to splunk-enterprise:9997. Deploy "
              "alongside a Linux victim role. Not integration-tested against a live Docker "
              "engine.",

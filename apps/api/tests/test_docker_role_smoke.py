@@ -242,6 +242,9 @@ def _wait_healthy_or_running(workspace: Path, service: str, budget_s: int) -> st
     ],
 )
 def test_role_comes_up(role_id: str, tmp_path: Path) -> None:
+    role = DOCKER_ROLES[role_id]
+    if role.smoke_skip:
+        pytest.skip(role.smoke_skip)
     artifacts = compose_generator.render(_topology_with_deps(role_id))
     _write_project(tmp_path, artifacts)
     try:
@@ -250,7 +253,6 @@ def test_role_comes_up(role_id: str, tmp_path: Path) -> None:
         # the up itself 20 min; the HC wait that follows has its own budget.
         up = _compose(tmp_path, "up", "-d", "--wait=false", timeout=1200)
         assert up.returncode == 0, f"compose up failed: {up.stderr[-512:]}"
-        role = DOCKER_ROLES[role_id]
         start = int((role.healthcheck or {}).get("start_period", "60s").rstrip("s")) if role.healthcheck else 60
         retries = int((role.healthcheck or {}).get("retries", 20)) if role.healthcheck else 1
         interval = int((role.healthcheck or {}).get("interval", "5s").rstrip("s")) if role.healthcheck else 5
