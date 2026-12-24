@@ -9,7 +9,7 @@ import zipfile
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from jinja2 import Environment, FileSystemLoader, StrictUndefined, select_autoescape
+from jinja2 import Environment, FileSystemLoader, StrictUndefined
 from labforge_schema import LabConfig, NodeType, OsType, Provider, TopologyNode
 
 from labforge_core.packs import PackError
@@ -209,7 +209,15 @@ def _jinja_env() -> Environment:
     settings = get_settings()
     env = Environment(
         loader=FileSystemLoader(str(settings.jinja_dir)),
-        autoescape=select_autoescape(default=False),
+        # No HTML/XML is ever produced here — only shell, PowerShell,
+        # Vagrantfile and Markdown. autoescape must be fully off:
+        # select_autoescape(default=False) still leaves default_for_string
+        # True, so anything rendered via env.from_string (every role
+        # installer snippet) had its interpolated values HTML-escaped. A
+        # password containing `&`, `<` or `>` (all schema-allowed) then
+        # reached the box as `&amp;`/`&lt;`/`&gt;`, breaking AD DSRM
+        # SecureString setup, MySQL root passwords and Wazuh manager IPs.
+        autoescape=False,
         undefined=StrictUndefined,
         keep_trailing_newline=True,
         trim_blocks=True,
