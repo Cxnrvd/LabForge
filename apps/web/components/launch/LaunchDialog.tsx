@@ -303,8 +303,8 @@ export function LaunchDialog(): React.ReactElement {
             {([
               { id: null, label: "Template default", hint: "Use whatever the template picked (usually Wazuh)." },
               { id: "wazuh" as const, label: "Wazuh", hint: "The default. ssh-victim and phantom-victim enrol at boot." },
-              { id: "splunk" as const, label: "Splunk", hint: "Skip Wazuh enrolment. Add splunk-forwarder sidecars yourself for now." },
-              { id: "elastic" as const, label: "Elastic", hint: "Skip Wazuh enrolment. Add elastic-agent sidecars yourself for now." },
+              { id: "splunk" as const, label: "Splunk", hint: "Skip Wazuh enrolment. A splunk-forwarder sidecar is injected per victim when splunk-enterprise is in the lab." },
+              { id: "elastic" as const, label: "Elastic", hint: "Skip Wazuh enrolment. An elastic-agent sidecar is injected per victim when elastic is in the lab." },
             ]).map((opt) => {
               const active = (meta.siem ?? null) === opt.id;
               return (

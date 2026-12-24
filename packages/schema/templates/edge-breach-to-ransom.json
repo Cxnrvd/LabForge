@@ -2,7 +2,7 @@
   "category": "DFIR",
   "difficulty": "advanced",
   "id": "edge-breach-to-ransom",
-  "name": "Edge Breach to Ransom (Docker, Wazuh SIEM)",
+  "name": "Edge Breach to Ransom (Docker)",
   "description": "2026 initial-access pattern: a Kali affiliate starts on the outside, brute-forces weak credentials on a stand-in VPN appliance (ssh-victim) to get an interactive shell inside the lab network, then pivots to a Windows Server 2019 domain controller with Sysmon and Winlogbeat, and ends on a Linux Samba file server standing in for the ESXi target. A Wazuh indexer + manager + dashboard + secadmin + cert-gen stack watches all three stages so analysts can map ingress, lateral movement and impact to ATT&CK TIDs. Edge-device credential compromise (Akira, Qilin, The Gentlemen, documented against Fortinet and Cisco VPNs through 2026) is the real-world shape; the appliance here is a stand-in, not a vulnerable VPN image. The Windows node downloads Windows on first boot (about 35 to 45 minutes once, then kept in a local volume). Everything is fictional. Docker runtime: the Windows DC comes up as a plain Windows Server 2019 guest (first boot 90-150 min); AD-Domain-Services and DNS are not auto-promoted because dcpromo needs a full Vagrant / VMware install path. For real AD run the same template on the VMware provider; on Docker treat the DC as the AD tier and SMB/kerberos/LDAP as out of scope.",
   "network_cidr": "10.81.30.0/24",
   "provider": "docker",
