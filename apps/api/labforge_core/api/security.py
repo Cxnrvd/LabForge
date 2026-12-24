@@ -18,12 +18,25 @@ from labforge_core.services import api_tokens
 from labforge_core.settings import Settings, get_settings
 
 
-def require_agent_token(
-    request: Request,
-    settings: Annotated[Settings, Depends(get_settings)],
-    authorization: Annotated[str | None, Header(alias="Authorization")] = None,
+def authorize_token(
+    method: str, path: str, authorization: str | None, expected: str | None = None
 ) -> None:
-    expected = settings.agent_token
+    """Raise HTTPException unless the request is authorized.
+
+    No-op when no agent token is configured (the API stays open for dev).
+    Otherwise the request must carry ``Authorization: Bearer <token>`` where
+    the token is either the host's agent token or a scoped API token good
+    for this method+path. Shared by the per-route dependency and the
+    app-wide auth middleware so a new route can never be left unguarded by
+    forgetting a ``dependencies=`` entry (B3).
+
+    ``expected`` is the configured host token; pass it from the injected
+    Settings so a dependency override in tests is honoured. When omitted it
+    is read from ``get_settings()`` (the middleware path, where there is no
+    dependency injection).
+    """
+    if expected is None:
+        expected = get_settings().agent_token
     if not expected:
         return
     if not authorization or not authorization.lower().startswith("bearer "):
@@ -36,7 +49,7 @@ def require_agent_token(
     if presented != expected and presented.startswith(api_tokens.PREFIX):
         # A token made in Settings, API: valid while not revoked or expired, and only for what its scopes allow.
         with Session(get_engine()) as session:
-            problem = api_tokens.authenticate(session, presented, request.method, request.url.path)
+            problem = api_tokens.authenticate(session, presented, method, path)
         if problem is None:
             return
         if problem == "scope":
@@ -56,6 +69,14 @@ def require_agent_token(
             detail={"detail": "Invalid bearer token", "code": "auth_invalid"},
             headers={"WWW-Authenticate": "Bearer"},
         )
+
+
+def require_agent_token(
+    request: Request,
+    settings: Annotated[Settings, Depends(get_settings)],
+    authorization: Annotated[str | None, Header(alias="Authorization")] = None,
+) -> None:
+    authorize_token(request.method, request.url.path, authorization, settings.agent_token)
 
 
 async def require_agent_token_ws(websocket: WebSocket, *, scope_method: str = "GET") -> bool:

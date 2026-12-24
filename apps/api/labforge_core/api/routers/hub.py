@@ -11,7 +11,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlmodel import Session, col, select
 
 from labforge_core.api.rate_limit import rate_limited
-from labforge_core.api.security import require_agent_token
+from labforge_core.api.security import require_agent_token, require_agent_token_ws
 from labforge_core.models import (
     ApiToken,
     EventRecord,
@@ -271,6 +271,10 @@ def list_events(session: Db, limit: Annotated[int, Query(ge=1, le=200)] = 50, af
 @events_router.websocket("/events/ws")
 async def events_ws(ws: WebSocket) -> None:
     """Pushes each new event as JSON as it happens."""
+    # Read-level: the event stream is informational (B3 flagged it as open
+    # to anyone). labs:read is enough; closes on a missing/invalid token.
+    if not await require_agent_token_ws(ws):
+        return
     await ws.accept()
     with Session(get_engine()) as s:
         last = s.exec(select(EventRecord.id).order_by(col(EventRecord.id).desc()).limit(1)).first() or 0
