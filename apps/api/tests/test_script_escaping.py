@@ -124,6 +124,18 @@ def test_windows_role_has_no_html_entities(role_id):
     assert not hits, f"{role_id} Windows script has HTML entities {hits}; password was {_TRICKY_PASSWORD!r}"
 
 
+def test_assembled_linux_scripts_parse():
+    """bash -n every rendered Linux role body. Catches stray quoting such as
+    an apostrophe inside a single-quoted echo (the rtl8188fu-wifi-driver AP
+    firmware message), which visual inspection misses."""
+    if BASH is None:
+        pytest.skip("no usable bash")
+    bodies = _render_all(LINUX_INSTALLERS, windows=False)
+    for role_id, body in bodies.items():
+        rc = subprocess.run([BASH, "-n"], input=body, capture_output=True, text=True, timeout=15)
+        assert rc.returncode == 0, f"bash -n failed for {role_id}: {rc.stderr!r}"
+
+
 def test_assembled_windows_scripts_parse():
     """PowerShell parser over every rendered Windows role body, if pwsh is present."""
     if PWSH is None:
