@@ -64,6 +64,7 @@ from labforge_core.services import workspace as workspace_store
 from labforge_core.services.compose_generator import (
     build_bundle,
     coverage_from_fallback_notes,
+    has_slow_first_boot_roles,
     has_windows_guests,
     host_port_free,
     project_name,
@@ -568,8 +569,18 @@ def start_build_detailed(
             warnings, node_coverage = _write_docker_bundle(
                 topology, workspace, project=project, publish=publish, own_machine=own_machine
             )
-            # A Windows guest downloads and installs Windows on its first start.
-            wait = 5400 if has_windows_guests(topology) else 900
+            # A Windows guest downloads and installs Windows on its first start. A
+            # heavy SIEM collector (wazuh-manager, splunk-enterprise, elastic) can
+            # run past 15 min on first boot when the host is under contention, so
+            # bump the compose --wait window to 30 min for those stacks rather than
+            # dropping them as "partial" at the first timeout and asking the user
+            # to resume.
+            if has_windows_guests(topology):
+                wait = 5400
+            elif has_slow_first_boot_roles(topology):
+                wait = 1800
+            else:
+                wait = 900
             argv = docker_runtime.up_command(project, wait_timeout=wait, workspace=workspace)
             banner = f"--- runtime=docker project={project} ---"
             env_extra = None
@@ -1529,7 +1540,20 @@ def resume_lab(lab: Lab, session: Session) -> int:
             for sentinel in (BUILD_EXIT, BUILD_ABORTED, BUILD_PID, ".labforge-daemon-stop"):
                 (workspace / sentinel).unlink(missing_ok=True)
             topology = json.loads((workspace / "topology.json").read_text(encoding="utf-8"))
-            wait = 5400 if any(str(n.get("config", {}).get("os", "")).startswith("windows") for n in topology.get("nodes", [])) else 900
+            nodes_ = topology.get("nodes", [])
+            has_win = any(str(n.get("config", {}).get("os", "")).startswith("windows") for n in nodes_)
+            # Mirrors the slow-first-boot bump on the build path (see compose_generator._SLOW_FIRST_BOOT_ROLES).
+            has_slow = any(
+                r in {"wazuh-manager", "splunk-enterprise", "elastic"}
+                for n in nodes_
+                for r in (n.get("config", {}).get("roles") or [])
+            )
+            if has_win:
+                wait = 5400
+            elif has_slow:
+                wait = 1800
+            else:
+                wait = 900
             pid = _spawn_build(
                 workspace,
                 docker_runtime.up_command(project, wait_timeout=wait),
