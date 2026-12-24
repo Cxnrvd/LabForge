@@ -9,7 +9,7 @@ import threading
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager, suppress
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
@@ -212,6 +212,38 @@ async def _remember_port(request: Request, call_next):  # type: ignore[no-untype
     server = request.scope.get("server")
     if server and server[1]:
         os.environ.setdefault("LABFORGE_API_PORT", str(server[1]))
+    return await call_next(request)
+
+
+# Paths reachable without a token even when one is configured: the meta /
+# health endpoints and the OpenAPI docs. Everything else under /api/v1 is
+# guarded here, app-wide, so a new route cannot be left open by forgetting
+# a per-route dependency (B3). WebSocket handshakes are not http requests
+# and run their own require_agent_token_ws check in the endpoint.
+_PUBLIC_PATHS = frozenset({
+    "/", "/health", "/api/v1/health",
+    "/openapi.json", "/docs", "/docs/oauth2-redirect", "/redoc",
+})
+
+
+@app.middleware("http")
+async def _require_token(request: Request, call_next):  # type: ignore[no-untyped-def]
+    from labforge_core.api.security import authorize_token
+
+    path = request.url.path
+    if (
+        request.method != "OPTIONS"
+        and path.startswith(API_PREFIX)
+        and path not in _PUBLIC_PATHS
+    ):
+        try:
+            authorize_token(request.method, path, request.headers.get("authorization"))
+        except HTTPException as exc:
+            return JSONResponse(
+                status_code=exc.status_code,
+                content=exc.detail if isinstance(exc.detail, dict) else {"detail": exc.detail},
+                headers=exc.headers or None,
+            )
     return await call_next(request)
 
 
