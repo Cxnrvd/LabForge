@@ -1809,12 +1809,61 @@ Enable-NetFirewallRule -DisplayGroup "Remote Desktop"
     ),
     "domain-joined": _pwsh(
         "domain-joined",
-        "Marker — actual domain join is the DC's job",
-        '# domain-joined: run `Add-Computer -DomainName labforge.local -Restart` after the DC is up.' + "\n",
+        "Point DNS at the lab DC, wait for the domain, then Add-Computer + reboot",
+        r"""
+{%- set dc = (topology.nodes | selectattr("type.value", "equalto", "domain_controller") | list) -%}
+{%- if dc -%}
+# Resolve the domain controller from the topology: first node of type
+# domain_controller wins. The DC's IP is what we point DNS at; its admin
+# password is what Add-Computer authenticates with.
+$dcIp     = {{ dc[0].config.ip | ps_q }}
+$dcAdmin  = "LABFORGE\\" + {{ dc[0].config.credentials.username | ps_q }}
+$dcPw     = {{ dc[0].config.credentials.password | ps_q }}
+
+# Point the primary adapter at the DC for DNS so _ldap._tcp.labforge.local
+# resolves. Vagrant renames the first NIC; we pick the first Up one.
+$nic = Get-NetAdapter -Physical | Where-Object { $_.Status -eq 'Up' } | Select-Object -First 1
+if ($nic) {
+    Set-DnsClientServerAddress -InterfaceIndex $nic.ifIndex -ServerAddresses $dcIp
+}
+
+# Wait up to 15 min for the DC to publish AD's SRV record. The DC reboots
+# once after promotion before AD answers; Resolve-DnsName failing is the
+# signal it is still coming up, not a hard error. 15 min covers a cold
+# Windows Server 2019 first boot + DCPROMO + reboot on CI.
+$deadline = (Get-Date).AddMinutes(15)
+$seen = $false
+while ((Get-Date) -lt $deadline) {
+    try {
+        $r = Resolve-DnsName -Type SRV "_ldap._tcp.labforge.local" -Server $dcIp -ErrorAction Stop
+        if ($r) { $seen = $true; break }
+    } catch { Start-Sleep -Seconds 10 }
+}
+if (-not $seen) {
+    throw "domain-joined: timed out waiting for _ldap._tcp.labforge.local from $dcIp"
+}
+
+$cs = Get-CimInstance Win32_ComputerSystem
+if (-not $cs.PartOfDomain -or $cs.Domain -ne "labforge.local") {
+    $securePw = ConvertTo-SecureString $dcPw -AsPlainText -Force
+    $cred     = New-Object System.Management.Automation.PSCredential($dcAdmin, $securePw)
+    Add-Computer -DomainName "labforge.local" -Credential $cred -Force -ErrorAction Stop
+
+    # Reboot under our own schedule, outside the WinRM round trip, so the
+    # provisioner exits cleanly before the box drops. 30s gives Vagrant time
+    # to see exit code 0; the WinRM retry_limit then covers reconnecting
+    # after the reboot.
+    shutdown /r /t 30 /c "LabForge: joined labforge.local; rebooting to activate."
+}
+{%- else -%}
+# No domain_controller node in this topology; domain-joined is a no-op.
+Write-Host "domain-joined: no domain_controller node found; skipping."
+{%- endif %}
+""",
     ),
     "AD-Domain-Services": _pwsh(
         "AD-Domain-Services",
-        "AD DS + DNS + first-forest promotion",
+        "AD DS + DNS + first-forest promotion; creates each workstation's user after reboot",
         r"""
 $features = Get-WindowsFeature AD-Domain-Services, DNS
 if (-not ($features | Where-Object Installed)) {
@@ -1822,6 +1871,41 @@ if (-not ($features | Where-Object Installed)) {
 }
 $existing = (Get-CimInstance Win32_ComputerSystem).Domain
 if ($existing -ne "labforge.local") {
+    # The post-reboot stage creates the lab's users, tags a sentinel the
+    # smoke can read, and unregisters itself. Write it to disk before the
+    # reboot so the scheduled task finds it.
+    $stage2 = @'
+Start-Transcript -Path C:\Labforge\ad-stage2.log -Append | Out-Null
+$deadline = (Get-Date).AddMinutes(15)
+while ((Get-Date) -lt $deadline) {
+    try { Get-ADDomain -ErrorAction Stop | Out-Null; break }
+    catch { Start-Sleep -Seconds 10 }
+}
+$users = @(
+{%- set workstations = (topology.nodes | selectattr("type.value", "equalto", "workstation") | list) %}
+{%- for ws in workstations %}
+    @{ Name = {{ ws.config.credentials.username | ps_q }}; Pass = {{ ws.config.credentials.password | ps_q }}; Display = {{ (ws.config.credentials.username | capitalize) | ps_q }} }{% if not loop.last %},{% endif %}
+{%- endfor %}
+)
+foreach ($u in $users) {
+    if (-not (Get-ADUser -Filter "SamAccountName -eq '$($u.Name)'" -ErrorAction SilentlyContinue)) {
+        New-ADUser -Name $u.Display -SamAccountName $u.Name `
+            -AccountPassword (ConvertTo-SecureString $u.Pass -AsPlainText -Force) `
+            -Enabled $true -PasswordNeverExpires $true
+    }
+}
+New-Item C:\Labforge\ad-ready.flag -ItemType File -Force | Out-Null
+Unregister-ScheduledTask -TaskName "LabForgeADStage2" -Confirm:$false
+Stop-Transcript | Out-Null
+'@
+    if (-not (Test-Path C:\Labforge)) { New-Item -ItemType Directory -Path C:\Labforge | Out-Null }
+    Set-Content -Path C:\Labforge\ad-stage2.ps1 -Value $stage2 -Force
+
+    $action    = New-ScheduledTaskAction    -Execute "powershell.exe" -Argument "-ExecutionPolicy Bypass -NoProfile -File C:\Labforge\ad-stage2.ps1"
+    $trigger   = New-ScheduledTaskTrigger   -AtStartup
+    $principal = New-ScheduledTaskPrincipal -UserId "SYSTEM" -LogonType ServiceAccount -RunLevel Highest
+    Register-ScheduledTask -TaskName "LabForgeADStage2" -Action $action -Trigger $trigger -Principal $principal -Force | Out-Null
+
     $dsrm = ConvertTo-SecureString {{ node.config.credentials.password | ps_q }} -AsPlainText -Force
     Import-Module ADDSDeployment
     Install-ADDSForest `
@@ -1831,6 +1915,11 @@ if ($existing -ne "labforge.local") {
         -SafeModeAdministratorPassword $dsrm `
         -Force `
         -NoRebootOnCompletion
+
+    # The install queued its own reboot; do it now, under our schedule, so
+    # the provisioner process exits cleanly first. The scheduled task above
+    # runs at next boot and finishes the promotion by creating the users.
+    shutdown /r /t 30 /c "LabForge: AD DS promotion complete; rebooting to activate."
 }
 """,
     ),
