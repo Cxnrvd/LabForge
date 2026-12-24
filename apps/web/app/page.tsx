@@ -159,6 +159,8 @@ export default function Home(): React.ReactElement {
     })),
   });
   const starters = [...(templatesQ.data ?? [])]
+    // Smoke-test templates are build-health fixtures, not labs to start from.
+    .filter((t) => !(t.category ?? "").toLowerCase().includes("smoke"))
     .sort(
       (a, b) =>
         (a.difficulty === "beginner" ? 0 : 1) -

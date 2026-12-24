@@ -84,4 +84,5 @@ jobs:
       - run: pnpm -F @labforge/schema build
       - run: pnpm typecheck
       - run: pnpm lint
+      - run: pnpm test:web
       - run: pnpm build:web

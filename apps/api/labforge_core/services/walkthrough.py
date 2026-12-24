@@ -15,11 +15,13 @@ hand.
 
 from __future__ import annotations
 
+import contextlib
 import os
 import re
 import subprocess
+import sys
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -49,7 +51,7 @@ def _append_custody(
         evidence.mkdir(exist_ok=True)
         chain = evidence / "chain.txt"
         line = (
-            f"{datetime.now(timezone.utc).isoformat(timespec='seconds')}"
+            f"{datetime.now(UTC).isoformat(timespec='seconds')}"
             f" stage={stage_index + 1} step={step_index + 1}"
             f" verdict={'pass' if result.ok else 'fail'}"
             f" title={step.title!r}"
@@ -108,10 +110,8 @@ def _docker_exec(workspace: Path, node: str, argv: list[str], timeout: int = 20)
         stdout, stderr = proc.communicate(timeout=timeout)
     except subprocess.TimeoutExpired as exc:
         _kill_tree(proc)
-        try:
+        with contextlib.suppress(subprocess.TimeoutExpired):
             proc.communicate(timeout=5)
-        except subprocess.TimeoutExpired:
-            pass
         raise _ExecTimeout(f"docker compose exec {node} timed out after {timeout}s") from exc
     return subprocess.CompletedProcess(cmd, proc.returncode, stdout or "", stderr or "")
 
@@ -122,7 +122,7 @@ def _kill_tree(proc: subprocess.Popen) -> None:
     if proc.poll() is not None:
         return
     try:
-        if os.name == "nt":
+        if sys.platform == "win32":
             # CTRL_BREAK the group first so docker-compose.exe gets a chance to tear its
             # child container exec down cleanly, then taskkill to reap any survivor.
             import signal as _sig
