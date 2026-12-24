@@ -89,3 +89,23 @@ def test_headline_is_the_most_honest_level_reached_anywhere():
     assert role_fidelity.headline_fidelity({"linux": role_fidelity.LABEL_ONLY, "windows": role_fidelity.REAL}) == role_fidelity.REAL
     assert role_fidelity.headline_fidelity({"linux": role_fidelity.STAND_IN, "docker": role_fidelity.REAL}) == role_fidelity.REAL
     assert role_fidelity.headline_fidelity({"docker": role_fidelity.STAND_IN}) == role_fidelity.STAND_IN
+
+
+# Retest item 5: the C2 and fake-internet roles run a teaching substitute, not
+# the real thing, so they must read stand-in; caldera-lite is a genuine Caldera
+# source build and stays real; the splunk role must say it is the Universal
+# Forwarder so nobody reads it as full Splunk.
+def test_benign_c2_and_fakenet_are_stand_ins():
+    assert _by_system("benign-c2")["docker"] == role_fidelity.STAND_IN
+    assert _by_system("fakenet")["docker"] == role_fidelity.STAND_IN
+
+
+def test_caldera_lite_is_real():
+    assert _by_system("caldera-lite")["docker"] == role_fidelity.REAL
+
+
+def test_splunk_role_says_universal_forwarder():
+    for table in (role_installers.LINUX_INSTALLERS, role_installers.WINDOWS_INSTALLERS):
+        snip = table.get("splunk")
+        assert snip is not None
+        assert "universal forwarder" in snip.description.lower(), snip.description
