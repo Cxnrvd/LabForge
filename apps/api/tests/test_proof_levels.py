@@ -9,7 +9,8 @@ pack checks never exploit, so the ceiling here is version_confirmed.
 from __future__ import annotations
 
 from labforge_core.packs.model import VerifyCheck
-from labforge_core.services import proof
+from labforge_core.services import pack_verify, proof
+from labforge_core.services.template_loader import get_template
 
 PACKS = {"web": [{"id": "p-web"}], "db": [{"id": "p-db"}]}
 
@@ -116,3 +117,48 @@ def test_every_pack_version_confirmed_on_every_machine_is_proven():
     r = proof.build(health={"services": [{"service": "web", "status": "ready", "message": "Ready"}]},
                     verify=verify, packs={"web": [{"id": "p-web"}, {"id": "p-extra"}]}, levels=levels)
     assert r["verdict"] == "proven"
+
+
+# Retest (regression from 5506850): proof.build read p["id"], but the rows
+# pack_summary() actually hands it key the id as "pack_id". With real data the
+# machine's pack list was a stringified dict that never matched the graded
+# pack ids, so "proven" could never happen. These two build their packs and
+# levels the real way instead of by hand, so the key mismatch fails the test.
+def _real_lab(cve: str):
+    """A one-vuln Docker topology plus the packs/levels/all-pass verify the
+    real services produce for it, so the data shape matches the running app."""
+    topo = get_template("cve-lab-log4shell")
+    topo = topo.model_validate(topo.model_dump())  # a fresh copy to mutate
+    for n in topo.nodes:
+        if n.config.cves:
+            n.config.cves = [cve]
+    packs = {h: rows for h, rows in pack_verify.pack_summary(topo).items() if rows}
+    levels = pack_verify.check_level_map(topo)
+    hosts = {}
+    for h, rows in packs.items():
+        checks = [{"pack": row["pack_id"], "check": cn, "status": "ok"}
+                  for row in rows for cn in row["check_names"]]
+        hosts[h] = {"status": "ok", "checks": checks, "error": None}
+    verify = {"hosts": hosts}
+    health = {"services": [{"service": h, "status": "ready", "message": "Ready"} for h in packs]}
+    return health, verify, packs, levels
+
+
+def test_real_pack_summary_shape_with_a_version_check_is_proven():
+    # GNU Bash Shellshock (vulhub-bash-cve-2014-6271) ships a version_confirmed
+    # check, so a lab where every check passes must read "proven".
+    health, verify, packs, levels = _real_lab("CVE-2014-6271")
+    r = proof.build(health=health, verify=verify, packs=packs, levels=levels)
+    assert r["verdict"] == "proven", r["summary"]
+    m = next(x for x in r["machines"] if x["packs"])
+    # The machine's pack list is the real id, not a stringified dict.
+    assert m["packs"] == ["vulhub-bash-cve-2014-6271"]
+
+
+def test_real_pack_summary_shape_with_a_port_only_pack_is_partly():
+    # 1Panel (vulhub-1panel-cve-2024-39907) ships only a tcp check, so even with
+    # every check passing the best evidence is an open port: "partly".
+    health, verify, packs, levels = _real_lab("CVE-2024-39907")
+    r = proof.build(health=health, verify=verify, packs=packs, levels=levels)
+    assert r["verdict"] == "partly", r["summary"]
+    assert "port is open" in r["summary"]
