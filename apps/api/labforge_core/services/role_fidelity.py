@@ -32,6 +32,11 @@ LABEL_ONLY = "label-only"
 #: orion-standin is a hand-built SolarWinds Orion stand-in (its name says so).
 _STAND_IN: frozenset[str] = frozenset({
     "pfsense", "opnsense", "pfsense-emulator", "openwrt", "orion-standin",
+    # benign-c2 is a toy Python HTTP server the victim beacons to, not a real
+    # C2 framework (its own note calls it a "Teaching C2 stand-in"). fakenet is
+    # a minimal DNS-sinkhole + HTTP logger standing in for a real fake-internet
+    # appliance (FakeNet-NG / INetSim): a real reachable service, not that tool.
+    "benign-c2", "fakenet",
 })
 
 #: A few roles are honest on one platform and a substitute on another, so the
