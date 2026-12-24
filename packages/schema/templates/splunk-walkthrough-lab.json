@@ -6,6 +6,7 @@
   "description": "A smaller Splunk-first lab: one Splunk Enterprise node, one Linux victim with a Universal Forwarder sidecar, and a Kali attacker. Walkthrough mode: run the brute-force + foothold + file-drop chain, then open Splunk Web and watch the same events land under the main index.",
   "network_cidr": "10.90.0.0/24",
   "provider": "docker",
+  "siem": "splunk",
   "version": "1.0",
   "nodes": [
     {
@@ -45,24 +46,6 @@
       }
     },
     {
-      "id": "forwarder",
-      "type": "server",
-      "label": "Splunk Universal Forwarder",
-      "position": {"x": 120, "y": -120},
-      "config": {
-        "os": "ubuntu_2204",
-        "ip": "10.90.0.21",
-        "hostname": "forwarder",
-        "cves": [],
-        "roles": ["splunk-forwarder"],
-        "memory_mb": 512,
-        "cpus": 1,
-        "credentials": {"username": "admin", "password": "LabForge!2026"},
-        "vlan": null,
-        "gateway": "10.90.0.1"
-      }
-    },
-    {
       "id": "attacker",
       "type": "server",
       "label": "Attacker",
@@ -83,8 +66,7 @@
     }
   ],
   "edges": [
-    {"id": "attacker-to-victim", "source": "attacker", "target": "victim", "rule": "allow"},
-    {"id": "forwarder-to-splunk", "source": "forwarder", "target": "splunk", "rule": "allow"}
+    {"id": "attacker-to-victim", "source": "attacker", "target": "victim", "rule": "allow"}
   ],
   "story": {
     "slug": "splunk-walkthrough",
@@ -93,7 +75,7 @@
     "source_title": "LabForge Splunk integration demo",
     "authors": [],
     "prerequisites": [
-      "Lab is Running (splunk, victim, forwarder, attacker all healthy)",
+      "Lab is Running (splunk, victim, attacker all healthy; victim-shipper sidecar auto-injected by siem=splunk)",
       "You can docker-exec into the attacker and the victim",
       "Splunk Web reachable at http://<host>:8000 (admin / the node's credentials.password)"
     ],
@@ -157,10 +139,10 @@
           {
             "title": "Confirm the receiver is listening",
             "body": "From inside the Splunk node confirm the forwarder receiver (9997), management (8089) and Web (8000) sockets are up.",
-            "command": "ss -tln | grep -E '8000|8088|8089|9997' || true",
+            "command": "awk 'BEGIN{for(p in ports)delete ports[p]} /:/{split($2,a,\":\"); printf \"%d\\n\", strtonum(\"0x\"a[2])}' /proc/net/tcp /proc/net/tcp6 2>/dev/null | sort -u | grep -E '^(8000|8088|8089|9997)$' | tee /tmp/splunk-ports.out",
             "on_node": "splunk",
-            "verify": {"kind": "exec", "command": "ss -tln 2>&1 | grep -E '9997'", "on_node": "splunk"},
-            "hint": "If 9997 is not listening, splunk-enterprise has not finished first boot; wait 2-3 min and retry. First boot pulls ~800 MB."
+            "verify": {"kind": "exec", "command": "grep -q '^9997$' /tmp/splunk-ports.out", "on_node": "splunk"},
+            "hint": "ss is not in splunk/splunk:9.3; the check parses /proc/net/tcp. If 9997 is not listening, splunk-enterprise has not finished first boot; wait 2-3 min and retry. First boot pulls ~800 MB."
           },
           {
             "title": "Search the REST API for an auth.log event",

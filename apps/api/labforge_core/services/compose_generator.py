@@ -858,7 +858,7 @@ def render(
                 password = victim_password_by_host.get(victim_host, "LabForge!2026")
                 if siem_pick == "splunk":
                     sidecar_service = {
-                        "image": "splunk/universalforwarder:9.3",
+                        "image": "splunk/universalforwarder:9.3.2",
                         "hostname": sidecar_host,
                         "environment": {
                             "SPLUNK_START_ARGS": "--accept-license",
