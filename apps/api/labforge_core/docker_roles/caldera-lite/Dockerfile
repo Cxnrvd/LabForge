@@ -13,20 +13,28 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /opt
-# manx is required even when we trim the plugin list: caldera's core `contact_tcp.py`
-# imports `plugins.manx.app.c_session` unconditionally, so a container without manx
-# crash-loops at startup with ModuleNotFoundError. We still skip stockpile/atomic/
-# training/emu/mock/caltack — those are the slow compile.
+# Caldera's app_svc.load_plugins aborts the server start with
+# "Problem locating the <name> plugin. Ensure code base was cloned recursively"
+# the first time any plugin in default.yml does not exist on disk, even if we
+# would have skipped compiling it. Rather than keep chasing (manx, then
+# gameboard, then the next one...), fetch every plugin submodule shallowly.
+# The "lite" in the name is still earned by trimming the active plugin list
+# below: only access+sandcat+manx are loaded, so stockpile/atomic/training/
+# emu/caltack never compile. The extra plugin checkouts add disk but no
+# first-boot time.
 RUN git clone --depth 1 --branch ${CALDERA_REF} https://github.com/mitre/caldera.git \
     && cd caldera \
-    && git submodule update --init --depth 1 plugins/access plugins/sandcat plugins/manx
+    && git submodule update --init --depth 1 --recommend-shallow
 
 WORKDIR /opt/caldera
 RUN pip install --no-cache-dir -r requirements.txt
 
-# Strip the plugin list in the shipped default.yml to just the three plugins whose
-# submodules we fetched. server.py reads this at first boot and skips any plugin that
-# is not listed, so stockpile, atomic, training, emu, mock and caltack never compile.
+# Trim the active plugin list in the shipped default.yml to just the three
+# plugins we want running. app_svc still walks every entry in `plugins:` at
+# startup and requires each referenced directory to exist (which the clone
+# above guarantees), then only INITIALISES the ones listed here. So the
+# directories stay on disk but stockpile, atomic, training, emu, mock,
+# caltack, gameboard, etc. never load.
 RUN python3 -c "import yaml, pathlib; p=pathlib.Path('conf/default.yml'); d=yaml.safe_load(p.read_text()); d['plugins']=['access','sandcat','manx']; p.write_text(yaml.safe_dump(d))"
 
 EXPOSE 8888
