@@ -454,13 +454,14 @@ _ROLES: tuple[DockerRole, ...] = (
         ports=(8888,),
         # The :latest image writes its own random red/blue credentials into conf/local.yml
         # at first boot and ignores CALDERA_PASSWORD, so there is nothing to set here.
+        # Socket probe: Caldera's login flow returns 401 before magma redirects
+        # wire up on first boot, and a urllib.request.urlopen check would raise
+        # HTTPError on that and never pass (same bug caldera-lite had). The
+        # honest question here is "is :8888 accepting?". Budget 180 + 120*10 =
+        # 21 min matches the per-role pytest-timeout(1500) cap below with room.
         healthcheck=_hc(
-            "python3 -c 'import urllib.request,sys; sys.exit(0 if urllib.request.urlopen(\"http://127.0.0.1:8888/\", timeout=2).status < 500 else 1)'",
-            # mitre/caldera:latest compiles its plugins on first boot and has been seen
-            # running one CPU at 100% for 10+ min without binding 8888 on constrained
-            # hosts. Give it a 30 min grace window and widen retries so a slow box does
-            # not trip the lab into 'failed' before the server is listening.
-            interval=15, retries=240, start=300,
+            "python3 -c 'import socket; socket.create_connection((\"127.0.0.1\", 8888), 2).close()'",
+            interval=10, retries=120, start=180,
         ),
         note="Open http://<host>:8888 to reach the UI. Credentials are generated at first "
              "boot: read them with `docker logs <container> | grep -iE \"red|blue\"`. First "
@@ -522,9 +523,15 @@ _ROLES: tuple[DockerRole, ...] = (
             "SPLUNK_FORWARD_SERVER_ARGS": "-method clone",
         },
         volumes=("/var/log:/host/var/log:ro",),
+        # splunk/universalforwarder boots via ansible (set_splunk_secret,
+        # enable_admin_auth, user-seed.conf, configure_mgmt_port, start_splunk)
+        # and typically needs 5-7 min on CI before `splunk status` reports
+        # splunkd running. Old 60 + 20*15 = 360s window expired mid-ansible and
+        # the smoke caught the container in a restart loop. 120 + 50*15 = 870s
+        # is honest for CI and still fits the per-role pytest-timeout(1500).
         healthcheck=_hc(
             "/opt/splunkforwarder/bin/splunk status --accept-license --answer-yes | grep -q 'splunkd is running'",
-            interval=15, retries=20, start=60,
+            interval=15, retries=50, start=120,
         ),
         depends_on=("splunk-enterprise",),
         note="Universal Forwarder sidecar: ships /var/log to splunk-enterprise:9997. Deploy "
