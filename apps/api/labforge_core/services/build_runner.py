@@ -371,6 +371,14 @@ def _spawn_build(workspace: Path, argv: list[str], *, banner: str, env_extra: di
     shim.write_text(_BUILD_SHIM, encoding="utf-8")
 
     env = {**os.environ, **(env_extra or {})}
+    # Force the shim and every Python/UV child inside it to UTF-8 on Windows.
+    # Without this, a Windows build can crash while Vagrant prints a non-ASCII
+    # byte (pip/netexec progress, a locale string, a box message): the shim's
+    # own sys.stdout wraps the inherited file handle with the OS ANSI codepage
+    # (cp1252), and decoding anything that isn't valid cp1252 raises
+    # UnicodeDecodeError and kills the whole build.
+    env.setdefault("PYTHONUTF8", "1")
+    env.setdefault("PYTHONIOENCODING", "utf-8")
 
     proc = subprocess.Popen(
         [sys.executable, str(shim), str(workspace), json.dumps(argv)],
