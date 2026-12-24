@@ -5,7 +5,7 @@ LABEL org.opencontainers.image.title="labforge analyst-workstation" \
 
 RUN apt-get update \
     && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-       jq ripgrep python3 curl ca-certificates less gawk bsdextrautils nano procps \
+       jq ripgrep python3 curl ca-certificates less gawk bsdextrautils nano procps bind9-dnsutils \
     && rm -rf /var/lib/apt/lists/*
 
 COPY esq /usr/local/bin/esq
