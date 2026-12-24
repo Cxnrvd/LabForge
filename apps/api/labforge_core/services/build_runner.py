@@ -284,8 +284,22 @@ def _write_docker_bundle(
         private_key, public = lab_gateway.generate_keypair()
         own_machine = own_machine.model_copy(update={"public_key": public})
     try:
+        # Avoid colliding with ports another LabForge lab is already publishing.
+        # host_port_free alone can miss the conflict (docker-proxy SO_REUSEADDR
+        # on Linux, vpnkit forwarding on Docker Desktop) and docker then refuses
+        # the second lab with "Bind for 127.0.0.1:80 failed: port is already
+        # allocated". _labforge_published_ports reads docker ps for containers
+        # labelled labforge.managed=true, so the picker skips those too.
+        from labforge_core.services import preflight
+        reserved = preflight._labforge_published_ports()
+
+        def _port_free(port: int) -> bool:
+            if port in reserved:
+                return False
+            return host_port_free(port)
+
         files, artifacts = build_bundle(
-            topology, publish=publish, project=project, port_free=host_port_free, own_machine=own_machine
+            topology, publish=publish, project=project, port_free=_port_free, own_machine=own_machine
         )
     except lab_gateway.GatewayError as exc:
         raise BuildPrereqError(str(exc), "gateway_invalid") from exc
