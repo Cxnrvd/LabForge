@@ -223,7 +223,9 @@ def test_dfir_lab_splunk_and_telecom_ad_rts_firewall_now_have_real_installers():
     fw_node = next(n for n in telecom.nodes if n.config.hostname == "fw01")
     assert fw_node.config.roles == ["pfsense-emulator"]
     telecom_artifacts = generate_artifacts(telecom)
-    assert telecom_artifacts.warnings == []
+    # fw01 resolves to the real nftables stand-in now, so nothing warns about it. (The DNS
+    # role on other nodes is label-only and warns on purpose now — that is C-a, not this bug.)
+    assert not any("fw01" in w or "pfsense" in w for w in telecom_artifacts.warnings)
     assert "nftables" in telecom_artifacts.provisioner_scripts["provision_fw01.sh"]
 
 

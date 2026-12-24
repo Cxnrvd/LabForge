@@ -1588,6 +1588,7 @@ export interface AuditPayload {
   actions: Array<{ id: string; label: string }>;
 }
 
+export type RoleFidelity = "real" | "stand-in" | "label-only";
 export interface RoleCard {
   id: string;
   name: string;
@@ -1596,6 +1597,8 @@ export interface RoleCard {
   source: string;
   description: string;
   templates: number;
+  /** How honestly the role delivers what its name claims (C-a). */
+  fidelity: RoleFidelity;
 }
 export interface RolesPayload {
   roles: RoleCard[];

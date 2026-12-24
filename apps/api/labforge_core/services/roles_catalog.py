@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from labforge_core.provisioners import role_installers
-from labforge_core.services import docker_roles, role_files
+from labforge_core.services import docker_roles, role_fidelity, role_files
 from labforge_core.services.template_loader import list_templates
 
 _CATEGORY_IDS = {
@@ -52,6 +52,9 @@ def list_roles() -> dict[str, Any]:
             "source": "Folder" if custom else "Built-in",
             "description": (custom["description"] if custom else (snippet.description if snippet else "")),
             "templates": len(used.get(rid, [])),
+            "fidelity": role_fidelity.fidelity_of(
+                rid, snippet.script if snippet else None, is_docker=rid in docker_roles.DOCKER_ROLES
+            ),
         })
     return {"roles": out, "categories": role_files.CATEGORIES, "problems": problems, "folder": str(role_files.roles_dirs()[0])}
 

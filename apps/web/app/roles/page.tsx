@@ -16,10 +16,25 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { notify } from "@/components/ui/toaster";
-import { api, type ApiError, type RoleCard } from "@/lib/api/client";
+import { api, type ApiError, type RoleCard, type RoleFidelity } from "@/lib/api/client";
 
 const OS_LABEL: Record<string, string> = { linux: "Linux", windows: "Windows", docker: "Docker" };
 const sel = "h-9 rounded-md border border-line bg-bg-1 px-2 text-sm";
+
+const FIDELITY: Record<RoleFidelity, { label: string; title: string; className: string }> = {
+  real: { label: "Real", title: "Installs and runs the genuine software this role names.", className: "border-ok/40 text-ok" },
+  "stand-in": { label: "Stand-in", title: "Runs a substitute for the named product: real and reachable, but not that product.", className: "border-warn/40 text-warn" },
+  "label-only": { label: "Label only", title: "Installs nothing. The node is tagged for CVE matching but no software is present.", className: "border-danger/40 text-danger" },
+};
+
+function FidelityBadge({ fidelity }: { fidelity: RoleFidelity }): React.ReactElement {
+  const f = FIDELITY[fidelity] ?? FIDELITY.real;
+  return (
+    <span title={f.title} className={`rounded-full border px-1.5 py-0.5 text-[10px] font-medium ${f.className}`}>
+      {f.label}
+    </span>
+  );
+}
 
 export default function RolesPage(): React.ReactElement {
   const qc = useQueryClient();
@@ -58,7 +73,7 @@ export default function RolesPage(): React.ReactElement {
           {roles.map((r: RoleCard) => (
             <li key={r.id}>
               <button type="button" onClick={() => { setOpen(r.id); setTab("overview"); }} className="h-full w-full rounded-xl border border-line bg-elev p-4 text-left hover:border-info focus-visible:outline focus-visible:outline-2">
-                <span className="flex items-center gap-2"><span className="font-medium">{r.name}</span><Chip>{r.category}</Chip></span>
+                <span className="flex items-center gap-2"><span className="font-medium">{r.name}</span><Chip>{r.category}</Chip><FidelityBadge fidelity={r.fidelity} /></span>
                 <span className="mt-1 block font-mono text-[11px] text-muted-foreground">{r.id}</span>
                 <span className="mt-2 block text-xs text-muted-foreground">{r.description || "No description yet."}</span>
                 <span className="mt-3 flex flex-wrap gap-1 text-[11px]">{r.systems.map((s) => <Chip key={s}>{OS_LABEL[s] ?? s}</Chip>)}<Chip>{r.source}</Chip>{r.templates > 0 && <Chip>{r.templates} template{r.templates === 1 ? "" : "s"}</Chip>}</span>
