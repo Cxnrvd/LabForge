@@ -716,10 +716,37 @@ def _vagrant_teardown(workspace: Path) -> str | None:
         return "vagrant destroy timed out after 10 minutes"
     except OSError as exc:
         return f"could not run vagrant: {exc}"
-    if proc.returncode != 0:
-        tail = (proc.stderr or proc.stdout).strip().splitlines()[-3:]
-        return f"vagrant destroy exited {proc.returncode}: {' | '.join(tail)}"
-    return None
+    if proc.returncode == 0:
+        return None
+    # A killed `VBoxManage import` (slow disk, user interrupt) leaves vagrant
+    # with partial state: `destroy -f` exits non-zero even though there is no
+    # live VM to remove. Ask vagrant what it thinks is running; if every
+    # machine is `not_created`, teardown is effectively complete.
+    if _vagrant_has_no_live_machines(workspace):
+        return None
+    tail = (proc.stderr or proc.stdout).strip().splitlines()[-3:]
+    return f"vagrant destroy exited {proc.returncode}: {' | '.join(tail)}"
+
+
+def _vagrant_has_no_live_machines(workspace: Path) -> bool:
+    """True when `vagrant status` reports no machine in a created state."""
+    try:
+        status = _run_killtree(
+            ["vagrant", "status", "--machine-readable"], cwd=str(workspace), timeout=60
+        )
+    except (subprocess.TimeoutExpired, OSError):
+        return False
+    if status.returncode != 0:
+        return False
+    # Machine-readable lines look like: TS,<name>,state,<value>
+    # A machine that is gone shows state `not_created`. Anything else (running,
+    # poweroff, aborted, saved, stopped) means there is still something to clean.
+    live_states = {"running", "poweroff", "aborted", "saved", "stopped", "suspended"}
+    for line in (status.stdout or "").splitlines():
+        parts = line.split(",", 3)
+        if len(parts) >= 4 and parts[2] == "state" and parts[3] in live_states:
+            return False
+    return True
 
 
 # Services the webinar dashboard's live-log tab is allowed to tail inside a
