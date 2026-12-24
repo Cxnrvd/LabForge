@@ -19,6 +19,7 @@ RUN apt-get update \
        dnsrecon \
        sshpass \
        openssh-client \
+       smbclient \
        netcat-openbsd \
        ca-certificates \
        curl \
