@@ -1,5 +1,5 @@
 {
-  "category": "Network defence",
+  "category": "Smoke tests",
   "difficulty": "beginner",
   "id": "network-standin-smoke-lab",
   "name": "pfSense stand-in smoke test (Docker)",
@@ -12,16 +12,24 @@
       "id": "fw",
       "type": "router",
       "label": "pfSense stand-in",
-      "position": {"x": -120, "y": 0},
+      "position": {
+        "x": -120,
+        "y": 0
+      },
       "config": {
         "os": "ubuntu_2204",
         "ip": "10.71.0.2",
         "hostname": "fw",
         "cves": [],
-        "roles": ["pfsense"],
+        "roles": [
+          "pfsense"
+        ],
         "memory_mb": 384,
         "cpus": 1,
-        "credentials": {"username": "root", "password": "LabForge!2026"},
+        "credentials": {
+          "username": "root",
+          "password": "LabForge!2026"
+        },
         "vlan": null,
         "gateway": null
       }
@@ -30,23 +38,38 @@
       "id": "client",
       "type": "workstation",
       "label": "LAN client",
-      "position": {"x": 120, "y": 0},
+      "position": {
+        "x": 120,
+        "y": 0
+      },
       "config": {
         "os": "ubuntu_2204",
         "ip": "10.71.0.20",
         "hostname": "client",
         "cves": [],
-        "roles": ["analyst-workstation"],
+        "roles": [
+          "analyst-workstation"
+        ],
         "memory_mb": 384,
         "cpus": 1,
-        "credentials": {"username": "analyst", "password": "LabForge!2026"},
+        "credentials": {
+          "username": "analyst",
+          "password": "LabForge!2026"
+        },
         "vlan": null,
         "gateway": "10.71.0.2"
       }
     }
   ],
   "edges": [
-    {"id": "e1", "source": "client", "target": "fw", "protocol": "udp", "port": 53, "label": "DNS through dnsmasq"}
+    {
+      "id": "e1",
+      "source": "client",
+      "target": "fw",
+      "protocol": "udp",
+      "port": 53,
+      "label": "DNS through dnsmasq"
+    }
   ],
   "story": {
     "slug": "network-standin-smoke",
@@ -65,19 +88,29 @@
         "narrative": "The role's command enables net.ipv4.ip_forward via sysctl. Confirm the kernel sees it.",
         "techniques": [],
         "detect_hint": "A stand-in whose sysctl is zero forwards nothing; the client will fail S2 even if dnsmasq answers.",
-        "expect": ["net.ipv4.ip_forward is 1 in the fw container"],
+        "expect": [
+          "net.ipv4.ip_forward is 1 in the fw container"
+        ],
         "steps": [
           {
             "title": "Check the sysctl",
             "body": "Read net.ipv4.ip_forward on the fw node and keep the output.",
             "command": "cat /proc/sys/net/ipv4/ip_forward | tee /tmp/fw-forward.out",
             "on_node": "fw",
-            "verify": {"kind": "exec", "command": "grep -q '^1$' /tmp/fw-forward.out", "on_node": "fw"},
+            "verify": {
+              "kind": "exec",
+              "command": "grep -q '^1$' /tmp/fw-forward.out",
+              "on_node": "fw"
+            },
             "hint": "The image does not ship procps/sysctl; this reads /proc directly. If the value is 0, the role did not launch with net.ipv4.ip_forward in sysctls; look at the role definition in docker_roles.py."
           }
         ],
         "artefacts": [
-          {"path": "/tmp/fw-forward.out", "on_node": "fw", "description": "net.ipv4.ip_forward reading"}
+          {
+            "path": "/tmp/fw-forward.out",
+            "on_node": "fw",
+            "description": "net.ipv4.ip_forward reading"
+          }
         ]
       },
       {
@@ -86,19 +119,29 @@
         "narrative": "dnsmasq is the role's one service. From the client, resolve a name it has never heard before (through fw:53) and confirm we got an answer from fw itself.",
         "techniques": [],
         "detect_hint": "A DNS timeout here means dnsmasq is not bound to :53; `docker logs fw` has the dnsmasq startup line.",
-        "expect": ["host -t A anything.example resolves through fw"],
+        "expect": [
+          "host -t A anything.example resolves through fw"
+        ],
         "steps": [
           {
             "title": "dig through fw",
             "body": "Ask fw to resolve a hostname and tee the answer. dnsmasq without a /etc/hosts entry still returns a SERVFAIL rather than a timeout, which is enough to prove it is up.",
             "command": "dig @fw lab.internal +time=3 +tries=1 +short 2>&1; echo \"rcode=$?\" ; dig @fw lab.internal +time=3 +tries=1 +noall +comments | tee /tmp/client-dns.out",
             "on_node": "client",
-            "verify": {"kind": "exec", "command": "grep -qE 'status: (NOERROR|SERVFAIL|NXDOMAIN)' /tmp/client-dns.out", "on_node": "client"},
+            "verify": {
+              "kind": "exec",
+              "command": "grep -qE 'status: (NOERROR|SERVFAIL|NXDOMAIN)' /tmp/client-dns.out",
+              "on_node": "client"
+            },
             "hint": "A missing dig means bind9-dnsutils is not on the client; analyst-workstation ships it. If the whole query times out, dnsmasq is not listening; `ss -lun sport = :53` on fw."
           }
         ],
         "artefacts": [
-          {"path": "/tmp/client-dns.out", "on_node": "client", "description": "Raw dig output against the stand-in"}
+          {
+            "path": "/tmp/client-dns.out",
+            "on_node": "client",
+            "description": "Raw dig output against the stand-in"
+          }
         ]
       }
     ]

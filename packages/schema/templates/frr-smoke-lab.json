@@ -1,5 +1,5 @@
 {
-  "category": "Network defence",
+  "category": "Smoke tests",
   "difficulty": "beginner",
   "id": "frr-smoke-lab",
   "name": "FRRouting smoke test (Docker)",
@@ -12,16 +12,24 @@
       "id": "rtr",
       "type": "router",
       "label": "FRR Router",
-      "position": {"x": 0, "y": 0},
+      "position": {
+        "x": 0,
+        "y": 0
+      },
       "config": {
         "os": "ubuntu_2204",
         "ip": "10.70.0.10",
         "hostname": "rtr",
         "cves": [],
-        "roles": ["frr"],
+        "roles": [
+          "frr"
+        ],
         "memory_mb": 384,
         "cpus": 1,
-        "credentials": {"username": "root", "password": "LabForge!2026"},
+        "credentials": {
+          "username": "root",
+          "password": "LabForge!2026"
+        },
         "vlan": null,
         "gateway": "10.70.0.1"
       }
@@ -45,14 +53,21 @@
         "narrative": "Open vtysh non-interactively and ask which daemons are running. zebra and staticd must be in the list; ospfd and bgpd stay off until you flip them in /etc/frr/daemons.",
         "techniques": [],
         "detect_hint": "A missing zebra line here means the container is up but frr itself failed to start; check `docker logs rtr`.",
-        "expect": ["vtysh -c 'show version' shows FRRouting", "zebra and staticd are listed"],
+        "expect": [
+          "vtysh -c 'show version' shows FRRouting",
+          "zebra and staticd are listed"
+        ],
         "steps": [
           {
             "title": "Show version",
             "body": "`show version` from vtysh is the cheapest proof FRR is up.",
             "command": "vtysh -c 'show version' | tee /tmp/frr-version.out",
             "on_node": "rtr",
-            "verify": {"kind": "exec", "command": "grep -qi FRRouting /tmp/frr-version.out", "on_node": "rtr"},
+            "verify": {
+              "kind": "exec",
+              "command": "grep -qi FRRouting /tmp/frr-version.out",
+              "on_node": "rtr"
+            },
             "hint": "If vtysh errors with 'cannot connect to zebra socket', the zebra daemon has not come up yet; wait 10 s and retry."
           },
           {
@@ -60,13 +75,25 @@
             "body": "List the frr daemons the container has launched. Zebra and staticd must be running; everything else is off until the role config flips it on.",
             "command": "pgrep -a zebra; pgrep -a staticd; pgrep -a ospfd; pgrep -a bgpd; echo --- ; ls /var/run/frr/*.pid 2>/dev/null; echo --- | tee /tmp/frr-daemons.out; { pgrep -a zebra; pgrep -a staticd; } >> /tmp/frr-daemons.out",
             "on_node": "rtr",
-            "verify": {"kind": "exec", "command": "grep -q zebra /tmp/frr-daemons.out && grep -q staticd /tmp/frr-daemons.out", "on_node": "rtr"},
+            "verify": {
+              "kind": "exec",
+              "command": "grep -q zebra /tmp/frr-daemons.out && grep -q staticd /tmp/frr-daemons.out",
+              "on_node": "rtr"
+            },
             "hint": "The image is busybox ps which does not support -C; this uses pgrep instead. If pgrep is also missing, `ls /var/run/frr/*.pid` shows the daemon PID files."
           }
         ],
         "artefacts": [
-          {"path": "/tmp/frr-version.out", "on_node": "rtr", "description": "FRR version banner"},
-          {"path": "/tmp/frr-daemons.out", "on_node": "rtr", "description": "Running FRR daemons"}
+          {
+            "path": "/tmp/frr-version.out",
+            "on_node": "rtr",
+            "description": "FRR version banner"
+          },
+          {
+            "path": "/tmp/frr-daemons.out",
+            "on_node": "rtr",
+            "description": "Running FRR daemons"
+          }
         ]
       },
       {
@@ -75,19 +102,29 @@
         "narrative": "This is the end-to-end proof. We write a static route in vtysh, exit back to the shell, then ask the kernel what it thinks of 10.70.99.0/24. The route must be there and tagged as proto static.",
         "techniques": [],
         "detect_hint": "A route that shows up in vtysh but not `ip route show` means staticd is not pushing to zebra, which means the role is misconfigured.",
-        "expect": ["10.70.99.0/24 appears in `ip route show` with proto static"],
+        "expect": [
+          "10.70.99.0/24 appears in `ip route show` with proto static"
+        ],
         "steps": [
           {
             "title": "ip route via vtysh",
             "body": "Write a static route for 10.70.99.0/24 through the gateway, then verify it against the kernel RIB.",
             "command": "vtysh -c 'configure terminal' -c 'ip route 10.70.99.0/24 10.70.0.1' -c 'end' -c 'write memory' && ip route show 10.70.99.0/24 | tee /tmp/frr-static.out",
             "on_node": "rtr",
-            "verify": {"kind": "exec", "command": "grep -qE '10.70.99.0/24 .* via 10.70.0.1' /tmp/frr-static.out && grep -qE 'proto (static|196)' /tmp/frr-static.out", "on_node": "rtr"},
+            "verify": {
+              "kind": "exec",
+              "command": "grep -qE '10.70.99.0/24 .* via 10.70.0.1' /tmp/frr-static.out && grep -qE 'proto (static|196)' /tmp/frr-static.out",
+              "on_node": "rtr"
+            },
             "hint": "zebra uses protocol number 196 for staticd, and `ip route` prints 'proto 196' rather than 'proto static' on distributions that do not translate it (/etc/iproute2/rt_protos may be missing). The verify accepts both."
           }
         ],
         "artefacts": [
-          {"path": "/tmp/frr-static.out", "on_node": "rtr", "description": "Kernel RIB entry for the static route added through vtysh"}
+          {
+            "path": "/tmp/frr-static.out",
+            "on_node": "rtr",
+            "description": "Kernel RIB entry for the static route added through vtysh"
+          }
         ]
       }
     ]

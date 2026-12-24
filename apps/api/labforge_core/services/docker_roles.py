@@ -829,7 +829,7 @@ _ROLES: tuple[DockerRole, ...] = (
         "sliver-server",
         image="ghcr.io/bishopfox/sliver-server:latest",
         ports=(31337, 1337),
-        volumes=("sliver-state:/home/sliver/.sliver"),
+        volumes=("sliver-state:/home/sliver/.sliver",),
         note="Sliver C2 server. Operator console on 1337, mTLS listener on 31337. Grab the "
              "operator config with 'docker compose exec -it <host> sliver-server operator "
              "--name lab --lhost <host>' and import it into sliver-client. Not "
