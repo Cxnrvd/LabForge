@@ -18,21 +18,10 @@ def test_windows_bases_are_in_the_catalog_even_without_a_bundled_template():
             assert cat[base].kind == "windows-base"
 
 
-def test_a_running_container_promotes_a_stale_stopped_lab_to_running(tmp_path, monkeypatch):
-    class FakeSession:
-        def __init__(self): self.committed = False
-        def add(self, _): pass
-        def commit(self): self.committed = True
-
-    workspace = tmp_path / "ws"
-    workspace.mkdir()
-    (workspace / ".labforge-project").write_text("lf1-abcd-x", encoding="utf-8")
-
-    monkeypatch.setattr("labforge_core.services.docker_runtime.running_count", lambda _: 2)
-    lab = Lab(status="stopped", workspace_path=str(workspace), updated_at=datetime.now(UTC))
-    session = FakeSession()
-    _reconcile_stale_statuses(session, [lab])
-    assert lab.status == "running" and session.committed
+# Promotion out of "stopped"/"partial" is now decided by the live runtime (every
+# container must be up), not by a bare running-container count or a stale build
+# phase. That path is covered end to end, through the real API and _compose_status,
+# in test_lab_status_reconcile_api.py (retest item 2).
 
 
 def test_a_building_lab_whose_sentinels_say_succeeded_moves_to_running(tmp_path, monkeypatch):

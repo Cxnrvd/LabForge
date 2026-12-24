@@ -137,8 +137,7 @@ def _reconcile_stale_statuses(session: Session, rows: Sequence[Lab]) -> None:
     may have set a stale status (an interrupted halt, a cancelled teardown); this makes /labs
     self-heal without waiting for the next /build/status poll.
     """
-    from labforge_core.services import docker_runtime
-    from labforge_core.services.build_runner import read_build_status, reconcile_if_dead
+    from labforge_core.services.build_runner import _live_lab_status, reconcile_if_dead
 
     changed = False
     for lab in rows:
@@ -147,39 +146,36 @@ def _reconcile_stale_statuses(session: Session, rows: Sequence[Lab]) -> None:
         workspace = Path(lab.workspace_path)
         if not workspace.exists():
             continue
-        if lab.status in ("building", "partial"):
-            # reconcile_if_dead synthesizes a sentinel for a crashed shim so a failed build
-            # is reported instead of leaving the lab stuck on 'building' or 'unknown' until
-            # someone opens its detail page.
-            snap = reconcile_if_dead(workspace) if lab.status == "building" else read_build_status(workspace)
-            # Partial labs (one slow service, often a Windows guest's first boot) promote
-            # to 'running' as soon as the build phase reports success. Without this a lab
-            # that eventually comes up healthy stays stuck on 'partial' until someone
-            # hits /build/status directly.
-            if snap["phase"] == "succeeded":
-                lab.status = "running"
-                lab.updated_at = datetime.now(UTC)
-                session.add(lab)
-                changed = True
-                continue
-            # A buildx error or an image-pull 404 writes .build.exit <nonzero> but the
-            # dashboard was reading lab.status straight and so sat on 'building' or
-            # 'unknown' until someone opened /build/status. Mirror the /build/status
-            # transition here so the list reflects a dead build immediately.
-            if snap["phase"] in ("failed", "aborted") and lab.status == "building":
+
+        # When the build hasn't finished yet, the build sentinels are the only
+        # signal. A crashed or failed build must surface instead of sitting on
+        # 'building' or 'unknown'; reconcile_if_dead synthesizes a sentinel for a
+        # dead shim so that transition happens here, not only on /build/status.
+        build_done_status: str | None = None
+        if lab.status == "building":
+            snap = reconcile_if_dead(workspace)
+            if snap["phase"] in ("failed", "aborted"):
                 lab.status = "failed"
                 lab.updated_at = datetime.now(UTC)
                 session.add(lab)
                 changed = True
                 continue
-            if snap["phase"] == "partial" and lab.status == "building":
-                lab.status = "partial"
-                lab.updated_at = datetime.now(UTC)
-                session.add(lab)
-                changed = True
-                continue
-        if lab.status == "stopped" and docker_runtime.running_count(workspace) > 0:
-            lab.status = "running"
+            if snap["phase"] not in ("succeeded", "partial"):
+                continue  # still building; nothing to reconcile yet
+            # Build finished. Fall through to the live runtime, but remember what the
+            # build claimed so a lab whose runtime can't be read doesn't get stuck.
+            build_done_status = "running" if snap["phase"] == "succeeded" else "partial"
+
+        # 'stopped', 'partial', or a finished build: trust what is actually running.
+        # _live_lab_status uses the same _compose_status/_vagrant_status the heartbeat
+        # does, which reports "running" ONLY when every container is up — so stopping
+        # one machine (status -> 'partial') is no longer flipped back to 'running' by a
+        # build that succeeded long ago. Prefer the live reading; fall back to the
+        # build's own claim only when the runtime can't be read.
+        live = _live_lab_status(workspace)
+        new_status = live if (live and live != "unknown") else build_done_status
+        if new_status and new_status != lab.status:
+            lab.status = new_status
             lab.updated_at = datetime.now(UTC)
             session.add(lab)
             changed = True
