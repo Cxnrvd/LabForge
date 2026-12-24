@@ -2,7 +2,7 @@
   "category": "DFIR",
   "difficulty": "advanced",
   "id": "linux-kill-chain-phantom",
-  "name": "Linux Kill Chain - Phantom Dropper (Docker, Wazuh SIEM)",
+  "name": "Linux Kill Chain - Phantom Dropper (Docker)",
   "description": "Hands-on reconstruction of the Group-IB Phantom Dropper / libaudit.so userland rootkit kill chain. Three teaching stages plant the real-world detectable artefacts (ld.so.preload persistence, timestomped rogue library, PAM-hook source dropped to /tmp, python3 masquerade and a beacon to an in-lab C2). No malware ships in the image; every artefact is a benign stub. The Wazuh stack watches /etc/ld.so.preload with FIM and surfaces the SOC alert chain. Pair with the dfir-lab workshop entry for the forensics follow-up. Staged via LABFORGE_STAGE on the victim; set it to 1, 2 or 3 on the canvas depending on how far through the kill chain the class should land.",
   "network_cidr": "10.77.9.0/24",
   "provider": "docker",

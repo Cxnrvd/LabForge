@@ -2,7 +2,7 @@
   "category": "DFIR",
   "difficulty": "advanced",
   "id": "qilin-affiliate-replay",
-  "name": "Qilin Affiliate Replay (Docker, Wazuh SIEM)",
+  "name": "Qilin Affiliate Replay (Docker)",
   "description": "Hunt lab shaped after a Qilin ransomware affiliate intrusion. A Kali affiliate starts on the same segment (stand-in for a VPN appliance breach), pivots through a Windows Server 2019 domain controller with Sysmon and Winlogbeat, and ends on a Linux Samba file server dressed as the ESXi-style final target that Qilin affiliates are known to encrypt. A Wazuh indexer + manager + dashboard + secadmin + cert-gen stack watches the whole chain so you can trace initial access, credential dumping, SMB enumeration and mass-file touches to ATT&CK TIDs. The Windows node downloads Windows on first boot (about 35 to 45 minutes once, then kept in a local volume). Everything is fictional; real Qilin tooling is not shipped. Docker runtime: the Windows DC comes up as a plain Windows Server 2019 guest (first boot 90-150 min); AD-Domain-Services and DNS are not auto-promoted because dcpromo needs a full Vagrant / VMware install path. For real AD run the same template on the VMware provider; on Docker treat the DC as the AD tier and SMB/kerberos/LDAP as out of scope.",
   "network_cidr": "10.80.30.0/24",
   "provider": "docker",
