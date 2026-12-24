@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -403,10 +404,28 @@ def test_reconcile_if_dead_marks_failed_when_the_shim_died_without_exit(fake, se
     assert build_runner.read_build_status(ws)["phase"] == "running"
     # Make is_pid_alive report that the recorded pid is gone.
     monkeypatch.setattr(build_runner, "is_pid_alive", lambda _pid: False)
+    # Age build.log past the grace window so reconcile does not assume the
+    # build is still producing output through a transient pid-check miss.
+    log = ws / build_runner.BUILD_LOG
+    stale = time.time() - (build_runner._SHIM_GRACE_SECONDS + 5)
+    import os
+    os.utime(log, (stale, stale))
     snap = build_runner.reconcile_if_dead(ws)
     assert snap["phase"] == "failed"
     # Sentinel is on disk so future reads can read it rather than guessing from the pid.
     assert (ws / build_runner.BUILD_EXIT).exists()
+
+
+def test_reconcile_if_dead_keeps_running_while_build_log_is_still_moving(fake, session, tmp_path, monkeypatch):
+    """A transient pid-check miss during a slow BuildKit install must not flip
+    the lab to failed while build.log is still being written to."""
+    lab = _build(session, tmp_path)
+    ws = Path(lab.workspace_path)
+    monkeypatch.setattr(build_runner, "is_pid_alive", lambda _pid: False)
+    # build.log was just written by _build, so mtime is fresh.
+    snap = build_runner.reconcile_if_dead(ws)
+    assert snap["phase"] == "running"
+    assert not (ws / build_runner.BUILD_EXIT).exists()
 
 
 def test_reconcile_if_dead_leaves_a_live_build_alone(fake, session, tmp_path, monkeypatch):

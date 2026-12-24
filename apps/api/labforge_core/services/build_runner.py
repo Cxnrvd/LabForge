@@ -2024,11 +2024,26 @@ def read_build_status(workspace: Path) -> dict:
     return {"phase": "unknown", "exit_code": None, "finished_at": None, "pid": None}
 
 
+_SHIM_GRACE_SECONDS = 45.0
+"""If the shim pid lookup says dead but build.log was touched in the last N
+seconds, keep ``running``. A slow `docker compose up --wait` with a long
+BuildKit pip install writes to the log as output streams in; a transient
+pid-check miss (pid reused, OpenProcess returning a one-shot error on
+Windows, API-shim parentage edge cases) shouldn't flip the lab to
+``failed`` while the build itself is clearly still making progress."""
+
+
 def reconcile_if_dead(workspace: Path) -> dict:
     """Like ``read_build_status`` but also writes a synthetic ``.build.exit -2`` when the
     pid file points at a dead process and no exit sentinel is next to it. Callers that want
     the dashboard to move off 'running' / 'building' on a crashed shim use this; pure reads
     stay on ``read_build_status``.
+
+    Guards against a false "shim died" flip while the build is still writing
+    output. The agent reported slow caldera-lite builds flipping to ``failed``
+    at 60-90 s with ``.build.exit -2`` while ``docker compose up --wait`` and
+    a BuildKit pip install were still running. That diagnosis needs the log
+    to be moving; a stale log that stops moving is a real crash.
     """
     snap = read_build_status(workspace)
     if snap["phase"] in ("running", "unknown"):
@@ -2044,9 +2059,23 @@ def reconcile_if_dead(workspace: Path) -> dict:
                 pid_val = None
         if pid_val is not None and is_pid_alive(pid_val):
             return snap
-        # Dead pid, or no pid at all, with no exit sentinel: synthesize one and report
-        # 'failed' directly. Don't re-run read_build_status for the answer — a lingering
-        # healthy container from a prior attempt would otherwise promote this crashed
+        # Pid says dead. Before we write the -2 sentinel, give the build the
+        # benefit of the doubt when build.log is still being written to:
+        # that means something downstream of the shim (docker compose, a
+        # BuildKit step) is still producing output. Without this guard a
+        # single transient pid-check miss flips a healthy slow build to
+        # "failed".
+        log_file = workspace / BUILD_LOG
+        try:
+            age = time.time() - log_file.stat().st_mtime
+        except OSError:
+            age = _SHIM_GRACE_SECONDS + 1.0
+        if age < _SHIM_GRACE_SECONDS:
+            return snap
+        # Dead pid, or no pid at all, with no exit sentinel, and the log has
+        # stopped moving. Synthesize an exit and report 'failed' directly.
+        # Don't re-run read_build_status for the answer — a lingering healthy
+        # container from a prior attempt would otherwise promote this crashed
         # build to 'succeeded'.
         with contextlib.suppress(OSError):
             exit_file.write_text(f"-2\n{int(time.time())}\n", encoding="utf-8")

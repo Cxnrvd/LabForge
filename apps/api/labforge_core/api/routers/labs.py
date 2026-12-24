@@ -33,7 +33,7 @@ from pydantic import BaseModel, Field
 from sqlmodel import Session, select
 
 from labforge_core.api.rate_limit import limit, rate_limited
-from labforge_core.api.security import require_agent_token
+from labforge_core.api.security import require_agent_token, require_agent_token_ws
 from labforge_core.models import Lab, LabHeartbeat, get_engine, get_session
 from labforge_core.packs import PackError
 from labforge_core.schemas.api import (
@@ -608,7 +608,7 @@ def lab_proof(lab_id: LabId) -> dict[str, object]:
     return proof.build(health=health, verify=verify, packs=packs, agents=agents)  # type: ignore[arg-type]
 
 
-@router.post("/{lab_id}/wifi-scenario/{hostname}")
+@router.post("/{lab_id}/wifi-scenario/{hostname}", dependencies=_LIFECYCLE_LIMIT)
 def wifi_scenario_endpoint(
     lab_id: LabId,
     hostname: str,
@@ -1616,7 +1616,11 @@ def build_preflight(
 async def machine_console(websocket: WebSocket, lab_id: LabId, hostname: str) -> None:
     """A shell in one machine. Binary frames carry the terminal's bytes both ways; a text frame
     ``{"type": "resize", "rows": 24, "cols": 80}`` changes its size."""
-    await websocket.accept()
+    if not await require_agent_token_ws(websocket):
+        return
+    subprotos = websocket.headers.get("sec-websocket-protocol", "")
+    picked = "labforge.v1" if "labforge.v1" in subprotos else None
+    await websocket.accept(subprotocol=picked)
     try:
         lab = _lookup_lab(lab_id)
         if lab.status not in ("running", "partial"):
@@ -1690,7 +1694,11 @@ async def live_stream(websocket: WebSocket, lab_id: LabId) -> None:
     so the client can confirm the connection without waiting for the
     next agent tick.
     """
-    await websocket.accept()
+    if not await require_agent_token_ws(websocket):
+        return
+    subprotos = websocket.headers.get("sec-websocket-protocol", "")
+    picked = "labforge.v1" if "labforge.v1" in subprotos else None
+    await websocket.accept(subprotocol=picked)
     queue = await bus.subscribe(lab_id)
     idle_activity.opened(lab_id)
     try:

@@ -6,6 +6,7 @@ import type { Terminal as XTerm } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
 
 import { Button } from "@/components/ui/button";
+import { wsAuthProtocols } from "@/lib/api/ws-origin";
 
 type Phase = "connecting" | "open" | "ended" | "error";
 
@@ -51,7 +52,9 @@ export function ConsolePane({ labId, hostname, onClose, active, height = 260 }: 
       observer.observe(host.current);
 
       const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
-      socket = new WebSocket(`${proto}//${window.location.host}/api/v1/labs/${labId}/nodes/${encodeURIComponent(hostname)}/console`);
+      const url = `${proto}//${window.location.host}/api/v1/labs/${labId}/nodes/${encodeURIComponent(hostname)}/console`;
+      const subprotos = wsAuthProtocols();
+      socket = subprotos ? new WebSocket(url, subprotos) : new WebSocket(url);
       socket.binaryType = "arraybuffer";
       socket.onopen = () => {
         setPhase("open");

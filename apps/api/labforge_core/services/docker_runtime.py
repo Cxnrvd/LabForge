@@ -405,6 +405,16 @@ class TeardownResult:
 
 
 def resources_left(project: str) -> dict[str, list[str]]:
+    """Find containers, networks and volumes left for a compose project.
+
+    Primary lookup is the ``com.docker.compose.project`` label compose adds
+    to everything it creates. A second lookup catches resources whose label
+    is missing or lost: containers compose up started before being killed,
+    and networks named by the ``<project>_<network-name>`` convention (the
+    agent reported one of these surviving a DELETE on a build that failed
+    mid-compose-up, blocking the CIDR for a rebuild). Entries are deduped
+    by id.
+    """
     left: dict[str, list[str]] = {"containers": [], "networks": [], "volumes": []}
     queries = {
         "containers": ["docker", "ps", "-aq", "--filter", f"label={_LABEL}={project}"],
@@ -421,11 +431,38 @@ def resources_left(project: str) -> dict[str, list[str]]:
             left[kind] = ["<unknown>"]
             continue
         left[kind] = [ln.strip() for ln in proc.stdout.splitlines() if ln.strip()]
+
+    # Name-based fallback for networks: compose names a project's networks
+    # `<project>_<name>` so an exact prefix match pulls in anything the
+    # label query missed (interrupted creation, label stripped, ...).
+    name_filter = ["docker", "network", "ls", "-q", "--filter", f"name=^{project}_"]
+    try:
+        proc = _run(name_filter, timeout=15)
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+    else:
+        if proc.returncode == 0:
+            for nid in (ln.strip() for ln in proc.stdout.splitlines()):
+                if nid and nid not in left["networks"] and left["networks"] != ["<unknown>"]:
+                    left["networks"].append(nid)
+
+    # Same fallback for containers: compose names them `<project>-<svc>-<n>`.
+    name_filter = ["docker", "ps", "-aq", "--filter", f"name=^{project}-"]
+    try:
+        proc = _run(name_filter, timeout=15)
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+    else:
+        if proc.returncode == 0:
+            for cid in (ln.strip() for ln in proc.stdout.splitlines()):
+                if cid and cid not in left["containers"] and left["containers"] != ["<unknown>"]:
+                    left["containers"].append(cid)
+
     return left
 
 
 def _force_remove(project: str) -> None:
-    """Label-based cleanup used when ``compose down`` is not enough."""
+    """Label + name based cleanup used when ``compose down`` is not enough."""
     leftovers = resources_left(project)
     for cid in leftovers["containers"]:
         if cid != "<unknown>":
@@ -465,9 +502,14 @@ def teardown(workspace: Path, project: str | None = None, *, timeout: float = 18
             result.error = f"could not run docker: {exc}"
             return result
 
+    # Always sweep by label + name after compose down, even on exit 0.
+    # If the shim was killed mid-compose-up (see the failed-status
+    # heartbeat bug on slow builds) compose's own state can be ahead of
+    # what it reports; the sweep catches any surviving network, which is
+    # the case that bites hardest since the CIDR blocks a rebuild.
     left = resources_left(project)
     if any(left.values()):
-        result.steps.append("compose down left resources, removing by label")
+        result.steps.append("force-removing leftover resources")
         _force_remove(project)
         left = resources_left(project)
 
