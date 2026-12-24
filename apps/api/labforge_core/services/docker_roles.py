@@ -675,8 +675,10 @@ _ROLES: tuple[DockerRole, ...] = (
         "haproxy",
         build_dir="haproxy",
         ports=(80, 8404),
+        # haproxy:alpine ships wget (busybox) but not nc; healthcheck via wget -O /dev/null
+        # against the stats page proves the proxy is parsing requests and binding :8404.
         healthcheck=_hc(
-            "nc -z localhost 8404 || exit 1",
+            "wget -q -O /dev/null http://127.0.0.1:8404/stats || exit 1",
             interval=10, retries=10, start=15,
         ),
         note="HAProxy 2.9 reverse proxy. Minimal config: frontend :80 -> backend 'app' at "
