@@ -30,6 +30,33 @@ function logFile() {
   return path.join(app.getPath("userData"), "labforge-desktop.log");
 }
 
+function installAgentToken(sess) {
+  // When the API is token-protected (LABFORGE_AGENT_TOKEN set), the app-wide
+  // auth middleware answers 401 to any /api/ request without the bearer token.
+  // The window's own fetches, XHR and WebSocket upgrades carry no token, so
+  // attach it here, on the window's outgoing requests. We do NOT do this in the
+  // local proxy: the proxy stays a dumb pass-through, and the token never has to
+  // live in a forwarding rule or be handed to the web server. Scoped to /api/ on
+  // loopback, which is the only thing the window talks to. onBeforeSendHeaders
+  // fires for WebSocket upgrades too, so the machine console (ws) is covered.
+  const token = process.env.LABFORGE_AGENT_TOKEN;
+  if (!token || typeof sess?.webRequest?.onBeforeSendHeaders !== "function") return;
+  const filter = { urls: ["*://127.0.0.1/*", "*://localhost/*"] };
+  sess.webRequest.onBeforeSendHeaders(filter, (details, callback) => {
+    let pathname = "";
+    try {
+      pathname = new URL(details.url).pathname;
+    } catch {
+      pathname = "";
+    }
+    const headers = details.requestHeaders || {};
+    if (pathname.startsWith("/api/") && !headers.Authorization && !headers.authorization) {
+      headers.Authorization = `Bearer ${token}`;
+    }
+    callback({ requestHeaders: headers });
+  });
+}
+
 function createWindow() {
   win = new BrowserWindow({
     width: 1440,
@@ -41,6 +68,7 @@ function createWindow() {
     backgroundColor: "#0e1116",
     webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false, preload: path.join(__dirname, "preload.js") },
   });
+  installAgentToken(win.webContents.session);
   win.webContents.setWindowOpenHandler(({ url }) => {
     if (/^https?:\/\//.test(url)) void shell.openExternal(url);
     return { action: "deny" };
@@ -125,9 +153,13 @@ async function smoke() {
     const url = await boot();
     const title = await win.webContents.executeJavaScript("document.title");
     const health = await win.webContents.executeJavaScript(`fetch("/api/v1/health").then(r => r.status)`);
+    // A guarded GET: with LABFORGE_AGENT_TOKEN set this proves the window's
+    // own requests carry the injected bearer token (else it is a 401). With no
+    // token it is simply open, so 200 either way is the pass condition.
+    const guarded = await win.webContents.executeJavaScript(`fetch("/api/v1/labs").then(r => r.status).catch(() => "error")`);
     const ws = await win.webContents.executeJavaScript(`new Promise((res) => { const s = new WebSocket(location.origin.replace("http", "ws") + "/api/v1/labs/0/ws"); s.onerror = () => res("closed-by-server"); s.onclose = () => res("closed"); s.onopen = () => res("open"); setTimeout(() => res("timeout"), 4000); })`);
     const bridge = await win.webContents.executeJavaScript(`typeof (window.labforge && window.labforge.retry)`);
-    Object.assign(result, { ok: health === 200 && /labforge/i.test(title) && bridge === "function", platform: process.platform, url, title, health, bridge, websocket: ws });
+    Object.assign(result, { ok: health === 200 && guarded === 200 && /labforge/i.test(title) && bridge === "function", platform: process.platform, url, title, health, guarded, bridge, websocket: ws });
   } catch (err) {
     result.error = err instanceof Error ? err.message : String(err);
   }
