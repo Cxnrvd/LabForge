@@ -96,11 +96,7 @@ def _render_all(registry: dict, *, windows: bool) -> dict[str, str]:
     env = _jinja_env()
     topo, node = _node_with_tricky_password(windows=windows)
     # A fully-populated endpoints dict so no snippet trips StrictUndefined.
-    endpoints = {k: "192.168.55.30" for k in (
-        "wazuh_manager_ip", "splunk_indexer_ip", "elastic_ip", "kibana_ip",
-        "grafana_ip", "ollama_ip", "mongodb_ip", "openplc_ip",
-        "mediamtx_ip", "radius_server_ip",
-    )}
+    endpoints = dict.fromkeys(("wazuh_manager_ip", "splunk_indexer_ip", "elastic_ip", "kibana_ip", "grafana_ip", "ollama_ip", "mongodb_ip", "openplc_ip", "mediamtx_ip", "radius_server_ip"), "192.168.55.30")
     out: dict[str, str] = {}
     for role_id in registry:
         block = _render_role_block(

@@ -20,7 +20,7 @@ from fastapi.testclient import TestClient
 from starlette.routing import Route
 
 from labforge_core.api import security
-from labforge_core.api.main import API_PREFIX, _PUBLIC_PATHS, app
+from labforge_core.api.main import _PUBLIC_PATHS, API_PREFIX, app
 
 
 @pytest.fixture

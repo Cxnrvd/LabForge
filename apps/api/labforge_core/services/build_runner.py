@@ -1605,6 +1605,38 @@ def _require_vagrant_node(workspace: Path, hostname: str) -> None:
         raise NodeNotFound(f"{hostname!r} is not a machine in this lab.")
 
 
+def _live_lab_status(workspace: Path) -> str | None:
+    """The lab's current status read from the real runtime, using the same
+    computation the agent heartbeat uses (``_compose_status`` /
+    ``_vagrant_status``). ``None`` when it can't be read.
+
+    A per-node stop/pause/start used to leave ``lab.status`` untouched and
+    rely on the next heartbeat to reconcile it, so stopping one machine left
+    the whole lab reading "running" until (or unless) a heartbeat arrived.
+    Callers use this to set the new status straight away.
+    """
+    with contextlib.suppress(Exception):
+        from labforge_agent import daemon as _daemon
+
+        if runtime_of(workspace) == "docker":
+            lab_status, _vms = _daemon._compose_status(workspace)
+        else:
+            lab_status, _vms = _daemon._vagrant_status(workspace)
+        if lab_status and lab_status != "unknown":
+            return lab_status
+    return None
+
+
+def _reflect_node_status(lab: Lab, session: Session, workspace: Path) -> None:
+    """Set ``lab.status`` from the live runtime after a per-node action."""
+    new_status = _live_lab_status(workspace)
+    if new_status and new_status != lab.status:
+        lab.status = new_status
+        lab.updated_at = _utcnow()
+        session.add(lab)
+        session.commit()
+
+
 def _docker_node_action(workspace: Path, hostname: str, verb: str) -> None:
     """One container of a Docker lab: ``docker compose <verb> <hostname>``."""
     state = docker_runtime.service_state(workspace, hostname)
@@ -1635,6 +1667,7 @@ def stop_node(lab: Lab, session: Session, hostname: str) -> None:
             raise HaltFailed("The lab workspace is gone, so there is nothing to stop. Destroy the lab instead.")
         if runtime_of(workspace) == "docker":
             _docker_node_action(workspace, hostname, "stop")
+            _reflect_node_status(lab, session, workspace)
             return
         _require_vagrant_node(workspace, hostname)
         # Unlike pause_node's suspend, a clean `vagrant halt` guest shutdown
@@ -1649,6 +1682,7 @@ def stop_node(lab: Lab, session: Session, hostname: str) -> None:
         if proc.returncode != 0:
             tail = (proc.stderr or proc.stdout).strip().splitlines()[-3:]
             raise HaltFailed(f"vagrant halt {hostname} exited {proc.returncode}: {' | '.join(tail)}")
+        _reflect_node_status(lab, session, workspace)
 
 
 def pause_node(lab: Lab, session: Session, hostname: str) -> None:
@@ -1660,6 +1694,7 @@ def pause_node(lab: Lab, session: Session, hostname: str) -> None:
             raise HaltFailed("The lab workspace is gone, so there is nothing to pause. Destroy the lab instead.")
         if runtime_of(workspace) == "docker":
             _docker_node_action(workspace, hostname, "pause")
+            _reflect_node_status(lab, session, workspace)
             return
         _require_vagrant_node(workspace, hostname)
         if hostname in _usb_radio_hosts(workspace):
@@ -1673,6 +1708,7 @@ def pause_node(lab: Lab, session: Session, hostname: str) -> None:
         if proc.returncode != 0:
             tail = (proc.stderr or proc.stdout).strip().splitlines()[-3:]
             raise HaltFailed(f"vagrant suspend {hostname} exited {proc.returncode}: {' | '.join(tail)}")
+        _reflect_node_status(lab, session, workspace)
 
 
 def start_node(lab: Lab, session: Session, hostname: str) -> None:
@@ -1694,6 +1730,7 @@ def start_node(lab: Lab, session: Session, hostname: str) -> None:
             raise HaltFailed("The lab workspace is gone. Build the lab again.")
         if runtime_of(workspace) == "docker":
             _docker_node_action(workspace, hostname, "start")
+            _reflect_node_status(lab, session, workspace)
             return
         _require_vagrant_node(workspace, hostname)
         if not vagrant_available():
@@ -1707,6 +1744,7 @@ def start_node(lab: Lab, session: Session, hostname: str) -> None:
         if proc.returncode != 0:
             tail = (proc.stderr or proc.stdout).strip().splitlines()[-3:]
             raise HaltFailed(f"vagrant up {hostname} exited {proc.returncode}: {' | '.join(tail)}")
+        _reflect_node_status(lab, session, workspace)
 
 
 _VMWARE_NETWORK_HINT = (
@@ -2294,9 +2332,7 @@ def is_pid_alive(pid: int) -> bool:
             # is very much not dead. Treat anything that returns NULL but has a last
             # error of ERROR_ACCESS_DENIED (5) as alive.
             ACCESS_DENIED = 5
-            if kernel32.GetLastError() == ACCESS_DENIED:
-                return True
-            return False
+            return kernel32.GetLastError() == ACCESS_DENIED
         try:
             STILL_ACTIVE = 259
             exit_code = wt.DWORD(0)

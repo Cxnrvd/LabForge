@@ -849,7 +849,8 @@ def render(
                 volume_name = f"{victim_host}-logs"
                 named_volumes.add(volume_name)
                 victim_service = services[victim_host]
-                victim_volumes = list(victim_service.get("volumes") or [])
+                existing_volumes = victim_service.get("volumes")
+                victim_volumes = list(existing_volumes) if isinstance(existing_volumes, list) else []
                 mount = f"{volume_name}:/var/log"
                 if mount not in victim_volumes:
                     victim_volumes.append(mount)
@@ -865,7 +866,7 @@ def render(
                     # enabled on :8088 in the splunk-enterprise role's env.
                     shipper_files = _read_build_dir("splunk-hec-shipper")
                     extra_files.update(shipper_files)
-                    sidecar_service = {
+                    sidecar_service: dict[str, object] = {
                         "build": {"context": "./build/splunk-hec-shipper"},
                         "image": f"labforge/splunk-hec-shipper:{_content_tag(shipper_files)}",
                         "hostname": sidecar_host,
