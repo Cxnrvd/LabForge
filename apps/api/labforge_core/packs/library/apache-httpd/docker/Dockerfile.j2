@@ -10,5 +10,8 @@ RUN sed -i '/<Directory \/>/,/<\/Directory>/ s/Require all denied/Require all gr
 {% endif %}
 {% if params.enable_cgi %}
 # Vulnerable condition: CGI is executed, turning path traversal into command execution.
-RUN sed -i -e 's|^#\(LoadModule cgid_module .*\)|\1|' -e 's|^#\(LoadModule cgi_module .*\)|\1|' /usr/local/apache2/conf/httpd.conf
+# The two LoadModule lines live inside an `<IfModule unixd_module>` block and
+# are TAB-indented in the stock 2.4.49 conf, so a `^#...` pattern misses them.
+# Match any leading whitespace before `#` and keep it.
+RUN sed -i -E 's|^([[:space:]]*)#(LoadModule cgid_module .*)|\1\2|; s|^([[:space:]]*)#(LoadModule cgi_module .*)|\1\2|' /usr/local/apache2/conf/httpd.conf
 {% endif %}
