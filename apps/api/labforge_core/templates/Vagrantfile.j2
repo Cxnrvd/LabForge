@@ -155,11 +155,15 @@ Vagrant.configure("2") do |config|
 {% endfor %}
 {% if n.is_windows %}
     # Windows boxes spend a long time on first boot (sysprep, updates); the
-    # 5 minute default fails with "Timed out while waiting for the machine to boot".
-    m.vm.boot_timeout = 900
+    # 5 minute default fails with "Timed out while waiting for the machine to
+    # boot". Server 2019's gusztavvargadr box in particular runs mini-setup +
+    # patch install on first boot and has been seen past 15 min; 1800s covers
+    # that with a margin. retry_limit drives how often the vagrant reconnects
+    # across reboots the stage-2 AD task triggers, so keep that high too.
+    m.vm.boot_timeout = 1800
     m.vm.graceful_halt_timeout = 180
     m.winrm.timeout = 1800
-    m.winrm.retry_limit = 30
+    m.winrm.retry_limit = 100
     m.vm.communicator = "winrm"
     m.winrm.transport = :plaintext
     m.winrm.basic_auth_only = true

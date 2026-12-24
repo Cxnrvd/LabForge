@@ -491,6 +491,19 @@ def _ensure_guest_private_network(workspace: Path, ip_map: dict[str, str]) -> li
     except ValueError:
         return []
 
+    # Linux-only check: the script uses `ip -4 addr` + `sudo ip link set`, and
+    # Windows guests talk WinRM, not SSH, so `vagrant ssh <winhost>` returns
+    # non-zero straight away. Reading the OS from topology.json lets us skip
+    # Windows nodes silently instead of logging a "could not check" line for
+    # every DC and workstation in an AD lab.
+    windows_hosts: set[str] = set()
+    for node in topo.get("nodes") or ():
+        cfg = node.get("config") or {}
+        host = cfg.get("hostname")
+        os_name = (cfg.get("os") or "").lower()
+        if host and os_name.startswith("windows"):
+            windows_hosts.add(host)
+
     script = (
         "if ip -4 addr show 2>/dev/null | grep -q \"{ip}/\"; then echo ALREADY_OK; exit 0; fi; "
         "IFACE=''; "
@@ -506,7 +519,7 @@ def _ensure_guest_private_network(workspace: Path, ip_map: dict[str, str]) -> li
 
     lines: list[str] = []
     for hostname, ip in ip_map.items():
-        if not ip:
+        if not ip or hostname in windows_hosts:
             continue
         try:
             proc = _run_killtree(
