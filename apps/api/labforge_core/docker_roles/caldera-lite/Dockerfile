@@ -29,6 +29,23 @@ RUN git clone --depth 1 --branch ${CALDERA_REF} https://github.com/mitre/caldera
 WORKDIR /opt/caldera
 RUN pip install --no-cache-dir -r requirements.txt
 
+# Caldera 5.x serves its UI from plugins/magma/dist, which only exists after a
+# vite build of the magma Vue frontend. The source clone does not contain it,
+# so rest_api.add_static('/assets', 'plugins/magma/dist/assets/') crashes at
+# startup. Install node for one layer, run npm ci + npm run build inside
+# plugins/magma, then purge node so the final image does not carry it. The
+# npm cache goes in /root/.npm; wipe that too.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends nodejs npm \
+    && rm -rf /var/lib/apt/lists/* \
+    && cd plugins/magma \
+    && npm ci \
+    && npm run build \
+    && cd /opt/caldera \
+    && apt-get purge -y nodejs npm \
+    && apt-get autoremove -y \
+    && rm -rf /root/.npm /var/cache/apt
+
 # Trim the active plugin list in the shipped default.yml to just the three
 # plugins we want running. app_svc still walks every entry in `plugins:` at
 # startup and requires each referenced directory to exist (which the clone
