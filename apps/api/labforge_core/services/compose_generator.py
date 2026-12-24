@@ -857,14 +857,25 @@ def render(
                 sidecar_host = f"{victim_host}-shipper"
                 password = victim_password_by_host.get(victim_host, "LabForge!2026")
                 if siem_pick == "splunk":
+                    # The official splunk/universalforwarder image's env-driven ansible
+                    # bootstrap breaks on named volumes (can't change ownership, so the
+                    # forward-server stanza never lands in outputs.conf). Ship our own
+                    # tiny alpine+curl sidecar that tails the host auth.log and posts
+                    # each line to Splunk Enterprise's HEC endpoint instead. HEC is
+                    # enabled on :8088 in the splunk-enterprise role's env.
+                    shipper_files = _read_build_dir("splunk-hec-shipper")
+                    extra_files.update(shipper_files)
                     sidecar_service = {
-                        "image": "splunk/universalforwarder:9.3.2",
+                        "build": {"context": "./build/splunk-hec-shipper"},
+                        "image": f"labforge/splunk-hec-shipper:{_content_tag(shipper_files)}",
                         "hostname": sidecar_host,
                         "environment": {
-                            "SPLUNK_START_ARGS": "--accept-license",
-                            "SPLUNK_PASSWORD": password,
-                            "SPLUNK_FORWARD_SERVER": f"{host_by_role[collector_role]}:9997",
-                            "SPLUNK_FORWARD_SERVER_ARGS": "-method clone",
+                            "SPLUNK_HEC_HOST": host_by_role[collector_role],
+                            "SPLUNK_HEC_PORT": "8088",
+                            "SPLUNK_HEC_TOKEN": "labforge-hec-token",
+                            "SPLUNK_SOURCETYPE": "linux_secure",
+                            "SPLUNK_INDEX": "main",
+                            "SOURCE_LOG": "/host/var/log/auth.log",
                         },
                         "volumes": [f"{volume_name}:/host/var/log:ro"],
                         "depends_on": [host_by_role[collector_role], victim_host],
