@@ -318,19 +318,41 @@ def _due(cfg: HealthConfig, now: datetime) -> bool:
 
 
 def tick() -> bool:
-    """Start tonight's batch when its time has come. Returns whether one started."""
+    """Start tonight's batch when its time has come. Returns whether one started.
+
+    Claims tonight's slot (commits ``last_batch_date = today`` to the config
+    row) BEFORE spawning the background batch thread. Two reasons:
+
+    1. In production, two threads can enter ``tick`` at the same moment
+       (the in-process scheduler loop + a manual trigger, or two workers).
+       Claiming first means at most one scheduled batch per calendar day;
+       the loser's ``_due`` check against the just-written ``last_batch_date``
+       returns False. start_batch's own ``_lock`` protects against the
+       same-instant window where both still race past ``_due``: the first
+       in flips ``_batch["running"]``; the second raises ``already_running``
+       and returns False.
+    2. In tests, the config row and the batch's HealthRun writes share one
+       SQLite connection (``StaticPool`` + ``check_same_thread=False``).
+       If the config commit races with ``run_template``'s HealthRun inserts
+       from the batch thread, SQLAlchemy can raise ``StaleDataError``
+       (seen 3 of 40 runs on CI). Commit the config first, then spawn the
+       thread: the thread's writes happen serially after, on the same
+       connection, and there is nothing to race with.
+    """
     with Session(get_engine()) as session:
         cfg = _config(session)
         if not _due(cfg, _now()):
             return False
-        try:
-            start_batch("scheduled")
-        except HealthError:
-            return False
         cfg.last_batch_date = _now().astimezone().strftime("%Y-%m-%d")
         session.add(cfg)
         session.commit()
-        return True
+    try:
+        start_batch("scheduled")
+    except HealthError:
+        # Someone else is already running tonight's batch. The slot is
+        # claimed; we simply are not the thread that will do the work.
+        return False
+    return True
 
 
 def scheduler_loop(stop: threading.Event, every_s: float = 30.0) -> None:
