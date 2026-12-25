@@ -337,16 +337,29 @@ async def post_heartbeat(
     # A heartbeat whose lab_status is "unknown" (the field's default when the daemon has no
     # reading, e.g. docker not reachable, no containers yet) carries no information and used
     # to stomp a terminal 'failed' back to 'unknown' on the next poll. Treat "unknown" as
-    # no-info. Same for the terminal 'failed', 'partial' and 'destroy_failed' states: an
-    # explicit next step (rebuild, delete) clears them, never a heartbeat. In particular a
-    # 'running' sample must not promote a failed or partial build back to running on the
-    # dashboard — fixing read_build_status alone doesn't hold if a heartbeat can overwrite
-    # the result on the next poll. A successful retry resets lab.status through the build
-    # code path, not via a heartbeat.
+    # no-info. Same for the terminal 'failed' and 'destroy_failed' states: an explicit next
+    # step (rebuild, delete) clears those, never a heartbeat.
+    #
+    # Partial is different. A build whose exit sentinel says 0 is a healthy lab; if the
+    # agent later samples a brief outage (one VM briefly off) that transient "partial"
+    # must be allowed to clear back to "running" when the agent sees everything up again.
+    # Only hold partial over a heartbeat when the build itself did not succeed, so the
+    # read_build_status result isn't silently overwritten on the next poll.
+    try:
+        build_snap = read_build_status(_resolve_workspace(lab))
+        build_succeeded = build_snap.get("phase") == "succeeded"
+    except Exception:
+        build_succeeded = False
+    partial_to_running_allowed = (
+        lab.status == "partial"
+        and payload.lab_status == "running"
+        and build_succeeded
+    )
     heartbeat_downgrade = (
         lab.status in ("failed", "partial", "destroy_failed")
         and payload.lab_status
         and payload.lab_status in ("unknown", "building", "stopped", "running")
+        and not partial_to_running_allowed
     )
     uninformative = payload.lab_status == "unknown"
     if not stale_grace and not heartbeat_downgrade and not uninformative:
