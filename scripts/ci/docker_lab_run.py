@@ -139,14 +139,76 @@ def _failing_machines(proof: dict) -> list[dict]:
     return bad
 
 
+def _collect_failure_logs(lab_id: int, report: dict) -> None:
+    """Copy the lab's build.log and container logs into ci-logs/ BEFORE delete.
+
+    The workflow's upload step can't reach workspace files that have already
+    been removed. Called on any failure path, before _safe_delete. Harmless
+    if the lab or the files aren't there.
+    """
+    out = Path("ci-logs/pre-delete")
+    out.mkdir(parents=True, exist_ok=True)
+    # Workspace path from the lab GET: build.log lives at the top.
+    try:
+        lab = _call("GET", f"/labs/{lab_id}")
+        ws = lab.get("workspace_path")
+    except Exception:  # noqa: BLE001
+        ws = None
+    report["workspace_path"] = ws
+    if ws:
+        ws_path = Path(ws)
+        if (ws_path / "build.log").exists():
+            shutil.copy2(ws_path / "build.log", out / f"lab{lab_id}-build.log")
+        # Compose file + daemon log help diagnose rebuilds.
+        for name in ("docker-compose.yml", ".labforge-project", ".labforge-agent.log"):
+            src = ws_path / name
+            if src.exists():
+                shutil.copy2(src, out / f"lab{lab_id}-{name}")
+    # Container logs by lf<id>- prefix.
+    if shutil.which("docker") is not None:
+        pat = _lf_prefix(lab_id)
+        proc = subprocess.run(
+            ["docker", "ps", "-a", "--format={{.Names}}"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        for name in proc.stdout.splitlines():
+            name = name.strip()
+            if name and pat.match(name):
+                with (out / f"lab{lab_id}-container-{name}.log").open("w") as fh:
+                    subprocess.run(
+                        ["docker", "logs", name],
+                        stdout=fh,
+                        stderr=subprocess.STDOUT,
+                        check=False,
+                    )
+
+
 def _safe_delete(lab_id: int, report: dict) -> list[str]:
-    """DELETE the lab and record any error. Returns the Docker leftover list."""
+    """DELETE the lab and record any error. Returns the Docker leftover list.
+
+    Also records whether the workspace folder was removed. If it is still
+    there after DELETE, that's a destroy_failed condition (the Wazuh /
+    samba root-owned files case). The caller uses this to fail BUILDS.
+    """
+    ws = report.get("workspace_path")
+    if ws is None:
+        try:
+            lab = _call("GET", f"/labs/{lab_id}")
+            ws = lab.get("workspace_path")
+            report["workspace_path"] = ws
+        except Exception:  # noqa: BLE001
+            pass
     delete = _call("DELETE", f"/labs/{lab_id}", timeout=600)
     report["delete"] = delete
     if isinstance(delete, dict) and "_status" in delete:
         report["delete_error"] = (
             f"HTTP {delete['_status']}: {str(delete.get('_body', ''))[:500]}"
         )
+    if ws:
+        if Path(ws).exists():
+            report["workspace_folder_left"] = ws
     return _docker_leftovers(lab_id)
 
 
@@ -167,6 +229,7 @@ def _run_once(slug: str, attempt: int) -> dict:
         report["failure"] = (
             f"build phase {snap.get('phase')!r}, exit={snap.get('exit_code')}"
         )
+        _collect_failure_logs(lab_id, report)
         report["docker_leftovers_after_failed_build"] = _safe_delete(lab_id, report)
         return report
     for _ in range(12):  # 60 s
@@ -178,6 +241,7 @@ def _run_once(slug: str, attempt: int) -> dict:
     if lab.get("status") != "running":
         report["builds_ok"] = False
         report["failure"] = f"lab status {lab.get('status')!r} after build succeeded"
+        _collect_failure_logs(lab_id, report)
         report["docker_leftovers_after_failed_build"] = _safe_delete(lab_id, report)
         return report
     time.sleep(POST_BUILD_HOLD_SECONDS)
@@ -186,13 +250,24 @@ def _run_once(slug: str, attempt: int) -> dict:
     report["verdict"] = proof.get("verdict")
     report["failing_machines"] = _failing_machines(proof)
     down_after_hold = [m for m in report["failing_machines"] if not m.get("up", False)]
+    # Collect logs BEFORE delete so the workflow's upload step sees them
+    # even on a clean run (useful for diagnosing a passed-BUILDS-but-weak-
+    # PROVEN lab). On the success path we keep them for a few files only.
+    if down_after_hold:
+        _collect_failure_logs(lab_id, report)
     print("    DELETE /labs/{id}", flush=True)
     leftover = _safe_delete(lab_id, report)
     report["docker_leftovers"] = leftover
+    # The Wazuh / samba case: DELETE returned ok but the workspace folder is
+    # still there (root-owned files left). build.log and the compose file are
+    # still readable since the folder survived; pull them for the artifact.
+    if "workspace_folder_left" in report:
+        _collect_failure_logs(lab_id, report)
     builds_ok = (
         not down_after_hold
         and "delete_error" not in report
         and not leftover
+        and "workspace_folder_left" not in report
     )
     report["builds_ok"] = builds_ok
     report["proven_ok"] = report["verdict"] == "proven"
@@ -204,6 +279,8 @@ def _run_once(slug: str, attempt: int) -> dict:
             why.append(report["delete_error"])
         if leftover:
             why.append(f"docker leftovers: {leftover}")
+        if "workspace_folder_left" in report:
+            why.append(f"workspace folder left on disk: {report['workspace_folder_left']}")
         report["failure"] = "; ".join(why)
     return report
 
