@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import hashlib
 import io
+import ipaddress
 import re
 import shlex
 import zipfile
@@ -228,6 +230,31 @@ def _jinja_env() -> Environment:
     return env
 
 
+def _lab_mac(topology_name: str, hostname: str, leg_index: int) -> str:
+    """Stable MAC for a Windows-on-VMware lab adapter.
+
+    VMware's manually-settable OUI range is 00:50:56:00:00:00 through
+    00:50:56:3F:FF:FF (22 free bits). We derive those 22 bits from
+    sha256(topology_name|hostname|leg_index); same lab + same host + same
+    leg always yields the same MAC, and two hosts in the same lab (or the
+    same host in different labs) will not collide unless the hash does.
+    Returned without colons, matching the DetectionLab convention.
+    """
+    digest = hashlib.sha256(f"{topology_name}|{hostname}|{leg_index}".encode("utf-8")).digest()
+    host_bits = int.from_bytes(digest[:3], "big") & 0x3FFFFF
+    return f"005056{host_bits:06X}"
+
+
+def _prefix_from_netmask(netmask: str | None) -> int | None:
+    """Convert a dotted netmask ("255.255.255.0") to a CIDR prefix (24)."""
+    if not netmask:
+        return None
+    try:
+        return ipaddress.IPv4Network(f"0.0.0.0/{netmask}", strict=False).prefixlen
+    except (ValueError, ipaddress.NetmaskValueError):
+        return None
+
+
 def _parse_role(role: str) -> tuple[str, str | None]:
     """Split a role string like ``wazuh@4.9.0`` into ``("wazuh", "4.9.0")``."""
     if "@" in role:
@@ -443,10 +470,41 @@ def generate_artifacts(
     rank = {h: i for i, h in enumerate(h for wave in order for h in wave)}
     provisionable_nodes = sorted(provisionable_nodes, key=lambda n: rank.get(n.config.hostname, 0))
     vagrant_nodes = []
+    provider_name = vagrant_provider_name(topology.provider)
     for node in provisionable_nodes:
         filename = provisioners[node.id][0]
         box = boxes.get(node.config.os, SAFE_FALLBACK_BOX)
         architecture = (box_architectures or {}).get(node.config.os)
+        # Windows guests on vmware_desktop need a MAC on each lab NIC plus a
+        # first-provisioner that sets the inner IP by MAC. Vagrant's own
+        # Windows guest cap skips the IP step on VMware (and only there) so
+        # without this, the private_network attaches but the guest has no
+        # lab address. See labforge_set_lab_nic.ps1 and the Vagrantfile.j2
+        # Windows+VMware block.
+        windows_on_vmware = provider_name == "vmware_desktop" and is_windows(node)
+        node_legs = list(subnets.legs(topology, node))
+        main_netmask = next((leg.netmask for leg in node_legs if leg.ip == node.config.ip), None)
+        legs_list: list[dict] = []
+        vmware_lab_nics: list[dict] = []
+        leg_counter = 0
+        if windows_on_vmware:
+            main_prefix = _prefix_from_netmask(main_netmask) or 24
+            main_mac = _lab_mac(topology.name, node.config.hostname, leg_counter)
+            vmware_lab_nics.append({"mac": main_mac, "ip": node.config.ip, "prefix": main_prefix})
+            node_main_mac: str | None = main_mac
+        else:
+            node_main_mac = None
+        for leg in node_legs:
+            if leg.ip == node.config.ip:
+                continue
+            leg_counter += 1
+            leg_entry: dict = {"ip": leg.ip, "netmask": leg.netmask}
+            if windows_on_vmware:
+                mac = _lab_mac(topology.name, node.config.hostname, leg_counter)
+                prefix = _prefix_from_netmask(leg.netmask) or 24
+                leg_entry["mac"] = mac
+                vmware_lab_nics.append({"mac": mac, "ip": leg.ip, "prefix": prefix})
+            legs_list.append(leg_entry)
         # Portable ZIPs are resolved on the machine that runs Vagrant. The
         # default Debian publisher does not ship a VMware ARM64 build.
         arm64_box = (
@@ -466,8 +524,10 @@ def generate_artifacts(
                 "is_emulated": is_emulated_os(node.config.os),
                 "os_label": node.config.os.value,
                 "ip": node.config.ip,
-                "netmask": next((leg.netmask for leg in subnets.legs(topology, node) if leg.ip == node.config.ip), None),
-                "legs": [{"ip": leg.ip, "netmask": leg.netmask} for leg in subnets.legs(topology, node) if leg.ip != node.config.ip],
+                "netmask": main_netmask,
+                "main_mac": node_main_mac,
+                "legs": legs_list,
+                "vmware_lab_nics": vmware_lab_nics,
                 "memory_mb": node.config.memory_mb,
                 "cpus": node.config.cpus,
                 "provision_script": f"provision/{filename}",
@@ -556,6 +616,15 @@ def generate_artifacts(
         if key.startswith("__contents__:"):
             filename = key.split(":", 1)[1]
             flat_scripts[filename] = value[0]  # type: ignore[index]
+
+    # Ship the lab-NIC fixer script alongside the per-node provisioners
+    # whenever at least one Windows-on-VMware guest needs it. Vagrant's own
+    # Windows guest cap refuses to set the private_network IP on that
+    # provider pair; see labforge_set_lab_nic.ps1 for the rest.
+    if any(n.get("vmware_lab_nics") for n in vagrant_nodes):
+        flat_scripts["labforge_set_lab_nic.ps1"] = (
+            Path(get_settings().jinja_dir) / "labforge_set_lab_nic.ps1"
+        ).read_text(encoding="utf-8")
 
     return GeneratedArtifacts(
         vagrantfile=vagrantfile,
