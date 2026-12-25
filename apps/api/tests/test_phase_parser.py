@@ -119,7 +119,11 @@ def test_phase_parser_skips_pre_progression_errors(tmp_path: Path) -> None:
         ("Preparing network adapters...", "network"),
         ("Forwarding ports...", "network"),
         ("Running provisioner: shell...", "provisioning"),
-        ("Machine booted and ready!", "ready"),
+        # Vagrant prints "Machine booted and ready!" before any provisioner
+        # runs, so it must NOT count as ready; it is still provisioning.
+        # Only the end-of-script marker below moves a VM to ready.
+        ("Machine booted and ready!", "provisioning"),
+        ("[2026-05-21T08:06:28+00:00] === LabForge provisioner complete for host ===", "ready"),
     ],
 )
 def test_phase_parser_each_marker(tmp_path: Path, marker: str, expected: str) -> None:
