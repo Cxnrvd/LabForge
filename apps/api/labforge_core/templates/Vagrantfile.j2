@@ -79,6 +79,14 @@ Vagrant.configure("2") do |config|
       v.vmx["memsize"] = {{ n.memory_mb | string | tojson }}
       v.vmx["numvcpus"] = {{ n.cpus | string | tojson }}
       v.vmx["displayName"] = {{ ("labforge-" ~ (topology.name | replace(' ', '-') | lower) ~ "-" ~ n.hostname) | tojson }}
+{% if n.is_windows %}
+      # vagrant-vmware-desktop's default "ask VMware for the guest IP" path
+      # returns one address per guest; with two adapters (NAT + lab) it can
+      # pick the wrong one and WinRM then dials an unreachable address. The
+      # workaround from hashicorp/vagrant#9949 is to turn the lookup off so
+      # the plugin falls back to the box's own metadata.
+      v.enable_vmrun_ip_lookup = false
+{% endif %}
       # Always show the VM in the VMware Workstation window: headless VMs are
       # never added to its library, so they would run invisibly. Server nodes
       # still boot to a text console; only {{ "gui" }} nodes get a desktop.
@@ -158,12 +166,16 @@ Vagrant.configure("2") do |config|
     # 5 minute default fails with "Timed out while waiting for the machine to
     # boot". Server 2019's gusztavvargadr box in particular runs mini-setup +
     # patch install on first boot and has been seen past 15 min; 1800s covers
-    # that with a margin. retry_limit drives how often the vagrant reconnects
-    # across reboots the stage-2 AD task triggers, so keep that high too.
+    # that with a margin.
     m.vm.boot_timeout = 1800
     m.vm.graceful_halt_timeout = 180
     m.winrm.timeout = 1800
-    m.winrm.retry_limit = 100
+    # Vagrant's WinRM communicator config exposes max_tries + retry_delay;
+    # a retry_limit setting is silently ignored. 60 tries at 10 s covers the
+    # post-hostname reboot (where "Setting hostname..." drops WinRM for a
+    # while on VMware) and the DCPROMO reboot on the DC.
+    m.winrm.max_tries = 60
+    m.winrm.retry_delay = 10
     m.vm.communicator = "winrm"
     m.winrm.transport = :plaintext
     m.winrm.basic_auth_only = true
