@@ -1830,11 +1830,22 @@ $dcIp     = {{ dc[0].config.ip | ps_q }}
 $dcAdmin  = {{ dc[0].config.credentials.username | ps_q }} + "@labforge.local"
 $dcPw     = {{ dc[0].config.credentials.password | ps_q }}
 
-# Point the primary adapter at the DC for DNS so _ldap._tcp.labforge.local
-# resolves. Vagrant renames the first NIC; we pick the first Up one.
-$nic = Get-NetAdapter -Physical | Where-Object { $_.Status -eq 'Up' } | Select-Object -First 1
-if ($nic) {
-    Set-DnsClientServerAddress -InterfaceIndex $nic.ifIndex -ServerAddresses $dcIp
+# Point EVERY Up physical adapter at the DC for DNS so Windows cannot
+# ask NAT's DNS about labforge.local on whichever adapter it chose as
+# primary. Earlier revisions set DNS only on the first Up adapter; when
+# that happened to be NAT, _ldap._tcp.labforge.local went to a resolver
+# that has never heard of the domain.
+$pinned = 0
+foreach ($nic in Get-NetAdapter -Physical | Where-Object { $_.Status -eq 'Up' }) {
+    try {
+        Set-DnsClientServerAddress -InterfaceIndex $nic.ifIndex -ServerAddresses $dcIp -ErrorAction Stop
+        $pinned += 1
+    } catch {
+        Write-Host ("[!] domain-joined: Set-DnsClientServerAddress failed on " + $nic.Name + ": " + $_)
+    }
+}
+if ($pinned -eq 0) {
+    throw "domain-joined: no Up physical adapter to pin DNS on"
 }
 
 # Wait up to 15 min for the DC to publish AD's SRV record. The DC reboots
@@ -1946,9 +1957,56 @@ if ($missing.Count -gt 0) {
     exit 1
 }
 
-# Only now: the domain is up AND every intended user exists. The sentinel
-# is what the build (and smoke / Prove-it) reads to confirm stage-2 is
-# really done; writing it unconditionally hid previous failures.
+# DNS cleanup: AD DS also runs the DNS role. Before the registration pin
+# we set in stage-1 took effect, the DC may have registered its NAT
+# address against DC01.labforge.local too; workstations resolving the DC
+# then get a NAT IP they can't route to. Remove any A record for the
+# host that isn't the lab IP.
+$labIp = {{ node.config.ip | ps_q }}
+$hostName = $env:COMPUTERNAME
+$stale = @()
+try {
+    $records = Get-DnsServerResourceRecord -ZoneName "labforge.local" -Name $hostName -RRType A -ErrorAction Stop
+    foreach ($rec in $records) {
+        $addr = $rec.RecordData.IPv4Address.IPAddressToString
+        if ($addr -ne $labIp) {
+            try {
+                Remove-DnsServerResourceRecord -ZoneName "labforge.local" -InputObject $rec -Force -ErrorAction Stop
+                $stale += $addr
+            } catch {
+                Write-Host ("[!] ad-stage2: Remove-DnsServerResourceRecord failed for " + $addr + ": " + $_)
+            }
+        }
+    }
+} catch {
+    Write-Host ("[!] ad-stage2: Get-DnsServerResourceRecord failed: " + $_)
+}
+if ($stale.Count -gt 0) {
+    Write-Host ("[+] ad-stage2: removed stale DC A records: " + ($stale -join ', '))
+}
+
+# Verify the result: resolving DC01.labforge.local against the DC itself
+# must return exactly the lab IP and nothing else. If it doesn't, leave
+# the flag off so the build reports the problem instead of hiding it.
+$fqdn = "$hostName.labforge.local"
+$resolved = @()
+try {
+    $resolved = @((Resolve-DnsName -Name $fqdn -Type A -Server 127.0.0.1 -ErrorAction Stop) |
+        Where-Object { $_.Type -eq 'A' } | ForEach-Object { $_.IPAddress })
+} catch {
+    Write-Host ("[!] ad-stage2: Resolve-DnsName failed for " + $fqdn + ": " + $_)
+}
+if (-not ($resolved -contains $labIp) -or ($resolved | Where-Object { $_ -ne $labIp })) {
+    Write-Host ("[!] ad-stage2: " + $fqdn + " still resolves to " + ($resolved -join ', ') + " (want only " + $labIp + "); leaving flag off.")
+    Unregister-ScheduledTask -TaskName "LabForgeADStage2" -Confirm:$false
+    Stop-Transcript | Out-Null
+    exit 1
+}
+
+# Only now: the domain is up, every intended user exists, and the DC's
+# own DNS returns just the lab IP for the FQDN. The sentinel is what the
+# build (and smoke / Prove-it) reads to confirm stage-2 is really done;
+# writing it unconditionally hid previous failures.
 New-Item C:\Labforge\ad-ready.flag -ItemType File -Force | Out-Null
 Unregister-ScheduledTask -TaskName "LabForgeADStage2" -Confirm:$false
 Stop-Transcript | Out-Null
