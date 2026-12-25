@@ -198,11 +198,41 @@ def _compose(workspace: Path, *args: str, timeout: int = 120) -> subprocess.Comp
     )
 
 
-def _wait_healthy_or_running(workspace: Path, service: str, budget_s: int) -> str:
-    """Return the final container state within budget_s. Healthy if there is a
-    healthcheck; otherwise 'running' for a plain container that has started."""
+_NO_HC_SETTLE_S = 45  # bake-in window before a no-healthcheck role is judged
+
+
+def _restart_count(workspace: Path, service: str) -> int:
+    """`docker inspect`'s .State.RestartCount for the container backing service."""
+    ps = _compose(workspace, "ps", "-q", service)
+    cid = (ps.stdout or "").strip().splitlines()[0] if ps.stdout else ""
+    if not cid:
+        return -1
+    probe = subprocess.run(
+        ["docker", "inspect", "-f", "{{.State.RestartCount}}", cid],
+        capture_output=True, text=True, timeout=30, check=False,
+    )
+    if probe.returncode != 0:
+        return -1
+    try:
+        return int(probe.stdout.strip())
+    except ValueError:
+        return -1
+
+
+def _wait_healthy_or_running(workspace: Path, service: str, budget_s: int, *, has_hc: bool) -> str:
+    """Return the final container state within budget_s.
+
+    With a healthcheck: wait for ``healthy``; return early on ``exited``.
+
+    Without a healthcheck: a container can be ``running`` right now and still
+    be in a crash-and-restart loop (the retest flagged suricata on 41adc60).
+    Wait at least _NO_HC_SETTLE_S after the first time the container reports
+    ``running``, then require ``State.RestartCount == 0`` for the verdict to
+    stand. Any restart in that window is a fail.
+    """
     deadline = time.monotonic() + budget_s
     last = "unknown"
+    first_running: float | None = None
     while time.monotonic() < deadline:
         proc = _compose(workspace, "ps", "--format", "json")
         if proc.returncode != 0:
@@ -220,12 +250,24 @@ def _wait_healthy_or_running(workspace: Path, service: str, budget_s: int) -> st
             health = row.get("Health", "")
             state = row.get("State", "")
             last = health or state
-            if health == "healthy":
-                return "healthy"
-            if not health and state == "running":
-                return "running"
-            if state == "exited":
-                return "exited"
+            if has_hc:
+                if health == "healthy":
+                    return "healthy"
+                if state == "exited":
+                    return "exited"
+            else:
+                if state == "exited":
+                    return "exited"
+                if state == "running":
+                    if first_running is None:
+                        first_running = time.monotonic()
+                    if time.monotonic() - first_running >= _NO_HC_SETTLE_S:
+                        rc = _restart_count(workspace, service)
+                        if rc == 0:
+                            return "running"
+                        if rc > 0:
+                            return f"restart-loop (restart_count={rc})"
+                        # -1: inspect failed, give it another tick
         time.sleep(3)
     return last or "timeout"
 
@@ -253,11 +295,17 @@ def test_role_comes_up(role_id: str, tmp_path: Path) -> None:
         # the up itself 20 min; the HC wait that follows has its own budget.
         up = _compose(tmp_path, "up", "-d", "--wait=false", timeout=1200)
         assert up.returncode == 0, f"compose up failed: {up.stderr[-512:]}"
-        start = int((role.healthcheck or {}).get("start_period", "60s").rstrip("s")) if role.healthcheck else 60
-        retries = int((role.healthcheck or {}).get("retries", 20)) if role.healthcheck else 1
-        interval = int((role.healthcheck or {}).get("interval", "5s").rstrip("s")) if role.healthcheck else 5
-        budget = start + retries * interval + 30
-        state = _wait_healthy_or_running(tmp_path, "n1", budget)
+        has_hc = role.healthcheck is not None
+        if has_hc:
+            start = int((role.healthcheck or {}).get("start_period", "60s").rstrip("s"))
+            retries = int((role.healthcheck or {}).get("retries", 20))
+            interval = int((role.healthcheck or {}).get("interval", "5s").rstrip("s"))
+            budget = start + retries * interval + 30
+        else:
+            # Needs to clear the 45-s settle window plus a little slack for
+            # docker-inspect to answer; no HC means we cannot infer its own idea.
+            budget = _NO_HC_SETTLE_S + 30
+        state = _wait_healthy_or_running(tmp_path, "n1", budget, has_hc=has_hc)
         assert state in ("healthy", "running"), f"service state after {budget}s: {state!r}"
     finally:
         _compose(tmp_path, "down", "-v", "--remove-orphans", timeout=180)
