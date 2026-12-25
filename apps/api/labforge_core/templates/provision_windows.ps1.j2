@@ -20,14 +20,13 @@ if ($current -ne {{ node.config.hostname | ps_q }}) {
     Rename-Computer -NewName {{ node.config.hostname | ps_q }} -Force -ErrorAction SilentlyContinue
 }
 
-# Set the topology-defined password on the existing vagrant user instead of
-# creating a fresh account — Vagrant already has WinRM creds for vagrant.
-$securePw = ConvertTo-SecureString {{ node.config.credentials.password | ps_q }} -AsPlainText -Force
-try {
-    Set-LocalUser -Name "vagrant" -Password $securePw -ErrorAction SilentlyContinue
-} catch {
-    Write-Host "[!] Could not set vagrant password: $_"
-}
+# Leave the box's vagrant account untouched: Vagrant uses its default
+# vagrant / vagrant credentials for WinRM, and overwriting that password
+# here would lock Vagrant out for every subsequent `vagrant halt`,
+# `vagrant reload`, `vagrant destroy` call (the Vagrantfile has no
+# winrm.password override). Roles that need a password on a human-facing
+# account (AD-Domain-Services sets Administrator; join-the-domain uses
+# the DC's Administrator) do so themselves.
 
 {% if install_blocks %}
 Write-Host "[+] Applying {{ install_blocks | length }} role install block(s)..."

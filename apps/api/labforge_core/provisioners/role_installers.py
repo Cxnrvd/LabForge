@@ -1879,6 +1879,25 @@ $features = Get-WindowsFeature AD-Domain-Services, DNS
 if (-not ($features | Where-Object Installed)) {
     Install-WindowsFeature AD-Domain-Services, DNS -IncludeManagementTools
 }
+
+# DC has two adapters: NAT (Vagrant's forwarded-port outbound, DHCP, random
+# RFC1918) and the lab host-only adapter at {{ node.config.ip }}. By default
+# every adapter registers its address in DNS, so workstations can resolve
+# DC01.labforge.local to the NAT IP they cannot reach. Register only the
+# lab IP; silence the others.
+$labIp = {{ node.config.ip | ps_q }}
+foreach ($iface in Get-NetIPInterface -AddressFamily IPv4) {
+    $addrs = (Get-NetIPAddress -InterfaceIndex $iface.InterfaceIndex -AddressFamily IPv4 -ErrorAction SilentlyContinue).IPAddress
+    $isLab = $addrs -contains $labIp
+    try {
+        Set-DnsClient -InterfaceIndex $iface.InterfaceIndex `
+            -RegisterThisConnectionsAddress $isLab `
+            -UseSuffixWhenRegistering $isLab -ErrorAction Stop
+    } catch {
+        Write-Host ("[!] Could not set DNS-register on ifIndex " + $iface.InterfaceIndex + ": " + $_)
+    }
+}
+
 $existing = (Get-CimInstance Win32_ComputerSystem).Domain
 if ($existing -ne "labforge.local") {
     # The post-reboot stage creates the lab's users, tags a sentinel the
@@ -1886,24 +1905,50 @@ if ($existing -ne "labforge.local") {
     # reboot so the scheduled task finds it.
     $stage2 = @'
 Start-Transcript -Path C:\Labforge\ad-stage2.log -Append | Out-Null
+$domainUp = $false
 $deadline = (Get-Date).AddMinutes(15)
 while ((Get-Date) -lt $deadline) {
-    try { Get-ADDomain -ErrorAction Stop | Out-Null; break }
+    try { Get-ADDomain -ErrorAction Stop | Out-Null; $domainUp = $true; break }
     catch { Start-Sleep -Seconds 10 }
 }
+if (-not $domainUp) {
+    Write-Host "[!] ad-stage2: Get-ADDomain never answered inside 15 min; leaving flag off."
+    Unregister-ScheduledTask -TaskName "LabForgeADStage2" -Confirm:$false
+    Stop-Transcript | Out-Null
+    exit 1
+}
+
 $users = @(
 {%- set workstations = (topology.nodes | selectattr("type.value", "equalto", "workstation") | list) %}
 {%- for ws in workstations %}
     @{ Name = {{ ws.config.credentials.username | ps_q }}; Pass = {{ ws.config.credentials.password | ps_q }}; Display = {{ (ws.config.credentials.username | capitalize) | ps_q }} }{% if not loop.last %},{% endif %}
 {%- endfor %}
 )
+$missing = @()
 foreach ($u in $users) {
     if (-not (Get-ADUser -Filter "SamAccountName -eq '$($u.Name)'" -ErrorAction SilentlyContinue)) {
-        New-ADUser -Name $u.Display -SamAccountName $u.Name `
-            -AccountPassword (ConvertTo-SecureString $u.Pass -AsPlainText -Force) `
-            -Enabled $true -PasswordNeverExpires $true
+        try {
+            New-ADUser -Name $u.Display -SamAccountName $u.Name `
+                -AccountPassword (ConvertTo-SecureString $u.Pass -AsPlainText -Force) `
+                -Enabled $true -PasswordNeverExpires $true -ErrorAction Stop
+        } catch {
+            Write-Host ("[!] ad-stage2: New-ADUser failed for " + $u.Name + ": " + $_)
+        }
+    }
+    if (-not (Get-ADUser -Filter "SamAccountName -eq '$($u.Name)'" -ErrorAction SilentlyContinue)) {
+        $missing += $u.Name
     }
 }
+if ($missing.Count -gt 0) {
+    Write-Host ("[!] ad-stage2: missing users after creation: " + ($missing -join ', ') + "; leaving flag off.")
+    Unregister-ScheduledTask -TaskName "LabForgeADStage2" -Confirm:$false
+    Stop-Transcript | Out-Null
+    exit 1
+}
+
+# Only now: the domain is up AND every intended user exists. The sentinel
+# is what the build (and smoke / Prove-it) reads to confirm stage-2 is
+# really done; writing it unconditionally hid previous failures.
 New-Item C:\Labforge\ad-ready.flag -ItemType File -Force | Out-Null
 Unregister-ScheduledTask -TaskName "LabForgeADStage2" -Confirm:$false
 Stop-Transcript | Out-Null
