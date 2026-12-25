@@ -278,10 +278,25 @@ function TemplateCard({
       </div>
       <div className="flex flex-1 flex-col gap-3 p-4">
         <div>
-          <h2 className="text-sm font-semibold">{t.name}</h2>
+          <div className="flex items-center gap-2">
+            <h2 className="text-sm font-semibold">{t.name}</h2>
+            {t.experimental && (
+              <span
+                title={t.experimental_reason ?? "Not yet validated for v1."}
+                className="rounded-full border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-amber-700 dark:text-amber-300"
+              >
+                Experimental
+              </span>
+            )}
+          </div>
           <p className="mt-1 line-clamp-3 text-xs text-muted-foreground">
             {t.description}
           </p>
+          {t.experimental && t.experimental_reason && (
+            <p className="mt-1 text-[11px] text-amber-700 dark:text-amber-300">
+              {t.experimental_reason}
+            </p>
+          )}
         </div>
         <div className="mt-auto flex flex-wrap items-center gap-1.5">
           <DifficultyBadge value={t.difficulty} />
@@ -325,8 +340,20 @@ function PreviewDialog({
         {t && (
           <>
             <DialogHeader>
-              <DialogTitle>{t.name}</DialogTitle>
+              <DialogTitle className="flex items-center gap-2">
+                {t.name}
+                {t.experimental && (
+                  <span className="rounded-full border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-amber-700 dark:text-amber-300">
+                    Experimental
+                  </span>
+                )}
+              </DialogTitle>
               <DialogDescription>{t.description}</DialogDescription>
+              {t.experimental && t.experimental_reason && (
+                <p className="text-xs text-amber-700 dark:text-amber-300">
+                  {t.experimental_reason}
+                </p>
+              )}
             </DialogHeader>
             <div className="relative h-56 overflow-hidden rounded-lg bg-muted/40">
               <TemplateMiniDiagram templateId={t.id} />

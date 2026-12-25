@@ -190,5 +190,7 @@
     }
   ],
   "category": "WiFi",
-  "difficulty": "intermediate"
+  "difficulty": "intermediate",
+  "experimental": true,
+  "experimental_reason": "Needs USB 2.0 wifi dongle on the host and VirtualBox Extension Pack; not validated for v1."
 }

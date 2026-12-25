@@ -119,5 +119,7 @@
       "port": 6443,
       "label": "attacker -> k8s api"
     }
-  ]
+  ],
+  "experimental": true,
+  "experimental_reason": "No two-in-a-row test pass recorded yet; waiting on the Docker-whole-lab CI job."
 }

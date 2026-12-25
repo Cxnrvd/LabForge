@@ -96,6 +96,8 @@ class TemplateSummary(BaseModel):
     category: str | None = None
     difficulty: Literal["beginner", "intermediate", "advanced"] | None = None
     chips: list[str] = []
+    experimental: bool = False
+    experimental_reason: str | None = None
 
 
 class VendorInstallers(BaseModel):

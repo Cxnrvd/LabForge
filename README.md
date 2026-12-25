@@ -166,7 +166,9 @@ from the API.
 
 ## Bundled templates
 
-Loaded from `packages/schema/templates/`:
+Loaded from `packages/schema/templates/`.
+
+All templates currently ship as **experimental** until the Docker-whole-lab CI job gives them two clean passes on one commit (see [TEMPLATES.md](TEMPLATES.md)). The gallery shows an "Experimental" badge on each; building them is not blocked, but a failed or partial result is a finding, not a regression.
 
 - `account-compromise-chain` — SSH victim + Wazuh SIEM; end-to-end account compromise detection with Atomic Red Team coverage (~6 GB, Docker-only)
 - `edge-breach-to-ransom` — Kali -> weak VPN appliance -> AD DC -> ESXi-style file server, Wazuh SIEM watching the full chain; 2026 edge-first ransomware ingress pattern (~10 GB, Docker-only)
