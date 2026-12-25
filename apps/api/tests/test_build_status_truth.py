@@ -106,3 +106,24 @@ def test_heartbeat_running_does_not_overwrite_failed_or_partial():
                 and incoming in ("unknown", "building", "stopped", "running")
             )
             assert heartbeat_downgrade, (current, incoming)
+
+
+def test_buildstatus_model_accepts_failed_host_and_step():
+    # S27's read_build_status started emitting failed_host and failed_step on
+    # partial / failed phases so the dashboard can show which VM died and
+    # where. BuildStatus has extra="forbid", so until this schema caught up
+    # every /labs/{id}/build/status poll on a partial build raised 500.
+    # Observed across every Windows retest on 01153da through e093baa.
+    from labforge_core.schemas.api import BuildStatus
+
+    snap = {
+        "phase": "partial",
+        "exit_code": 1,
+        "finished_at": "2026-12-25T13:00:00Z",
+        "pid": 12345,
+        "failed_host": "DC01",
+        "failed_step": "labforge-lab-nic-1",
+    }
+    bs = BuildStatus(**snap)
+    assert bs.failed_host == "DC01"
+    assert bs.failed_step == "labforge-lab-nic-1"
