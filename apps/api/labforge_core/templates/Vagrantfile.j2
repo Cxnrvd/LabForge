@@ -206,7 +206,7 @@ Vagrant.configure("2") do |config|
     m.vm.provision "shell",
       name: {{ ("labforge-lab-nic-" ~ loop.index) | tojson }},
       path: "provision/labforge_set_lab_nic.ps1",
-      args: [{{ nic.mac | tojson }}, {{ nic.ip | tojson }}, {{ nic.prefix | string | tojson }}, {{ n.hostname | tojson }}],
+      args: [{{ nic.mac | tojson }}, {{ nic.ip | tojson }}, {{ nic.prefix | string | tojson }}],
       privileged: true
 {% endfor %}
     # We own the Windows rename instead of Vagrant (see the comment where
