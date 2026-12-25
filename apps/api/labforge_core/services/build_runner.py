@@ -668,6 +668,12 @@ def start_build_detailed(
             argv = _vagrant_up_argv(["vagrant", "up", "--provider", provider, _VAGRANT_UP_SERIAL])
             banner = f"--- runtime=vagrant provider={provider} ---"
             env_extra = {"VAGRANT_DEFAULT_PROVIDER": provider}
+            # The hostname step on Windows reboots the guest; Vagrant's default
+            # reboot-retry window is 120 s, which is tight on VMware where
+            # WinRM can come back a minute after the reboot completes. Lift
+            # it to 15 min so one slow reboot doesn't fail the whole build.
+            if any(n.config.os.value.startswith("windows") for n in topology.nodes):
+                env_extra["VAGRANT_MAX_REBOOT_RETRY_DURATION"] = "900"
             # On a Windows host with Hyper-V / WSL2 / VBS active, VirtualBox falls back to
             # the slow NEM path and Windows guests have been seen to never reach WinRM
             # inside a 30-min boot_timeout (host-level finding from the Dec-24 retest, both
