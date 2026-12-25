@@ -200,8 +200,11 @@ _ROLES: tuple[DockerRole, ...] = (
         # up, which is all this role does in a learning lab anyway.
         command=("-i", "eth0", "-k", "none", "--runmode=workers"),
         cap_add=("NET_ADMIN", "NET_RAW", "SYS_NICE"),
-        healthcheck=_hc("pgrep -x Suricata-Main >/dev/null 2>&1 || pgrep -x suricata >/dev/null 2>&1",
-                        interval=10, retries=12, start=30),
+        # No in-container HC: jasonish/suricata is a slim Debian image without
+        # procps, so a pgrep-style HC stays in `starting`. The smoke's crash-loop
+        # fallback (45-s settle + RestartCount == 0) is what judges honesty here
+        # — if suricata exits on a bad interface or missing cap, the container
+        # cycles and RestartCount climbs.
         note="Watches the container's eth0 inside the lab network. For "
              "production-style host visibility, plug the container into a "
              "mirrored interface or run with network_mode: host at compose level.",
@@ -420,16 +423,16 @@ _ROLES: tuple[DockerRole, ...] = (
             "/proc:/host/proc:ro",
         ),
         environment={"HOST_ROOT": "/host"},
-        # Smoke on 41adc60 flagged this as passing while actually crash-looping
-        # with 'unable to configure the libpman state' (a modern-eBPF probe fail)
-        # on hosts whose kernel does not match the image's expectations. A HC on
-        # the falco process will fail honestly when the engine never comes up,
-        # instead of the compose state reading `running` moments before the
-        # restart policy respawns it.
-        healthcheck=_hc("pgrep -x falco >/dev/null 2>&1", interval=10, retries=12, start=20),
+        # No in-container HC: the falco image is minimal and does not ship
+        # procps/pidof, so a process-level HC sits stuck in `starting`. The
+        # smoke's crash-loop fallback (45-s settle + RestartCount == 0) is what
+        # gates honesty here instead — a kernel-probe failure
+        # ('unable to configure the libpman state' etc.) makes the container
+        # exit, restart policy loops it, RestartCount climbs, the smoke fails.
         note="Container runtime detection. Alerts stream to stdout; `docker logs -f` to read "
              "them. Kernel probe path (modern_ebpf / eBPF / kmod) depends on the host kernel; "
-             "where it fails the HC above catches it. Not integration-tested on live kernels.",
+             "where the kernel does not cooperate the container crash-loops, which the smoke "
+             "catches via RestartCount. Not integration-tested on live kernels.",
     ),
     # Kubernetes Goat: 22 deliberately misconfigured workloads to attack inside a cluster. The
     # image is just a job that runs kubectl apply against the k3s node that this role is edged
