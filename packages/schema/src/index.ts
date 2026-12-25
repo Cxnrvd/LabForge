@@ -440,7 +440,9 @@ export const LabConfig = z.object({
   category: z.string().max(64).nullable().optional(),
   difficulty: z.enum(["beginner", "intermediate", "advanced"]).nullable().optional(),
   // Experimental: template may not build or survive "Prove it" without manual steps.
-  experimental: z.boolean().default(false),
+  // Optional so existing TS LabConfig literals (sample-topology.ts etc.) don't
+  // need the field; treat undefined as false. The Python schema defaults to false.
+  experimental: z.boolean().optional(),
   experimental_reason: z.string().max(512).nullable().optional(),
   // Scenario Story: the staged narrative over the top of the topology. See
   // docs/design/canvas-attack-paths.md for the composer UX.

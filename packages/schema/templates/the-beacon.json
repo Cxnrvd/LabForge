@@ -12,16 +12,24 @@
       "id": "victim",
       "type": "target",
       "label": "victim",
-      "position": { "x": 0, "y": 0 },
+      "position": {
+        "x": 0,
+        "y": 0
+      },
       "config": {
         "os": "ubuntu_2204",
         "ip": "192.168.150.10",
         "hostname": "victim",
         "cves": [],
-        "roles": ["malware-analysis-tools"],
+        "roles": [
+          "malware-analysis-tools"
+        ],
         "memory_mb": 2048,
         "cpus": 1,
-        "credentials": { "username": "vagrant", "password": "vagrant" },
+        "credentials": {
+          "username": "vagrant",
+          "password": "vagrant"
+        },
         "vlan": null,
         "gateway": "192.168.150.1"
       },
@@ -39,5 +47,7 @@
       ]
     }
   ],
-  "edges": []
+  "edges": [],
+  "experimental": true,
+  "experimental_reason": "vmware_desktop template; not exercised end-to-end for v1."
 }

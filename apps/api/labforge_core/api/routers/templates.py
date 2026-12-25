@@ -35,6 +35,8 @@ def list_all() -> list[TemplateSummary]:
             category=t.category,
             difficulty=t.difficulty,
             chips=template_chips(t),
+            experimental=t.experimental,
+            experimental_reason=t.experimental_reason,
         )
         for t in list_templates()
     ]

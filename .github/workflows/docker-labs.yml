@@ -1,0 +1,128 @@
+name: docker-labs
+
+# Whole-Docker-lab CI. Each listed template runs twice through
+# build + Prove it + delete via the real API; no retries. A lab that
+# gets two clean passes + no leftovers moves to "supported" in TEMPLATES.md.
+#
+# GitHub only fires `schedule` from workflows on the default branch, and this
+# project ships from beta, not main, so a push trigger on beta + manual dispatch
+# is how this runs. If main ever picks up a schedule, it can be added here.
+on:
+  push:
+    branches: [beta]
+    paths:
+      - "packages/schema/templates/**"
+      - "apps/api/labforge_core/**"
+      - "apps/api/tests/test_docker_role_smoke.py"
+      - "scripts/ci/docker_lab_run.py"
+      - ".github/workflows/docker-labs.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: docker-labs-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lab:
+    name: ${{ matrix.slug }}
+    runs-on: ubuntu-latest
+    # Each lab gets two attempts, each capped by the driver's own
+    # BUILD_WALL_SECONDS (25 min); add room for image pulls and proof.
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        # Only Docker templates; the Windows-container ones (edge-breach-to-ransom,
+        # identity-compromise-help-desk, qilin-affiliate-replay, ransomware-intrusion-lab)
+        # need a Windows runner and are excluded until we have one.
+        slug:
+          - account-compromise-chain
+          - beast-ransomware-walkthrough
+          - caldera-lite-smoke-lab
+          - cve-lab-log4shell
+          - frr-smoke-lab
+          - honeypot-demo-lab
+          - k8s-attack-range
+          - linux-kill-chain-phantom
+          - malware-triage-lab
+          - network-standin-smoke-lab
+          - ransomware-intrusion-linux-lab
+          - solarwinds-walkthrough-lab
+          - splunk-walkthrough-lab
+    steps:
+      - uses: actions/checkout@v4
+
+      # Ubuntu runners come with ~14 GB free; Splunk and k8s-attack-range image
+      # pulls can go past that. Free ~30 GB before touching Docker.
+      - name: Free disk space
+        uses: jlumbroso/free-disk-space@main
+        with:
+          tool-cache: true
+          android: true
+          dotnet: true
+          haskell: true
+          large-packages: true
+          swap-storage: true
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install LabForge API
+        run: |
+          pip install -e packages/schema/python
+          pip install -e packages/agent
+          pip install -e "apps/api[dev]"
+
+      - name: Start the API
+        working-directory: apps/api
+        env:
+          LABFORGE_DB_URL: sqlite:////tmp/labforge-ci.sqlite
+          LABFORGE_WORKSPACE_ROOT: /tmp/labforge-workspaces
+        run: |
+          mkdir -p /tmp/labforge-workspaces
+          nohup uvicorn labforge_core.api.main:app --host 127.0.0.1 --port 8000 > /tmp/api.log 2>&1 &
+          echo $! > /tmp/api.pid
+          # Wait for the API to answer.
+          for i in $(seq 1 30); do
+            if curl -sf http://127.0.0.1:8000/healthz > /dev/null; then
+              echo "API ready after ${i}s"; exit 0
+            fi
+            sleep 1
+          done
+          echo "API did not start in 30s"; cat /tmp/api.log; exit 1
+
+      - name: Run two cycles for ${{ matrix.slug }}
+        id: run
+        run: python scripts/ci/docker_lab_run.py ${{ matrix.slug }} --out run-report.json
+
+      # Collect enough to diagnose a failure: the driver's report, the API's
+      # own log, build.log for each workspace, and the docker state.
+      - name: Save logs on failure
+        if: ${{ failure() || cancelled() }}
+        run: |
+          mkdir -p ci-logs
+          cp -v run-report.json ci-logs/ || true
+          cp -v /tmp/api.log ci-logs/ || true
+          # Workspace dirs hold build.log and the generated bundle.
+          if [ -d /tmp/labforge-workspaces ]; then
+            find /tmp/labforge-workspaces -maxdepth 3 -type f \( -name build.log -o -name '*.yml' -o -name Vagrantfile \) -exec cp --parents {} ci-logs/ \; || true
+          fi
+          # Container state on failure.
+          docker ps -a > ci-logs/docker-ps.txt || true
+          docker network ls > ci-logs/docker-networks.txt || true
+          docker volume ls > ci-logs/docker-volumes.txt || true
+          for c in $(docker ps -a --format '{{.Names}}'); do
+            docker logs "$c" > "ci-logs/container-$c.log" 2>&1 || true
+          done
+
+      - name: Upload artifacts
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.slug }}-logs
+          path: |
+            run-report.json
+            ci-logs/
+          if-no-files-found: ignore
+          retention-days: 14

@@ -234,5 +234,7 @@
     }
   ],
   "category": "DFIR",
-  "difficulty": "intermediate"
+  "difficulty": "intermediate",
+  "experimental": true,
+  "experimental_reason": "No two-in-a-row test pass recorded yet; waiting on the Docker-whole-lab CI job."
 }

@@ -29,6 +29,10 @@ export interface TemplateSummary {
   difficulty?: "beginner" | "intermediate" | "advanced" | null;
   /** Short labels: Large, Parameters, Docker, Wazuh, OT. */
   chips?: string[];
+  /** True when the template has not yet had two clean runs in CI; shown as an "Experimental" badge in the gallery. */
+  experimental?: boolean;
+  /** Short reason shown next to the Experimental badge. */
+  experimental_reason?: string | null;
 }
 
 export interface Vendor {

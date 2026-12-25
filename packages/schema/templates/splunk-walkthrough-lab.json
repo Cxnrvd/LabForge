@@ -13,16 +13,24 @@
       "id": "splunk",
       "type": "server",
       "label": "Splunk Enterprise",
-      "position": {"x": -120, "y": -120},
+      "position": {
+        "x": -120,
+        "y": -120
+      },
       "config": {
         "os": "ubuntu_2204",
         "ip": "10.90.0.10",
         "hostname": "splunk",
         "cves": [],
-        "roles": ["splunk-enterprise"],
+        "roles": [
+          "splunk-enterprise"
+        ],
         "memory_mb": 4096,
         "cpus": 2,
-        "credentials": {"username": "admin", "password": "LabForge!2026"},
+        "credentials": {
+          "username": "admin",
+          "password": "LabForge!2026"
+        },
         "vlan": null,
         "gateway": "10.90.0.1"
       }
@@ -31,16 +39,24 @@
       "id": "victim",
       "type": "server",
       "label": "Linux victim",
-      "position": {"x": 120, "y": 40},
+      "position": {
+        "x": 120,
+        "y": 40
+      },
       "config": {
         "os": "ubuntu_2204",
         "ip": "10.90.0.20",
         "hostname": "victim",
         "cves": [],
-        "roles": ["ssh-victim"],
+        "roles": [
+          "ssh-victim"
+        ],
         "memory_mb": 512,
         "cpus": 1,
-        "credentials": {"username": "svcuser", "password": "LabWeak!2026"},
+        "credentials": {
+          "username": "svcuser",
+          "password": "LabWeak!2026"
+        },
         "vlan": null,
         "gateway": "10.90.0.1"
       }
@@ -49,7 +65,10 @@
       "id": "attacker",
       "type": "server",
       "label": "Attacker",
-      "position": {"x": -360, "y": 40},
+      "position": {
+        "x": -360,
+        "y": 40
+      },
       "config": {
         "os": "kali_rolling",
         "ip": "10.90.0.100",
@@ -59,14 +78,22 @@
         "attack_role": "attacker",
         "memory_mb": 1024,
         "cpus": 2,
-        "credentials": {"username": "root", "password": "LabForge!2026"},
+        "credentials": {
+          "username": "root",
+          "password": "LabForge!2026"
+        },
         "vlan": null,
         "gateway": "10.90.0.1"
       }
     }
   ],
   "edges": [
-    {"id": "attacker-to-victim", "source": "attacker", "target": "victim", "rule": "allow"}
+    {
+      "id": "attacker-to-victim",
+      "source": "attacker",
+      "target": "victim",
+      "rule": "allow"
+    }
   ],
   "story": {
     "slug": "splunk-walkthrough",
@@ -84,16 +111,25 @@
         "index": 1,
         "title": "Scan the victim and brute-force the shared account",
         "narrative": "Confirm the victim has SSH open, then land the svcuser password. In this lab the password is seeded; on a real run you would spray a short list first.",
-        "techniques": ["T1595", "T1110.001"],
+        "techniques": [
+          "T1595",
+          "T1110.001"
+        ],
         "detect_hint": "Splunk default inputs watch /host/var/log/auth.log through the forwarder sidecar; sshd refusals print under index=main sourcetype=linux_secure.",
-        "expect": ["Successful ssh svcuser@victim"],
+        "expect": [
+          "Successful ssh svcuser@victim"
+        ],
         "steps": [
           {
             "title": "Scan",
             "body": "Confirm 22 is open on the victim from the attacker.",
             "command": "nmap -Pn -p 22 victim",
             "on_node": "attacker",
-            "verify": {"kind": "exec", "command": "nmap -Pn -p 22 victim 2>&1 | grep -E 'open'", "on_node": "attacker"},
+            "verify": {
+              "kind": "exec",
+              "command": "nmap -Pn -p 22 victim 2>&1 | grep -E 'open'",
+              "on_node": "attacker"
+            },
             "hint": ""
           },
           {
@@ -101,7 +137,11 @@
             "body": "Use the seeded svcuser password.",
             "command": "sshpass -p 'LabWeak!2026' ssh -o StrictHostKeyChecking=no svcuser@victim 'hostname; id'",
             "on_node": "attacker",
-            "verify": {"kind": "exec", "command": "sshpass -p 'LabWeak!2026' ssh -o StrictHostKeyChecking=no svcuser@victim 'hostname' 2>&1 | grep victim", "on_node": "attacker"},
+            "verify": {
+              "kind": "exec",
+              "command": "sshpass -p 'LabWeak!2026' ssh -o StrictHostKeyChecking=no svcuser@victim 'hostname' 2>&1 | grep victim",
+              "on_node": "attacker"
+            },
             "hint": ""
           }
         ],
@@ -111,21 +151,33 @@
         "index": 2,
         "title": "Drop a new binary into the user profile",
         "narrative": "Land an unexpected binary in /home/svcuser so the SIEM has a new-file event to raise. The forwarder tails /host/var/log on the victim and /host/var/log/syslog picks up sudo and ssh events; for file events Splunk's file-monitor stanza watches the home tree too.",
-        "techniques": ["T1219"],
+        "techniques": [
+          "T1219"
+        ],
         "detect_hint": "Splunk search: index=main sourcetype=linux_secure svcuser",
-        "expect": ["/home/svcuser/remote-tool.bin on victim"],
+        "expect": [
+          "/home/svcuser/remote-tool.bin on victim"
+        ],
         "steps": [
           {
             "title": "Drop the binary",
             "body": "Copy a tiny file into /home/svcuser and make it executable.",
             "command": "sshpass -p 'LabWeak!2026' ssh -o StrictHostKeyChecking=no svcuser@victim 'echo stand-in > /home/svcuser/remote-tool.bin && chmod +x /home/svcuser/remote-tool.bin'",
             "on_node": "attacker",
-            "verify": {"kind": "file", "path": "/home/svcuser/remote-tool.bin", "on_node": "victim"},
+            "verify": {
+              "kind": "file",
+              "path": "/home/svcuser/remote-tool.bin",
+              "on_node": "victim"
+            },
             "hint": ""
           }
         ],
         "artefacts": [
-          {"path": "/home/svcuser/remote-tool.bin", "on_node": "victim", "description": "Stand-in for the attacker's remote-control tool"}
+          {
+            "path": "/home/svcuser/remote-tool.bin",
+            "on_node": "victim",
+            "description": "Stand-in for the attacker's remote-control tool"
+          }
         ]
       },
       {
@@ -134,14 +186,20 @@
         "narrative": "This is the end-to-end proof: the forwarder on the victim shipped /var/log/auth.log to the receiver on splunk:9997, Splunk indexed it, and we can search for the svcuser SSH login from the REST API. Open http://<host>:8000 in a browser if you want to see it on a dashboard, but the search below confirms the chain works without a browser.",
         "techniques": [],
         "detect_hint": "Useful searches: `index=main sourcetype=linux_secure svcuser`, `index=main source=\"*auth.log\"`, `| metadata type=sourcetypes`.",
-        "expect": ["Splunk REST search for svcuser returns at least one event from auth.log"],
+        "expect": [
+          "Splunk REST search for svcuser returns at least one event from auth.log"
+        ],
         "steps": [
           {
             "title": "Confirm the receiver is listening",
             "body": "From inside the Splunk node confirm the forwarder receiver (9997), management (8089) and Web (8000) sockets are up.",
             "command": "awk 'BEGIN{for(p in ports)delete ports[p]} /:/{split($2,a,\":\"); printf \"%d\\n\", strtonum(\"0x\"a[2])}' /proc/net/tcp /proc/net/tcp6 2>/dev/null | sort -u | grep -E '^(8000|8088|8089|9997)$' | tee /tmp/splunk-ports.out",
             "on_node": "splunk",
-            "verify": {"kind": "exec", "command": "grep -q '^9997$' /tmp/splunk-ports.out", "on_node": "splunk"},
+            "verify": {
+              "kind": "exec",
+              "command": "grep -q '^9997$' /tmp/splunk-ports.out",
+              "on_node": "splunk"
+            },
             "hint": "ss is not in splunk/splunk:9.3; the check parses /proc/net/tcp. If 9997 is not listening, splunk-enterprise has not finished first boot; wait 2-3 min and retry. First boot pulls ~800 MB."
           },
           {
@@ -149,14 +207,24 @@
             "body": "Give the forwarder about a minute after S2 to ship the new session, then ask Splunk directly: `search index=main sourcetype=linux_secure svcuser` through the oneshot search endpoint. A non-empty result proves logs reached the indexer.",
             "command": "sleep 60 && curl -sk -u admin:LabForge!2026 -d 'search=search index=main sourcetype=linux_secure svcuser | head 1' -d 'output_mode=raw' https://127.0.0.1:8089/services/search/jobs/export | tee /tmp/splunk-s3.out",
             "on_node": "splunk",
-            "verify": {"kind": "exec", "command": "test -s /tmp/splunk-s3.out && grep -q svcuser /tmp/splunk-s3.out", "on_node": "splunk"},
+            "verify": {
+              "kind": "exec",
+              "command": "test -s /tmp/splunk-s3.out && grep -q svcuser /tmp/splunk-s3.out",
+              "on_node": "splunk"
+            },
             "hint": "If this is empty, the forwarder has not shipped yet. `/opt/splunkforwarder/bin/splunk list forward-server` on the forwarder shows whether it reached splunk:9997; a missing linux_secure sourcetype means Splunk did not auto-detect the file, so run `docker compose exec forwarder /opt/splunkforwarder/bin/splunk add monitor /host/var/log/auth.log -index main -sourcetype linux_secure -auth admin:LabForge!2026`."
           }
         ],
         "artefacts": [
-          {"path": "/tmp/splunk-s3.out", "on_node": "splunk", "description": "Raw REST-search output showing the first svcuser event the forwarder shipped"}
+          {
+            "path": "/tmp/splunk-s3.out",
+            "on_node": "splunk",
+            "description": "Raw REST-search output showing the first svcuser event the forwarder shipped"
+          }
         ]
       }
     ]
-  }
+  },
+  "experimental": true,
+  "experimental_reason": "No two-in-a-row test pass recorded yet; waiting on the Docker-whole-lab CI job."
 }

@@ -433,5 +433,7 @@
       "color": "#8b5cf6",
       "opacity": 0.1
     }
-  ]
+  ],
+  "experimental": true,
+  "experimental_reason": "ICS Monitoring lab shipped as a stand-in; no two-in-a-row test pass for v1."
 }

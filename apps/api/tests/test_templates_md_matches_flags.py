@@ -1,0 +1,76 @@
+"""TEMPLATES.md and the schema templates' experimental flags must agree.
+
+TEMPLATES.md is the human-readable source for which templates are supported
+and which are experimental. The LabConfig.experimental flag in each
+packages/schema/templates/*.json is the machine-readable copy the gallery,
+the API and the build code act on. If one says supported and the other says
+experimental, something has drifted; this test fails loud rather than quiet.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parents[3]
+TEMPLATES_MD = REPO_ROOT / "TEMPLATES.md"
+TEMPLATES_DIR = REPO_ROOT / "packages" / "schema" / "templates"
+
+
+def _md_flags() -> dict[str, bool]:
+    """Parse TEMPLATES.md's table: map template id -> is_experimental.
+
+    A row's Verdict column is "experimental" (case-insensitive) if the
+    template is shipped experimental. Anything else counts as supported.
+    """
+    text = TEMPLATES_MD.read_text(encoding="utf-8")
+    out: dict[str, bool] = {}
+    # Rows start with `| <id> | ... | <verdict> |`. The id in column 1 has no spaces.
+    row = re.compile(r"^\|\s*([a-z0-9-]+)\s*\|.*\|\s*([^|]+?)\s*\|\s*$", re.MULTILINE)
+    for m in row.finditer(text):
+        tid, verdict = m.group(1), m.group(2).lower()
+        # Skip the header row ("| ID | ... |") and the separator row
+        # ("|---|---|...|"), which both match the same shape.
+        if tid in {"id"} or set(tid) <= {"-"}:
+            continue
+        # Treat any verdict containing the word "experimental" as experimental.
+        out[tid] = "experimental" in verdict
+    return out
+
+
+def _json_flags() -> dict[str, bool]:
+    out: dict[str, bool] = {}
+    for p in sorted(TEMPLATES_DIR.glob("*.json")):
+        if p.name.startswith("._"):
+            continue
+        data = json.loads(p.read_text(encoding="utf-8"))
+        out[p.stem] = bool(data.get("experimental", False))
+    return out
+
+
+def test_templates_md_and_json_agree_on_experimental_flag():
+    md = _md_flags()
+    js = _json_flags()
+    only_md = set(md) - set(js)
+    only_js = set(js) - set(md)
+    assert not only_md, f"TEMPLATES.md has rows for templates with no JSON file: {sorted(only_md)}"
+    assert not only_js, f"Templates have no row in TEMPLATES.md: {sorted(only_js)}"
+    mismatches = {t: (md[t], js[t]) for t in md if md[t] != js[t]}
+    assert not mismatches, (
+        "TEMPLATES.md verdict and template JSON 'experimental' disagree. "
+        "Each entry is {template_id: (md_experimental, json_experimental)}: "
+        f"{mismatches}"
+    )
+
+
+def test_every_experimental_template_has_a_reason():
+    for p in sorted(TEMPLATES_DIR.glob("*.json")):
+        if p.name.startswith("._"):
+            continue
+        data = json.loads(p.read_text(encoding="utf-8"))
+        if data.get("experimental", False):
+            reason = data.get("experimental_reason")
+            assert isinstance(reason, str) and reason.strip(), (
+                f"{p.stem}: experimental=true with no non-empty experimental_reason"
+            )
