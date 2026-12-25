@@ -79,14 +79,6 @@ Vagrant.configure("2") do |config|
       v.vmx["memsize"] = {{ n.memory_mb | string | tojson }}
       v.vmx["numvcpus"] = {{ n.cpus | string | tojson }}
       v.vmx["displayName"] = {{ ("labforge-" ~ (topology.name | replace(' ', '-') | lower) ~ "-" ~ n.hostname) | tojson }}
-{% if n.is_windows %}
-      # vagrant-vmware-desktop's default "ask VMware for the guest IP" path
-      # returns one address per guest; with two adapters (NAT + lab) it can
-      # pick the wrong one and WinRM then dials an unreachable address. The
-      # workaround from hashicorp/vagrant#9949 is to turn the lookup off so
-      # the plugin falls back to the box's own metadata.
-      v.enable_vmrun_ip_lookup = false
-{% endif %}
       # Always show the VM in the VMware Workstation window: headless VMs are
       # never added to its library, so they would run invisibly. Server nodes
       # still boot to a text console; only {{ "gui" }} nodes get a desktop.
