@@ -612,6 +612,10 @@ class LabConfig(BaseModel):
     # these fields still load unchanged.
     category: Optional[str] = Field(default=None, max_length=64)
     difficulty: Optional[Literal["beginner", "intermediate", "advanced"]] = None
+    # When true, the template is shipped as experimental: it may not build or
+    # survive "Prove it" without manual steps. The reason is user-visible.
+    experimental: bool = False
+    experimental_reason: Optional[str] = Field(default=None, max_length=512)
     # Scenario Story: the staged narrative over the top of the topology. Pins
     # attack_stage'd nodes to a timeline of reveals (plant the preload file, inject the
     # library, beacon to C2), each stage carrying the ATT&CK techniques it realises and

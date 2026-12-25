@@ -2,7 +2,7 @@
   "category": "DFIR",
   "difficulty": "beginner",
   "id": "dfir-lab",
-  "name": "DFIR Lab",
+  "name": "DFIR Lab (Experimental)",
   "description": "A Windows endpoint instrumented with Sysmon and Winlogbeat shipping logs to a Splunk indexer, plus a Kali attacker for generating realistic artifacts. Practice timeline analysis, EVTX review, and detection engineering.",
   "network_cidr": "192.168.58.0/24",
   "provider": "virtualbox",
@@ -106,5 +106,7 @@
       "port": 445,
       "label": "Adversary emulation"
     }
-  ]
+  ],
+  "experimental": true,
+  "experimental_reason": "Windows on vmware_desktop: vagrant-vmware-desktop plugin's dhcplease lookup flaps on valid leases (observed on 1cf59c6) and the rename reboot inside a provisioner returns Windows exit 267014 that Vagrant treats as a failed command (observed on f35e2cd, S49). S48 NAT pinning gets DC01 to provisioner-complete but WKS01/WKS02 fail. Requires manual host steps to run; not supported in v1."
 }

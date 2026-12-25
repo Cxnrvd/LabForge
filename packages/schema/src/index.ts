@@ -439,6 +439,9 @@ export const LabConfig = z.object({
   // Optional catalog metadata for the Templates gallery.
   category: z.string().max(64).nullable().optional(),
   difficulty: z.enum(["beginner", "intermediate", "advanced"]).nullable().optional(),
+  // Experimental: template may not build or survive "Prove it" without manual steps.
+  experimental: z.boolean().default(false),
+  experimental_reason: z.string().max(512).nullable().optional(),
   // Scenario Story: the staged narrative over the top of the topology. See
   // docs/design/canvas-attack-paths.md for the composer UX.
   story: ScenarioStory.nullable().optional(),

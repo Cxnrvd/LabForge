@@ -15,7 +15,7 @@ Build 1 / Build 2 / Prove it / Delete: "not tested" where no real run exists. Ne
 | ID | Runtime | Needs | B1 | B2 | Prove it | Delete | Verdict |
 |---|---|---|---|---|---|---|---|
 | account-compromise-chain | docker | 5.6 GB RAM | not tested | not tested | not tested | not tested | experimental |
-| basic-ad | vagrant+vmware | Windows, 10 GB RAM, vmware_desktop, vagrant-vmware-utility, vmnet with DHCP off | not tested | not tested | not tested | not tested | experimental (active Windows-VMware retest, S48) |
+| basic-ad | vagrant+vmware | Windows, 10 GB RAM, vmware_desktop, vagrant-vmware-utility | FAIL 1cf59c6 (S48): DC01 complete, WKS01 killed by rename-reboot race, WKS02 never started | FAIL f35e2cd (S49): DC01 rename reboot returned Windows exit 267014, Vagrant treats as failed command, lab aborted | n/a | n/a | **experimental** — see reason field |
 | beast-ransomware-walkthrough | docker | 8 GB RAM | not tested | not tested | not tested | not tested | experimental |
 | caldera-lite-smoke-lab | docker | 1 GB RAM | not tested | not tested | not tested | not tested | experimental |
 | cve-lab-log4shell | docker | 4 GB RAM | not tested | not tested | not tested | not tested | experimental |
