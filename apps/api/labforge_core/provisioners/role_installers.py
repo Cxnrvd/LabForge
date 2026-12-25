@@ -1823,7 +1823,11 @@ Enable-NetFirewallRule -DisplayGroup "Remote Desktop"
 # domain_controller wins. The DC's IP is what we point DNS at; its admin
 # password is what Add-Computer authenticates with.
 $dcIp     = {{ dc[0].config.ip | ps_q }}
-$dcAdmin  = "LABFORGE\\" + {{ dc[0].config.credentials.username | ps_q }}
+# UPN form (administrator@labforge.local) sidesteps the backslash-escape
+# headache in a double-quoted PS string: "LABFORGE\\" came out as two
+# backslashes on the box, and the resulting LABFORGE\\Administrator never
+# authenticated. UPN is the officially supported form for Add-Computer.
+$dcAdmin  = {{ dc[0].config.credentials.username | ps_q }} + "@labforge.local"
 $dcPw     = {{ dc[0].config.credentials.password | ps_q }}
 
 # Point the primary adapter at the DC for DNS so _ldap._tcp.labforge.local
@@ -1911,6 +1915,21 @@ Stop-Transcript | Out-Null
     $trigger   = New-ScheduledTaskTrigger   -AtStartup
     $principal = New-ScheduledTaskPrincipal -UserId "SYSTEM" -LogonType ServiceAccount -RunLevel Highest
     Register-ScheduledTask -TaskName "LabForgeADStage2" -Action $action -Trigger $trigger -Principal $principal -Force | Out-Null
+
+    # Set + enable the built-in Administrator before promotion. After DCPROMO
+    # the local Administrator becomes the domain Administrator and keeps the
+    # password set here; the workstations' domain-joined role authenticates
+    # as administrator@labforge.local with this same topology password. The
+    # -SafeModeAdministratorPassword below is only the DSRM recovery secret,
+    # not the Administrator account password.
+    $adminPw = ConvertTo-SecureString {{ node.config.credentials.password | ps_q }} -AsPlainText -Force
+    try {
+        Set-LocalUser -Name "Administrator" -Password $adminPw -ErrorAction Stop
+        Enable-LocalUser -Name "Administrator" -ErrorAction Stop
+    } catch {
+        Write-Host "[!] Could not set/enable Administrator: $_"
+        throw
+    }
 
     $dsrm = ConvertTo-SecureString {{ node.config.credentials.password | ps_q }} -AsPlainText -Force
     Import-Module ADDSDeployment
