@@ -75,15 +75,28 @@ try {
 
 Set-Content -Path $scriptPath -Value $payload -Encoding UTF8 -Force
 
-# One-shot scheduled task, SYSTEM, highest privileges. /ST wants HH:mm; we
-# pick ~15 s in the future to leave Vagrant time to close the shell cleanly.
-# /F replaces an older task from a prior idempotent run.
-$runAt = (Get-Date).AddSeconds(15).ToString("HH:mm")
+# One-shot scheduled task, SYSTEM, highest privileges, 15 s in the future
+# so Vagrant can close the current shell cleanly first.
+#
+# Catch from S33: under $ErrorActionPreference='Stop', any native command
+# whose stderr is redirected (2>$null) becomes a terminating
+# NativeCommandError in Windows PowerShell 5.1, and schtasks.exe /Delete on
+# a task that doesn't exist writes exactly that. First run then died before
+# /Create even ran. Use the ScheduledTasks module cmdlets instead, which are
+# PowerShell-native and respect -ErrorAction on missing tasks.
 $taskName = "labforge-lab-nic-$ifIndex"
-schtasks /Delete /TN $taskName /F 2>$null | Out-Null
-schtasks /Create /TN $taskName /SC ONCE /ST $runAt /RU "SYSTEM" /RL HIGHEST `
-    /TR ("powershell.exe -NoProfile -ExecutionPolicy Bypass -File `"" + $scriptPath + "`"") /F | Out-Null
+$runAt = (Get-Date).AddSeconds(15)
 
-Write-Host "[+] scheduled $taskName to apply $Ip on $($nic.Name) at $runAt; log: $logPath"
+Unregister-ScheduledTask -TaskName $taskName -Confirm:$false -ErrorAction SilentlyContinue
+
+$action = New-ScheduledTaskAction `
+    -Execute "powershell.exe" `
+    -Argument ("-NoProfile -ExecutionPolicy Bypass -File `"" + $scriptPath + "`"")
+$trigger = New-ScheduledTaskTrigger -Once -At $runAt
+$principal = New-ScheduledTaskPrincipal -UserId "SYSTEM" -LogonType ServiceAccount -RunLevel Highest
+$settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Minutes 5)
+Register-ScheduledTask -TaskName $taskName -Action $action -Trigger $trigger -Principal $principal -Settings $settings | Out-Null
+
+Write-Host "[+] scheduled $taskName to apply $Ip on $($nic.Name) at $($runAt.ToString('HH:mm:ss')); log: $logPath"
 Write-Host "[+] exiting so Vagrant can reconnect once the new IP is up"
 exit 0
