@@ -212,11 +212,27 @@ def _write_artifacts(
 ) -> list[str]:
     """Write the Vagrant project; returns the generator's warnings (roles with no curated
     installer, CVEs that are a stub or notes-only), the same shape as _write_docker_bundle's."""
+    # NAT pinning only works on the build path (host context available).
+    # Download zips call generate_zip without this, so they get the plain
+    # Vagrantfile without base_mac/base_address.
+    nat_subnet: str | None = None
+    nat_prefix: int | None = None
+    if topology.provider is Provider.VMWARE:
+        try:
+            from labforge_core.services.vmnet_profile import discover_host_vmnets
+            for vnet in discover_host_vmnets():
+                if vnet.name == "vmnet8" and vnet.role == "nat":
+                    nat_subnet, nat_prefix = vnet.subnet, vnet.prefix
+                    break
+        except Exception:
+            pass
     artifacts = generate_artifacts(
         topology,
         box_overrides=box_overrides,
         box_architectures=box_architectures,
         lab_id=lab_id,
+        host_nat_subnet=nat_subnet,
+        host_nat_prefix=nat_prefix,
     )
     workspace.mkdir(parents=True, exist_ok=True)
     # LF endings everywhere: these scripts run inside Linux guests, where a

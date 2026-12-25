@@ -230,6 +230,61 @@ def _jinja_env() -> Environment:
     return env
 
 
+def _nat_mac(topology_name: str, hostname: str, lab_id: int | None = None) -> str:
+    """Stable VMware NAT-adapter MAC for a Windows node on vmware_desktop.
+
+    Different seed prefix from _lab_mac so a NAT MAC and a lab MAC cannot
+    collide for the same host, even if the hash does. Same OUI range
+    (00:50:56:00:00:00 - 00:50:56:3F:FF:FF).
+    """
+    seed = f"nat|{lab_id}|{topology_name}|{hostname}" if lab_id is not None else f"nat|{topology_name}|{hostname}"
+    digest = hashlib.sha256(seed.encode()).digest()
+    host_bits = int.from_bytes(digest[:3], "big") & 0x3FFFFF
+    return f"005056{host_bits:06X}"
+
+
+def _nat_ip(
+    nat_subnet: str,
+    nat_prefix: int,
+    topology_name: str,
+    hostname: str,
+    taken: set[str],
+    lab_id: int | None = None,
+) -> str | None:
+    """Pick a free address in the lower half of the NAT subnet for one node.
+
+    vagrant-vmware-desktop's base_address only accepts the lower half of the
+    NAT subnet (up to .127 on a /24). .1 and .2 are the host and the gateway,
+    so we start at .3 and probe deterministically from a hashed offset. Two
+    hosts in the same build (same lab_id) keep different offsets because the
+    hostname is in the seed; ``taken`` is the running set of IPs already
+    assigned in this build so a hash collision still resolves.
+
+    Returns None when the NAT subnet is too small to carry any free address
+    in the plugin-allowed range.
+    """
+    try:
+        net = ipaddress.IPv4Network(f"{nat_subnet}/{nat_prefix}", strict=False)
+    except (ValueError, ipaddress.AddressValueError):
+        return None
+    base = int(net.network_address)
+    half = int(net.broadcast_address) - base
+    # Plugin cap: lower half only. On a /24 half=255, so usable 3..127.
+    upper = min(half // 2, 127)
+    if upper < 3:
+        return None
+    seed = f"ip|{lab_id}|{topology_name}|{hostname}" if lab_id is not None else f"ip|{topology_name}|{hostname}"
+    digest = hashlib.sha256(seed.encode()).digest()
+    span = upper - 3 + 1
+    start = int.from_bytes(digest[:4], "big") % span
+    for step in range(span):
+        offset = 3 + ((start + step) % span)
+        candidate = str(ipaddress.IPv4Address(base + offset))
+        if candidate not in taken:
+            return candidate
+    return None
+
+
 def _lab_mac(topology_name: str, hostname: str, leg_index: int, lab_id: int | None = None) -> str:
     """Stable MAC for a Windows-on-VMware lab adapter.
 
@@ -443,6 +498,8 @@ def generate_artifacts(
     box_overrides: dict[OsType, str] | None = None,
     box_architectures: dict[OsType, str] | None = None,
     lab_id: int | None = None,
+    host_nat_subnet: str | None = None,
+    host_nat_prefix: int | None = None,
 ) -> GeneratedArtifacts:
     if topology.provider is Provider.DOCKER:
         raise ValueError(
@@ -477,6 +534,18 @@ def generate_artifacts(
     provisionable_nodes = sorted(provisionable_nodes, key=lambda n: rank.get(n.config.hostname, 0))
     vagrant_nodes = []
     provider_name = vagrant_provider_name(topology.provider)
+    # NAT pinning (S48): when the host has a known vmnet8 NAT subnet,
+    # give each Windows VM a stable NAT MAC + NAT IP and set m.winrm.host
+    # to that IP. Vagrant then skips the plugin's racy dhcplease-by-MAC
+    # lookup entirely for WinRM. A downloaded zip without a host context
+    # (host_nat_subnet=None) leaves these out.
+    nat_pinning_available = (
+        provider_name == "vmware_desktop"
+        and host_nat_subnet is not None
+        and host_nat_prefix is not None
+    )
+    nat_taken_ips: set[str] = set()
+    nat_taken_macs: set[str] = set()
     for node in provisionable_nodes:
         filename = provisioners[node.id][0]
         box = boxes.get(node.config.os, SAFE_FALLBACK_BOX)
@@ -493,11 +562,38 @@ def generate_artifacts(
         legs_list: list[dict] = []
         vmware_lab_nics: list[dict] = []
         leg_counter = 0
+        node_nat_mac: str | None = None
+        node_nat_ip: str | None = None
         if windows_on_vmware:
             main_prefix = _prefix_from_netmask(main_netmask) or 24
             main_mac = _lab_mac(topology.name, node.config.hostname, leg_counter, lab_id=lab_id)
             vmware_lab_nics.append({"mac": main_mac, "ip": node.config.ip, "prefix": main_prefix})
             node_main_mac: str | None = main_mac
+            if nat_pinning_available:
+                # Keep the NAT MAC off any lab MAC the build already pinned.
+                candidate_mac = _nat_mac(topology.name, node.config.hostname, lab_id=lab_id)
+                # One re-roll attempt with leg_counter hashed in, in the
+                # unlikely case the NAT and lab OUI hashes collide.
+                if candidate_mac == main_mac or candidate_mac in nat_taken_macs:
+                    candidate_mac = _nat_mac(
+                        topology.name, node.config.hostname + "/retry", lab_id=lab_id
+                    )
+                node_nat_mac = candidate_mac
+                nat_taken_macs.add(node_nat_mac)
+                node_nat_ip = _nat_ip(
+                    host_nat_subnet or "",
+                    host_nat_prefix or 24,
+                    topology.name,
+                    node.config.hostname,
+                    nat_taken_ips,
+                    lab_id=lab_id,
+                )
+                if node_nat_ip:
+                    nat_taken_ips.add(node_nat_ip)
+                else:
+                    # NAT subnet too small to pin; leave the plugin on its
+                    # default lookup for this host, same as a download zip.
+                    node_nat_mac = None
         else:
             node_main_mac = None
         for leg in node_legs:
@@ -535,6 +631,8 @@ def generate_artifacts(
                 "ip": node.config.ip,
                 "netmask": main_netmask,
                 "main_mac": node_main_mac,
+                "nat_mac": node_nat_mac,
+                "nat_ip": node_nat_ip,
                 "legs": legs_list,
                 "vmware_lab_nics": vmware_lab_nics,
                 "memory_mb": node.config.memory_mb,

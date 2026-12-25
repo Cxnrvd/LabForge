@@ -155,3 +155,79 @@ def test_virtualbox_windows_bundle_does_not_pin_mac_or_ship_script():
     assert "provision/labforge_set_lab_nic.ps1" not in names
     assert "labforge-lab-nic-" not in vagrantfile
     assert "005056" not in vagrantfile
+
+
+def test_nat_mac_and_nat_ip_stable_and_distinct():
+    from labforge_core.services.generator import _nat_ip, _nat_mac
+
+    # Deterministic for the same tuple.
+    assert _nat_mac("lab", "DC01", lab_id=7) == _nat_mac("lab", "DC01", lab_id=7)
+    # Distinct per host; distinct per lab_id.
+    assert _nat_mac("lab", "DC01", lab_id=7) != _nat_mac("lab", "WKS01", lab_id=7)
+    assert _nat_mac("lab", "DC01", lab_id=7) != _nat_mac("lab", "DC01", lab_id=8)
+    # VMware manual-OUI range.
+    nat = _nat_mac("lab", "DC01", lab_id=7)
+    assert nat.startswith("005056")
+    assert int(nat[6:], 16) <= 0x3FFFFF
+
+    # Lab MAC and NAT MAC for the same host must not collide.
+    from labforge_core.services.generator import _lab_mac
+    assert _lab_mac("lab", "DC01", 0, lab_id=7) != _nat_mac("lab", "DC01", lab_id=7)
+
+    # NAT IP: lower-half of /24, skipping .1 and .2, no duplicates on one run.
+    taken: set[str] = set()
+    ips = [
+        _nat_ip("192.168.28.0", 24, "lab", h, taken, lab_id=7) or ""
+        for h in ("DC01", "WKS01", "WKS02", "WKS03")
+    ]
+    for ip in ips:
+        taken.add(ip)
+    assert len(set(ips)) == len(ips)
+    for ip in ips:
+        octet = int(ip.split(".")[3])
+        assert 3 <= octet <= 127
+
+
+def test_vmware_windows_emits_nat_pinning_with_host_subnet():
+    import re
+
+    from labforge_schema import (
+        Credentials,
+        LabConfig,
+        NodeConfig,
+        NodeType,
+        OsType,
+        Position,
+        Provider,
+        TopologyNode,
+    )
+
+    from labforge_core.services.generator import generate_artifacts
+
+    def _n(host, ip):
+        return TopologyNode(id=host.lower(), type=NodeType.DOMAIN_CONTROLLER, label=host, position=Position(x=0.0,y=0.0),
+            config=NodeConfig(hostname=host, os=OsType.WINDOWS_SERVER_2019, ip=ip, memory_mb=4096, cpus=2,
+                credentials=Credentials(username='administrator', password='LabForge2024!')))
+
+    topo = LabConfig(name='basic-ad', network_cidr='192.168.95.0/24', provider=Provider.VMWARE,
+        nodes=[_n('DC01','192.168.95.10'), _n('WKS01','192.168.95.11')])
+    arts = generate_artifacts(topo, lab_id=42, host_nat_subnet='192.168.28.0', host_nat_prefix=24)
+    v = arts.vagrantfile
+    # Both VMs get base_mac/base_address and winrm.host, each unique.
+    base_macs = re.findall(r"v\.base_mac\s*=\s*\"([^\"]+)\"", v)
+    base_addrs = re.findall(r"v\.base_address\s*=\s*\"([^\"]+)\"", v)
+    winrm_hosts = re.findall(r"m\.winrm\.host\s*=\s*\"([^\"]+)\"", v)
+    assert len(base_macs) == 2 and len(set(base_macs)) == 2
+    assert len(base_addrs) == 2 and len(set(base_addrs)) == 2
+    assert winrm_hosts == base_addrs  # winrm.host mirrors base_address
+    # NAT IPs land inside 192.168.28.3-127.
+    for ip in base_addrs:
+        oct4 = int(ip.split(".")[3])
+        assert ip.startswith("192.168.28.") and 3 <= oct4 <= 127
+
+    # Download-zip path (no host context): no base_mac / base_address emitted.
+    arts_zip = generate_artifacts(topo, lab_id=42)
+    v_zip = arts_zip.vagrantfile
+    assert "v.base_mac" not in v_zip
+    assert "v.base_address" not in v_zip
+    assert "m.winrm.host" not in v_zip
