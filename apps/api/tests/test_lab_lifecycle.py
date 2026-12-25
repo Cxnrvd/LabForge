@@ -472,7 +472,6 @@ def test_partial_heartbeat_still_held_when_the_build_did_not_succeed(
     # with not every VM ready) keeps blocking "running" heartbeats, so a
     # "running" tick can't launder a failed build back to running.
     lab = _build(session, tmp_path)
-    ws = Path(lab.workspace_path)
     _finish_build(lab, 1)  # non-zero; and no VMs healthy in the fake runtime
     fake.running = 0
     lab.status = "partial"
