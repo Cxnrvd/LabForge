@@ -110,7 +110,7 @@ def test_succeeded_when_every_expected_vm_is_alive(
     )
     monkeypatch.setattr(build_runner, "_provider_vms_running", lambda _: 5)
     monkeypatch.setattr(
-        build_runner, "parse_per_vm_phases", lambda _: {h: "ready" for h in hosts}
+        build_runner, "parse_per_vm_phases", lambda _: dict.fromkeys(hosts, "ready")
     )
     _write_exit(workspace, code=1)
     snap = build_runner.read_build_status(workspace)
