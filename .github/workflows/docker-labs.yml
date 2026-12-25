@@ -105,9 +105,16 @@ jobs:
           mkdir -p ci-logs
           cp -v run-report.json ci-logs/ || true
           cp -v /tmp/api.log ci-logs/ || true
-          # Workspace dirs hold build.log and the generated bundle.
+          # Workspace dirs hold build.log and the generated bundle. The driver
+          # also copies these into ci-logs/pre-delete/ BEFORE deleting the
+          # lab, which is the only reliable copy when the delete succeeds.
           if [ -d /tmp/labforge-workspaces ]; then
-            find /tmp/labforge-workspaces -maxdepth 3 -type f \( -name build.log -o -name '*.yml' -o -name Vagrantfile \) -exec cp --parents {} ci-logs/ \; || true
+            while IFS= read -r f; do
+              rel=${f#/tmp/labforge-workspaces/}
+              dest="ci-logs/workspaces/$rel"
+              mkdir -p "$(dirname "$dest")"
+              cp "$f" "$dest" || true
+            done < <(find /tmp/labforge-workspaces -maxdepth 4 -type f \( -name build.log -o -name '*.yml' -o -name Vagrantfile -o -name '.labforge-*' \))
           fi
           # Container state on failure.
           docker ps -a > ci-logs/docker-ps.txt || true

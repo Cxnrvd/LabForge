@@ -584,6 +584,21 @@ def start_build_detailed(
         session.commit()
         # Immutable workspace key: the lab id. The name only decorates it.
         workspace = root / f"{slug}-{lab.id}"
+        # Lab ids are reused. If an older teardown left root-owned files
+        # behind (the Wazuh / samba case), the rebuild would start on top
+        # of .ready markers and skip SIEM init. Clean, or stop loud.
+        if workspace.exists() and any(workspace.iterdir()):
+            if not use_docker:
+                raise BuildPrereqError(
+                    f"workspace folder {workspace} is not empty before build",
+                    "workspace_dirty",
+                )
+            ok, why = docker_runtime.force_clean_workspace(workspace)
+            if not ok:
+                raise BuildPrereqError(
+                    f"workspace folder {workspace} is not empty and could not be cleaned: {why}",
+                    "workspace_dirty",
+                )
         lab.workspace_path = str(workspace)
         session.add(lab)
         session.commit()
@@ -1388,7 +1403,19 @@ def destroy_lab(lab: Lab, session: Session, *, force: bool = False) -> None:
                 session.add(lab)
                 session.commit()
                 raise DestroyFailed(error)
-            shutil.rmtree(workspace, ignore_errors=True)
+            # Wazuh-certs and samba-share volumes are mounted into containers
+            # that run as root, so plain rmtree leaves .ready / .secadmin-ready
+            # (and SMB share files) behind on Linux. force_clean_workspace
+            # falls back to a one-off root container when rmtree can't finish.
+            ok, why = docker_runtime.force_clean_workspace(workspace)
+            if not ok and not force:
+                lab.status = "destroy_failed"
+                lab.updated_at = _utcnow()
+                session.add(lab)
+                session.commit()
+                raise DestroyFailed(
+                    f"workspace folder {workspace} could not be removed: {why}"
+                )
         purge_lab_rows(session, lab_id)
         session.delete(lab)
         session.commit()
