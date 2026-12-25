@@ -1,11 +1,25 @@
 param([string]$Mac, [string]$Ip, [int]$Prefix)
-# Vagrant's own plugins/guests/windows/cap/configure_networks.rb skips setting
-# private_network IPs inside Windows guests on vmware_desktop. The vmnet is
-# created and the adapter attached; only the in-guest IP is missing. Each lab
-# adapter carries a stable MAC pinned in the .vmx (see generator._lab_mac).
-# This script picks the matching adapter by MAC, sets the lab IP on it, and
-# leaves the NAT adapter alone so NAT stays the default route. Idempotent:
-# running again changes nothing.
+# Vagrant's plugins/guests/windows/cap/configure_networks.rb skips setting the
+# in-guest IP for private_network adapters on vmware_desktop. The vmnet and
+# adapter are created; only the IP is missing. We pin a stable MAC in the .vmx
+# (generator._lab_mac) and set the IP ourselves.
+#
+# Catch, learned the hard way on 1e03504: on vmware_desktop, Vagrant's WinRM
+# session often attaches to the host-only (lab) adapter's DHCP IP rather than
+# the NAT one, because vagrant-vmware-desktop picks whatever vmrun
+# getGuestIPAddress returns first. That means if this script changes the IP
+# inline on that same adapter, the TCP session carrying stdout dies mid-write,
+# Vagrant hangs forever on "Waiting for output...", and the build is stuck,
+# not failed. Observed: labforge-lab-nic-1 on DC01 ran, set the right
+# address, hostname+role never reached, wsmprovhost still alive 20 min later.
+#
+# Fix: write the reconfigure payload to disk and hand it off to a one-shot
+# SYSTEM scheduled task that starts 10 s after we exit. We return exit 0 at
+# once so Vagrant closes the shell cleanly; the task then disables DHCP,
+# removes the old address, sets the static one, and writes the result to a
+# log that we can read via WinRM once it reconnects. Vagrant's winrm.max_tries
+# + winrm.retry_delay cover the reconnect (same pattern as AD DCPROMO and
+# the Windows rename reboot).
 $ErrorActionPreference = "Stop"
 $want = ($Mac -replace '[:-]', '').ToUpper()
 $nic  = $null
@@ -15,24 +29,61 @@ while (-not $nic -and (Get-Date) -lt $deadline) {
     if (-not $nic) { Start-Sleep -Seconds 5 }
 }
 if (-not $nic) { Write-Host "[!] lab adapter $Mac not found"; exit 1 }
-$have = @(Get-NetIPAddress -InterfaceIndex $nic.ifIndex -AddressFamily IPv4 -ErrorAction SilentlyContinue)
-if ($have.IPAddress -notcontains $Ip) {
-    Set-NetIPInterface -InterfaceIndex $nic.ifIndex -AddressFamily IPv4 -Dhcp Disabled
-    $have | Remove-NetIPAddress -Confirm:$false -ErrorAction SilentlyContinue
-    New-NetIPAddress -InterfaceIndex $nic.ifIndex -IPAddress $Ip -PrefixLength $Prefix | Out-Null
+
+# Idempotent: if the IP is already Preferred on this NIC, there is nothing to
+# reconfigure. This path runs inline, synchronously, because it doesn't touch
+# the connection Vagrant is using.
+$current = Get-NetIPAddress -InterfaceIndex $nic.ifIndex -IPAddress $Ip -ErrorAction SilentlyContinue
+if ($current -and "$($current.AddressState)" -eq "Preferred") {
+    Write-Host "[+] $($nic.Name) already has $Ip/$Prefix (Preferred); nothing to do"
+    exit 0
 }
-$ok = $false
-$lastState = "missing"
-for ($i = 0; $i -lt 30 -and -not $ok; $i++) {
-    $a = Get-NetIPAddress -InterfaceIndex $nic.ifIndex -IPAddress $Ip -ErrorAction SilentlyContinue
-    if ($a) { $lastState = "$($a.AddressState)" }
-    if ($a -and $lastState -eq "Preferred") { $ok = $true } else { Start-Sleep -Seconds 1 }
+
+$ifIndex = $nic.ifIndex
+$logPath = "C:\\Windows\\Temp\\labforge_lab_nic_$ifIndex.log"
+$scriptPath = "C:\\Windows\\Temp\\labforge_lab_nic_$ifIndex.ps1"
+
+$payload = @"
+`$ErrorActionPreference = 'Stop'
+Start-Transcript -Path '$logPath' -Force | Out-Null
+try {
+    Set-NetIPInterface -InterfaceIndex $ifIndex -AddressFamily IPv4 -Dhcp Disabled
+    Get-NetIPAddress -InterfaceIndex $ifIndex -AddressFamily IPv4 -ErrorAction SilentlyContinue |
+        Remove-NetIPAddress -Confirm:`$false -ErrorAction SilentlyContinue
+    New-NetIPAddress -InterfaceIndex $ifIndex -IPAddress '$Ip' -PrefixLength $Prefix | Out-Null
+    `$ok = `$false
+    `$lastState = 'missing'
+    for (`$i = 0; `$i -lt 30 -and -not `$ok; `$i++) {
+        `$a = Get-NetIPAddress -InterfaceIndex $ifIndex -IPAddress '$Ip' -ErrorAction SilentlyContinue
+        if (`$a) { `$lastState = "`$(`$a.AddressState)" }
+        if (`$a -and `$lastState -eq 'Preferred') { `$ok = `$true } else { Start-Sleep -Seconds 1 }
+    }
+    if (-not `$ok) {
+        # AddressState=Duplicate means another host on the same vmnet answers
+        # for this IP (Windows DAD caught it); AddressState=Tentative means
+        # DAD never completed. Common on a shared host where an unrelated lab
+        # is running on the same subnet.
+        Write-Output "[!] $Ip never became active on if$ifIndex (AddressState=`$lastState)"
+        exit 1
+    }
+    Write-Output "[+] if$ifIndex has $Ip/$Prefix"
+    exit 0
+} finally {
+    Stop-Transcript | Out-Null
 }
-if (-not $ok) {
-    # AddressState=Duplicate means another host on the same vmnet answers
-    # for $Ip (Windows DAD caught it). Common on a shared host where an
-    # unrelated VMware lab is already running with the same lab IP.
-    Write-Host "[!] $Ip never became active on $($nic.Name) (AddressState=$lastState)"
-    exit 1
-}
-Write-Host "[+] $($nic.Name) has $Ip/$Prefix"
+"@
+
+Set-Content -Path $scriptPath -Value $payload -Encoding UTF8 -Force
+
+# One-shot scheduled task, SYSTEM, highest privileges. /ST wants HH:mm; we
+# pick ~15 s in the future to leave Vagrant time to close the shell cleanly.
+# /F replaces an older task from a prior idempotent run.
+$runAt = (Get-Date).AddSeconds(15).ToString("HH:mm")
+$taskName = "labforge-lab-nic-$ifIndex"
+schtasks /Delete /TN $taskName /F 2>$null | Out-Null
+schtasks /Create /TN $taskName /SC ONCE /ST $runAt /RU "SYSTEM" /RL HIGHEST `
+    /TR ("powershell.exe -NoProfile -ExecutionPolicy Bypass -File `"" + $scriptPath + "`"") /F | Out-Null
+
+Write-Host "[+] scheduled $taskName to apply $Ip on $($nic.Name) at $runAt; log: $logPath"
+Write-Host "[+] exiting so Vagrant can reconnect once the new IP is up"
+exit 0
