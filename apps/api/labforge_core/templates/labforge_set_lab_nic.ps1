@@ -22,9 +22,17 @@ if ($have.IPAddress -notcontains $Ip) {
     New-NetIPAddress -InterfaceIndex $nic.ifIndex -IPAddress $Ip -PrefixLength $Prefix | Out-Null
 }
 $ok = $false
+$lastState = "missing"
 for ($i = 0; $i -lt 30 -and -not $ok; $i++) {
     $a = Get-NetIPAddress -InterfaceIndex $nic.ifIndex -IPAddress $Ip -ErrorAction SilentlyContinue
-    if ($a -and "$($a.AddressState)" -eq "Preferred") { $ok = $true } else { Start-Sleep -Seconds 1 }
+    if ($a) { $lastState = "$($a.AddressState)" }
+    if ($a -and $lastState -eq "Preferred") { $ok = $true } else { Start-Sleep -Seconds 1 }
 }
-if (-not $ok) { Write-Host "[!] $Ip never became active on $($nic.Name)"; exit 1 }
+if (-not $ok) {
+    # AddressState=Duplicate means another host on the same vmnet answers
+    # for $Ip (Windows DAD caught it). Common on a shared host where an
+    # unrelated VMware lab is already running with the same lab IP.
+    Write-Host "[!] $Ip never became active on $($nic.Name) (AddressState=$lastState)"
+    exit 1
+}
 Write-Host "[+] $($nic.Name) has $Ip/$Prefix"
