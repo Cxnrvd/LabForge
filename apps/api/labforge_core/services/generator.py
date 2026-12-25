@@ -498,7 +498,10 @@ def generate_artifacts(
             if leg.ip == node.config.ip:
                 continue
             leg_counter += 1
-            leg_entry: dict = {"ip": leg.ip, "netmask": leg.netmask}
+            # mac is always present so the Vagrantfile template's
+            # ``{% if leg.mac %}`` guard doesn't trip StrictUndefined on
+            # non-Windows-on-VMware legs that legitimately don't need one.
+            leg_entry: dict = {"ip": leg.ip, "netmask": leg.netmask, "mac": None}
             if windows_on_vmware:
                 mac = _lab_mac(topology.name, node.config.hostname, leg_counter)
                 prefix = _prefix_from_netmask(leg.netmask) or 24
