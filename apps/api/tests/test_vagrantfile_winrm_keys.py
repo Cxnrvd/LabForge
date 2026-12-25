@@ -92,12 +92,9 @@ def test_max_tries_and_retry_delay_are_set(vagrantfile_text):
     assert re.search(r"m\.winrm\.retry_delay\s*=\s*\d+", vagrantfile_text)
 
 
-def test_vmware_windows_keeps_vmrun_ip_lookup_on(vagrantfile_text):
-    # S30 reverts S26: with enable_vmrun_ip_lookup = false, vagrant-vmware-desktop
-    # skips the vmrun getGuestIPAddress call ("Skipping vmrun getGuestIPAddress as
-    # requested by config" in the debug log) and falls back to the box's
-    # 127.0.0.1:<forwarded_port> metadata. WinRM then never gets an answer on the
-    # port-forward and the whole build hits config.vm.boot_timeout. The two-adapter
-    # concern that motivated S26 was from hashicorp/vagrant#9949, which is a
-    # VirtualBox issue; the vmware_desktop plugin needs vmrun to find the NAT IP.
-    assert "enable_vmrun_ip_lookup" not in vagrantfile_text
+def test_vmware_windows_sets_both_ip_knobs(vagrantfile_text):
+    # Only both together land Vagrant on the NAT address. Alone, each lands
+    # somewhere unhelpful (127.0.0.1 or the lab adapter). Pin both so a
+    # future edit can't silently reintroduce the race that S33 to S40 chased.
+    assert re.search(r"v\.ssh_info_public\s*=\s*true", vagrantfile_text)
+    assert re.search(r"v\.enable_vmrun_ip_lookup\s*=\s*false", vagrantfile_text)

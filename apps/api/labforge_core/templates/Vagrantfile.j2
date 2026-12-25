@@ -88,15 +88,21 @@ Vagrant.configure("2") do |config|
       # The VMware provider has no memory/cpus attributes; they are vmx keys.
       v.vmx["memsize"] = {{ n.memory_mb | string | tojson }}
       v.vmx["numvcpus"] = {{ n.cpus | string | tojson }}
-      # Make the provider return the guest's real NAT address for SSH/WinRM
-      # lookups, not the box's auto-forwarded 127.0.0.1:<random> rewrite.
-      # Without this: on 36cf5dc the plugin routed WinRM to a broken
-      # localhost forward that accepted TCP and never relayed HTTP, hanging
-      # the build 30 min; on 44fa401 with that forward removed it fell
-      # further back to literal 127.0.0.1:5985 (host, nothing listening).
-      # ssh_info_public = true forces both codepaths onto the guest IP that
-      # vmrun getGuestIPAddress already returns correctly.
+      # Point Vagrant's SSH / WinRM at the guest's NAT DHCP lease instead of
+      # the lab adapter or the plugin's 127.0.0.1 rewrite. Both settings are
+      # needed together and only together:
+      #   default                                 -> 127.0.0.1
+      #   enable_vmrun_ip_lookup = false alone    -> 127.0.0.1
+      #   ssh_info_public = true alone            -> lab adapter address
+      #   both                                    -> NAT address
+      # S26 flipped enable_vmrun_ip_lookup alone and landed on 127.0.0.1; it
+      # got reverted for the wrong reason. S36 flipped ssh_info_public alone
+      # and landed on the lab adapter, so changing that adapter mid-build
+      # cut Vagrant's live session off (S33 to S40 were workarounds). With
+      # both set, Vagrant talks over NAT and the lab NIC can be reconfigured
+      # without touching the WinRM path.
       v.ssh_info_public = true
+      v.enable_vmrun_ip_lookup = false
       v.vmx["displayName"] = {{ ("labforge-" ~ (topology.name | replace(' ', '-') | lower) ~ "-" ~ n.hostname) | tojson }}
       # Always show the VM in the VMware Workstation window: headless VMs are
       # never added to its library, so they would run invisibly. Server nodes
