@@ -79,6 +79,18 @@ try {
         exit 1
     }
     Write-Output "[+] if$ifIndex has $Ip/$Prefix"
+    # Force VMware Tools to re-report the guest's interfaces. Without this,
+    # vmrun getGuestIPAddress keeps handing Vagrant the old DHCP lease
+    # (observed on 3e09e48 DC01: cache held 192.168.95.132 after we moved
+    # to 192.168.95.10, Vagrant retried the dead address forever). Service
+    # name is VMTools on VMware Workstation's standard installer; try both
+    # that and the newer VMwareToolboxCmd service for safety.
+    try { Restart-Service -Name 'VMTools' -Force -ErrorAction Stop } catch {
+        try { Restart-Service -Name 'VMwareToolboxCmd' -Force -ErrorAction Stop } catch {
+            Write-Output "[~] could not restart VMware Tools; vmrun may still see the old IP"
+        }
+    }
+    Write-Output "[+] VMware Tools restarted; vmrun should see $Ip next time"
     exit 0
 } finally {
     Stop-Transcript | Out-Null
