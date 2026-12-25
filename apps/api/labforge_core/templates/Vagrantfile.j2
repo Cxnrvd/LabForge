@@ -68,9 +68,9 @@ Vagrant.configure("2") do |config|
     # needed. Disabling it avoids SMB (needs admin on Windows hosts) and
     # guest-additions failures, and speeds up boot.
     m.vm.synced_folder ".", "/vagrant", disabled: true
-    m.vm.network "private_network", ip: {{ n.ip | tojson }}{% if n.netmask %}, netmask: {{ n.netmask | tojson }}{% endif %}
+    m.vm.network "private_network", ip: {{ n.ip | tojson }}{% if n.netmask %}, netmask: {{ n.netmask | tojson }}{% endif %}{% if n.main_mac %}, mac: {{ n.main_mac | tojson }}{% endif %}
 {% for leg in n.legs %}
-    m.vm.network "private_network", ip: {{ leg.ip | tojson }}, netmask: {{ leg.netmask | tojson }}
+    m.vm.network "private_network", ip: {{ leg.ip | tojson }}, netmask: {{ leg.netmask | tojson }}{% if leg.mac %}, mac: {{ leg.mac | tojson }}{% endif %}
 {% endfor %}
 
     m.vm.provider :{{ vagrant_provider }} do |v|
@@ -167,6 +167,19 @@ Vagrant.configure("2") do |config|
     m.vm.communicator = "winrm"
     m.winrm.transport = :plaintext
     m.winrm.basic_auth_only = true
+{% for nic in n.vmware_lab_nics %}
+    # Vagrant plugins/guests/windows/cap/configure_networks.rb prints
+    # "Configuring secondary network adapters through VMware on Windows is
+    # not yet supported" and skips setting the inner IP. vmnet + adapter are
+    # still created, so we pin a stable MAC (above) and set the IP ourselves
+    # before anything else runs. One provisioner per lab NIC; order matches
+    # the private_network lines above.
+    m.vm.provision "shell",
+      name: {{ ("labforge-lab-nic-" ~ loop.index) | tojson }},
+      path: "provision/labforge_set_lab_nic.ps1",
+      args: [{{ nic.mac | tojson }}, {{ nic.ip | tojson }}, {{ nic.prefix | string | tojson }}],
+      privileged: true
+{% endfor %}
     m.vm.provision "shell",
       path: {{ n.provision_script | tojson }},
       privileged: true
