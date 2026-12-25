@@ -52,6 +52,31 @@ def _run_killtree(argv: list[str], *, cwd: str | None, timeout: float) -> subpro
     return subprocess.CompletedProcess(argv, proc.returncode, out, err)
 
 
+_EXTERNAL_NODE_TYPES = frozenset({"internet"})
+
+
+def _expected_vagrant_hosts(workspace: Path) -> list[str]:
+    """Hostnames Vagrant should build for this workspace, excluding externals."""
+    try:
+        import json
+
+        topo = json.loads((workspace / "topology.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    nodes = topo.get("nodes")
+    if not isinstance(nodes, list):
+        return []
+    out: list[str] = []
+    for n in nodes:
+        if not isinstance(n, dict) or n.get("type") in _EXTERNAL_NODE_TYPES:
+            continue
+        cfg = n.get("config")
+        hostname = cfg.get("hostname") if isinstance(cfg, dict) else None
+        if isinstance(hostname, str) and hostname:
+            out.append(hostname)
+    return out
+
+
 def _summarise(vms: list[dict]) -> tuple[str, list[dict]]:
     """Roll per-VM states into one lab-level status.
 
@@ -61,14 +86,16 @@ def _summarise(vms: list[dict]) -> tuple[str, list[dict]]:
     API's heartbeat handler then wrote straight over an explicit
     ``lab.status = "paused"`` that `pause_lab` had just set. Reporting
     "paused" here when every VM is genuinely suspended keeps that from
-    silently clobbering a real pause.
+    silently clobbering a real pause. A VM Vagrant never got around to
+    creating (build died at an earlier machine) counts as not-running,
+    so a 3-of-4 lab doesn't read "running".
     """
     if not vms:
         return "unknown", []
     running = sum(1 for v in vms if v["state"] == "running")
     if running == len(vms):
         return "running", vms
-    if running == 0 and all(v["state"] == "suspended" for v in vms):
+    if running == 0 and all(v["state"] in ("suspended",) for v in vms):
         return "paused", vms
     return ("stopped" if running == 0 else "partial"), vms
 
@@ -122,9 +149,19 @@ def _vmware_status(workspace: Path) -> tuple[str, list[dict]] | None:
         # vmrun cannot tell suspended from powered off; VMware leaves a .vmss next to the .vmx.
         return "suspended" if any(Path(vmx).parent.glob("*.vmss")) else "poweroff"
 
-    return _summarise(
-        [{"hostname": n, "state": state_of(v), "provider": "vmware_desktop"} for n, v in recorded.items()]
-    )
+    vms = [
+        {"hostname": n, "state": state_of(v), "provider": "vmware_desktop"}
+        for n, v in recorded.items()
+    ]
+    # Seed "not_created" entries for every provisionable host Vagrant has
+    # yet to touch, so a build that died at WKS01 with WKS02 never created
+    # reads as "partial", not "running" — the earlier code only counted
+    # machines already under .vagrant/machines/, which hid the missing
+    # ones entirely.
+    for host in _expected_vagrant_hosts(workspace):
+        if host not in recorded:
+            vms.append({"hostname": host, "state": "not_created", "provider": "vmware_desktop"})
+    return _summarise(vms)
 
 
 def _vagrant_status(workspace: Path) -> tuple[str, list[dict]]:

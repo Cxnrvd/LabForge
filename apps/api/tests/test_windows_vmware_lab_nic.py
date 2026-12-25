@@ -20,7 +20,6 @@ from labforge_schema import (
     OsType,
     Position,
     Provider,
-    Size,
     TopologyNode,
 )
 

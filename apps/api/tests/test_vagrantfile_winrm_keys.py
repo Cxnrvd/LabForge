@@ -28,7 +28,6 @@ from labforge_schema import (
 
 from labforge_core.services.generator import generate_zip
 
-
 # From vagrant/plugins/communicators/winrm/config.rb (2.4.x).
 _VALID_WINRM_KEYS = {
     "username",

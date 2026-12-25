@@ -240,7 +240,7 @@ def _lab_mac(topology_name: str, hostname: str, leg_index: int) -> str:
     same host in different labs) will not collide unless the hash does.
     Returned without colons, matching the DetectionLab convention.
     """
-    digest = hashlib.sha256(f"{topology_name}|{hostname}|{leg_index}".encode("utf-8")).digest()
+    digest = hashlib.sha256(f"{topology_name}|{hostname}|{leg_index}".encode()).digest()
     host_bits = int.from_bytes(digest[:3], "big") & 0x3FFFFF
     return f"005056{host_bits:06X}"
 
