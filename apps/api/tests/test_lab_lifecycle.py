@@ -435,3 +435,59 @@ def test_reconcile_if_dead_leaves_a_live_build_alone(fake, session, tmp_path, mo
     snap = build_runner.reconcile_if_dead(ws)
     assert snap["phase"] == "running"
     assert not (ws / build_runner.BUILD_EXIT).exists()
+
+
+def test_partial_heartbeat_clears_back_to_running_when_the_build_succeeded(
+    fake, session, tmp_path
+):
+    # S44: a healthy lab that briefly shows one VM off (agent samples "partial"
+    # once between two "running" ticks) must not stay stuck on partial. The
+    # heartbeat downgrade rule only applies when the build itself did not
+    # succeed; if read_build_status says succeeded, let the next "running"
+    # heartbeat clear the transient partial.
+    lab = _build(session, tmp_path)
+    _finish_build(lab, 0)
+    lab.status = "partial"
+    lab.updated_at = datetime.now(UTC) - timedelta(minutes=5)
+    session.add(lab)
+    session.commit()
+
+    app = FastAPI()
+    app.include_router(labs_router.router, prefix="/api/v1")
+    app.dependency_overrides[get_session] = lambda: session
+    client = TestClient(app)
+
+    r = client.post(
+        f"/api/v1/labs/{lab.id}/heartbeat",
+        json={"lab_status": "running", "captured_at": datetime.now(UTC).isoformat()},
+    )
+    assert r.status_code == 200
+    assert session.get(Lab, lab.id).status == "running"
+
+
+def test_partial_heartbeat_still_held_when_the_build_did_not_succeed(
+    fake, session, tmp_path
+):
+    # The carve-out above is scoped: a genuinely partial build (non-zero exit
+    # with not every VM ready) keeps blocking "running" heartbeats, so a
+    # "running" tick can't launder a failed build back to running.
+    lab = _build(session, tmp_path)
+    ws = Path(lab.workspace_path)
+    _finish_build(lab, 1)  # non-zero; and no VMs healthy in the fake runtime
+    fake.running = 0
+    lab.status = "partial"
+    lab.updated_at = datetime.now(UTC) - timedelta(minutes=5)
+    session.add(lab)
+    session.commit()
+
+    app = FastAPI()
+    app.include_router(labs_router.router, prefix="/api/v1")
+    app.dependency_overrides[get_session] = lambda: session
+    client = TestClient(app)
+
+    r = client.post(
+        f"/api/v1/labs/{lab.id}/heartbeat",
+        json={"lab_status": "running", "captured_at": datetime.now(UTC).isoformat()},
+    )
+    assert r.status_code == 200
+    assert session.get(Lab, lab.id).status == "partial"
