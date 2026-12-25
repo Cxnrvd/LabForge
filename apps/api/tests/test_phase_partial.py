@@ -9,6 +9,7 @@ real VBox/VMware in a unit test is out of scope.
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import pytest
@@ -96,13 +97,21 @@ def test_succeeded_when_every_expected_vm_is_alive(
 ) -> None:
     # Regression for a real repro: `siem` hit a transient boot-SSH flake,
     # `vagrant up` exited 1, yet `vmrun list` showed every VM this workspace
-    # defines (including siem) genuinely running moments later. Reporting
-    # "partial" in that case just leaves a stale retry prompt for a lab
-    # that's actually fully up — it should read as succeeded.
+    # defines (including siem) genuinely running moments later AND every
+    # one of them had already reached the provisioner-complete marker.
+    # Reporting "partial" in that case just leaves a stale retry prompt
+    # for a lab that's actually fully up — it should read as succeeded.
+    hosts = [f"vm{i}" for i in range(5)]
     (workspace / "topology.json").write_text(
-        '{"nodes": [{}, {}, {}, {}, {}]}', encoding="utf-8"
+        json.dumps(
+            {"nodes": [{"type": "host", "config": {"hostname": h}} for h in hosts]}
+        ),
+        encoding="utf-8",
     )
     monkeypatch.setattr(build_runner, "_provider_vms_running", lambda _: 5)
+    monkeypatch.setattr(
+        build_runner, "parse_per_vm_phases", lambda _: {h: "ready" for h in hosts}
+    )
     _write_exit(workspace, code=1)
     snap = build_runner.read_build_status(workspace)
     assert snap["phase"] == "succeeded"
