@@ -8,7 +8,7 @@ Six v1 points (count: 0/6):
 3. A failed or partial build never shows as running or succeeded. **S43 + S44 land this; no clean end-to-end verification yet.**
 4. Desktop app installs, opens, and builds a Docker lab on clean Windows and clean Mac. **Not met.**
 5. Someone outside the project gets a lab running using only the README. **Not met.**
-6. CI green on the exact release commit. **ci.yml green on e9be32c (run 51853116079). docker-labs.yml first run (51853116158) hit test bugs on all 13 jobs; S52 fixes the workflow and the driver script.**
+6. CI green on the exact release commit. **ci.yml green on 6f3eeb1 (S52). docker-labs.yml run 51855335284 (6f3eeb1): 10 of 13 Docker labs pass BUILDS twice; 3 fail on the rebuild (see table).**
 
 Verdict column: `experimental` while any of Build 1 / Build 2 / Prove it / Delete is missing or failed. `supported` only after two clean passes + Prove it + Delete on a single commit in CI. "Not tested" is a valid entry; "should work" is not.
 
@@ -16,28 +16,28 @@ Needs column lists the hard prerequisites (RAM, provider, OS, extra hardware or 
 
 | ID | Runtime | Needs | B1 | B2 | Prove it | Delete | Verdict |
 |---|---|---|---|---|---|---|---|
-| account-compromise-chain | docker | 5.6 GB RAM | not tested | not tested | not tested | not tested | experimental |
+| account-compromise-chain | docker | 5.6 GB RAM | PASS (6f3eeb1): proof verdict `proven` | FAIL (6f3eeb1): build phase `partial`, exit=1 on the rebuild | proven on build 1 | clean (build 1) | experimental |
 | basic-ad | vagrant+vmware | Windows, 10 GB RAM, vmware_desktop | FAIL 1cf59c6 (S48): DC01 complete, WKS01 killed by rename-reboot race, WKS02 never started | FAIL f35e2cd (S49): DC01 rename returned Windows exit 267014, Vagrant treated as failed command | n/a | n/a | experimental |
-| beast-ransomware-walkthrough | docker | 8 GB RAM | not tested | not tested | not tested | not tested | experimental |
-| caldera-lite-smoke-lab | docker | 1 GB RAM | not tested | not tested | not tested | not tested | experimental |
-| cve-lab-log4shell | docker | 4 GB RAM | not tested | not tested | not tested | not tested | experimental |
+| beast-ransomware-walkthrough | docker | 8 GB RAM | PASS (6f3eeb1): proof verdict `proven` | FAIL (6f3eeb1): build phase `partial`, exit=1 on the rebuild | proven on build 1 | clean (build 1) | experimental |
+| caldera-lite-smoke-lab | docker | 1 GB RAM | PASS (6f3eeb1) | PASS (6f3eeb1) | `nothing_to_check` (no pack checks shipped) | clean | experimental (needs PROVEN check in step 3) |
+| cve-lab-log4shell | docker | 4 GB RAM | PASS (6f3eeb1) | PASS (6f3eeb1) | `partly` (only reachable verdict today) | clean | experimental (needs PROVEN check in step 3) |
 | dfir-lab | vagrant+vmware | Windows, 10 GB RAM, vmware_desktop | not tested (blocked by basic-ad path) | not tested | not tested | not tested | experimental |
 | edge-breach-to-ransom | docker | Windows container host, 12.8 GB RAM | not tested | not tested | not tested | not tested | experimental |
-| frr-smoke-lab | docker | 384 MB RAM | not tested | not tested | not tested | not tested | experimental |
-| honeypot-demo-lab | docker | 1.8 GB RAM | not tested | not tested | not tested | not tested | experimental |
+| frr-smoke-lab | docker | 384 MB RAM | PASS (6f3eeb1) | PASS (6f3eeb1) | `nothing_to_check` | clean | experimental (needs PROVEN check in step 3) |
+| honeypot-demo-lab | docker | 1.8 GB RAM | PASS (6f3eeb1) | PASS (6f3eeb1) | `nothing_to_check` | clean | experimental (needs PROVEN check in step 3) |
 | identity-compromise-help-desk | docker | Windows container host, 11.3 GB RAM | not tested | not tested | not tested | not tested | experimental |
-| k8s-attack-range | docker | 5.6 GB RAM | not tested | not tested | not tested | not tested | experimental |
-| linux-kill-chain-phantom | docker | 5.9 GB RAM | not tested | not tested | not tested | not tested | experimental |
+| k8s-attack-range | docker | 5.6 GB RAM | PASS (6f3eeb1) | PASS (6f3eeb1) | `nothing_to_check` | clean | experimental (needs PROVEN check in step 3) |
+| linux-kill-chain-phantom | docker | 5.9 GB RAM | PASS (6f3eeb1): proof verdict `proven` | FAIL (6f3eeb1): build phase `partial`, exit=1 on the rebuild | proven on build 1 | clean (build 1) | experimental |
 | llm-red-team-range | vagrant+virtualbox | 15 GB RAM | not tested | not tested | not tested | not tested | experimental |
-| malware-triage-lab | docker | 1 GB RAM | not tested | not tested | not tested | not tested | experimental |
-| network-standin-smoke-lab | docker | 768 MB RAM, pfSense OVA stand-in | not tested | not tested | not tested | not tested | experimental |
+| malware-triage-lab | docker | 1 GB RAM | PASS (6f3eeb1) | PASS (6f3eeb1) | `nothing_to_check` | clean | experimental (needs PROVEN check in step 3) |
+| network-standin-smoke-lab | docker | 768 MB RAM, pfSense OVA stand-in | PASS (6f3eeb1) | PASS (6f3eeb1) | `nothing_to_check` | clean | experimental (needs PROVEN check in step 3) |
 | qilin-affiliate-replay | docker | Windows container host, 12.8 GB RAM | not tested | not tested | not tested | not tested | experimental |
 | ransomware-intrusion-lab | docker | Windows container host, 10 GB RAM | not tested | not tested | not tested | not tested | experimental |
-| ransomware-intrusion-linux-lab | docker | 3 GB RAM | not tested | not tested | not tested | not tested | experimental |
+| ransomware-intrusion-linux-lab | docker | 3 GB RAM | PASS (6f3eeb1) | PASS (6f3eeb1) | `nothing_to_check` | clean | experimental (needs PROVEN check in step 3) |
 | red-team-range | vagrant+virtualbox | Windows, 14.8 GB RAM | not tested (blocked by basic-ad path) | not tested | not tested | not tested | experimental |
 | smart-factory | vagrant+virtualbox | 12 GB RAM | not tested | not tested | not tested | not tested | experimental |
-| solarwinds-walkthrough-lab | docker | 1.8 GB RAM | not tested | not tested | not tested | not tested | experimental |
-| splunk-walkthrough-lab | docker | 5.6 GB RAM | not tested | not tested | not tested | not tested | experimental |
+| solarwinds-walkthrough-lab | docker | 1.8 GB RAM | PASS (6f3eeb1) | PASS (6f3eeb1) | `nothing_to_check` | clean | experimental (needs PROVEN check in step 3) |
+| splunk-walkthrough-lab | docker | 5.6 GB RAM | PASS (6f3eeb1) | PASS (6f3eeb1) | `nothing_to_check` | clean | experimental (needs PROVEN check in step 3) |
 | telecom-ad-rts | vagrant+virtualbox | Windows, 17.4 GB RAM | not tested (blocked by basic-ad path) | not tested | not tested | not tested | experimental |
 | the-beacon | vagrant+vmware | 2 GB RAM, vmware_desktop | not tested | not tested | not tested | not tested | experimental |
 | wan-sim | vagrant+virtualbox | 5.4 GB RAM | not tested | not tested | not tested | not tested | experimental |
