@@ -230,17 +230,22 @@ def _jinja_env() -> Environment:
     return env
 
 
-def _lab_mac(topology_name: str, hostname: str, leg_index: int) -> str:
+def _lab_mac(topology_name: str, hostname: str, leg_index: int, lab_id: int | None = None) -> str:
     """Stable MAC for a Windows-on-VMware lab adapter.
 
     VMware's manually-settable OUI range is 00:50:56:00:00:00 through
     00:50:56:3F:FF:FF (22 free bits). We derive those 22 bits from
-    sha256(topology_name|hostname|leg_index); same lab + same host + same
-    leg always yields the same MAC, and two hosts in the same lab (or the
-    same host in different labs) will not collide unless the hash does.
+    sha256(lab_id|topology_name|hostname|leg_index); same lab + same host +
+    same leg always yields the same MAC. Including the lab id keeps two
+    labs built from the same template on one host from handing both VMs
+    the same MAC on the same vmnet, which would make Windows DAD mark the
+    second one Duplicate and Vagrant hang waiting for an IP. When lab_id
+    is None (the download-zip path has no lab row) the seed falls back to
+    the original tuple, so zips of the same template stay reproducible.
     Returned without colons, matching the DetectionLab convention.
     """
-    digest = hashlib.sha256(f"{topology_name}|{hostname}|{leg_index}".encode()).digest()
+    seed = f"{lab_id}|{topology_name}|{hostname}|{leg_index}" if lab_id is not None else f"{topology_name}|{hostname}|{leg_index}"
+    digest = hashlib.sha256(seed.encode()).digest()
     host_bits = int.from_bytes(digest[:3], "big") & 0x3FFFFF
     return f"005056{host_bits:06X}"
 
@@ -437,6 +442,7 @@ def generate_artifacts(
     include_hosts_file: bool = True,
     box_overrides: dict[OsType, str] | None = None,
     box_architectures: dict[OsType, str] | None = None,
+    lab_id: int | None = None,
 ) -> GeneratedArtifacts:
     if topology.provider is Provider.DOCKER:
         raise ValueError(
@@ -489,7 +495,7 @@ def generate_artifacts(
         leg_counter = 0
         if windows_on_vmware:
             main_prefix = _prefix_from_netmask(main_netmask) or 24
-            main_mac = _lab_mac(topology.name, node.config.hostname, leg_counter)
+            main_mac = _lab_mac(topology.name, node.config.hostname, leg_counter, lab_id=lab_id)
             vmware_lab_nics.append({"mac": main_mac, "ip": node.config.ip, "prefix": main_prefix})
             node_main_mac: str | None = main_mac
         else:
@@ -503,7 +509,7 @@ def generate_artifacts(
             # non-Windows-on-VMware legs that legitimately don't need one.
             leg_entry: dict = {"ip": leg.ip, "netmask": leg.netmask, "mac": None}
             if windows_on_vmware:
-                mac = _lab_mac(topology.name, node.config.hostname, leg_counter)
+                mac = _lab_mac(topology.name, node.config.hostname, leg_counter, lab_id=lab_id)
                 prefix = _prefix_from_netmask(leg.netmask) or 24
                 leg_entry["mac"] = mac
                 vmware_lab_nics.append({"mac": mac, "ip": leg.ip, "prefix": prefix})

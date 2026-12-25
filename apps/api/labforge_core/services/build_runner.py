@@ -208,11 +208,15 @@ def _write_artifacts(
     box_overrides: dict | None = None,
     *,
     box_architectures: dict | None = None,
+    lab_id: int | None = None,
 ) -> list[str]:
     """Write the Vagrant project; returns the generator's warnings (roles with no curated
     installer, CVEs that are a stub or notes-only), the same shape as _write_docker_bundle's."""
     artifacts = generate_artifacts(
-        topology, box_overrides=box_overrides, box_architectures=box_architectures
+        topology,
+        box_overrides=box_overrides,
+        box_architectures=box_architectures,
+        lab_id=lab_id,
     )
     workspace.mkdir(parents=True, exist_ok=True)
     # LF endings everywhere: these scripts run inside Linux guests, where a
@@ -657,7 +661,11 @@ def start_build_detailed(
                     f"{topology.network_cidr}. Pick a different network CIDR if VMs are unreachable."
                 )
             warnings.extend(_write_artifacts(
-                topology, workspace, resolved.overrides, box_architectures=resolved.architectures
+                topology,
+                workspace,
+                resolved.overrides,
+                box_architectures=resolved.architectures,
+                lab_id=lab.id,
             ))
             # `_vagrant_up_argv` absorbs the known vagrant-vmware-desktop
             # boot-SSH flake (see its docstring) instead of letting one VM's
