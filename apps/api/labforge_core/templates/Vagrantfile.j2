@@ -78,9 +78,15 @@ Vagrant.configure("2") do |config|
     # needed. Disabling it avoids SMB (needs admin on Windows hosts) and
     # guest-additions failures, and speeds up boot.
     m.vm.synced_folder ".", "/vagrant", disabled: true
-    m.vm.network "private_network", ip: {{ n.ip | tojson }}{% if n.netmask %}, netmask: {{ n.netmask | tojson }}{% endif %}{% if n.main_mac %}, mac: {{ n.main_mac | tojson }}{% endif %}
+    # Windows on vmware_desktop: labforge_set_lab_nic.ps1 sets each lab
+    # adapter's IP itself. auto_config: false stops Vagrant's "Configuring
+    # network adapters within the VM" step from racing the plugin's utility
+    # dhcplease lookup (observed on 230141a: valid lease on disk, 400 "No
+    # entry found" anyway, Vagrant exits with WinRMNotReady).
+    {% set skip_auto_config = n.is_windows and vagrant_provider == "vmware_desktop" %}
+    m.vm.network "private_network", ip: {{ n.ip | tojson }}{% if n.netmask %}, netmask: {{ n.netmask | tojson }}{% endif %}{% if n.main_mac %}, mac: {{ n.main_mac | tojson }}{% endif %}{% if skip_auto_config %}, auto_config: false{% endif %}
 {% for leg in n.legs %}
-    m.vm.network "private_network", ip: {{ leg.ip | tojson }}, netmask: {{ leg.netmask | tojson }}{% if leg.mac %}, mac: {{ leg.mac | tojson }}{% endif %}
+    m.vm.network "private_network", ip: {{ leg.ip | tojson }}, netmask: {{ leg.netmask | tojson }}{% if leg.mac %}, mac: {{ leg.mac | tojson }}{% endif %}{% if skip_auto_config %}, auto_config: false{% endif %}
 {% endfor %}
 
     m.vm.provider :{{ vagrant_provider }} do |v|
