@@ -107,6 +107,23 @@ def test_bundle_pins_mac_and_ships_lab_nic_script(windows_vmware_topology):
     assert '"192.168.56.20"' in vagrantfile
 
 
+def test_windows_bundle_owns_the_rename_not_vagrant(windows_vmware_topology):
+    # Vagrant's own Windows rename step raises WinRM connection refused with
+    # no retry on vmware_desktop (debug log of 1f13f1e, same shape on
+    # 2506a76). We skip m.vm.hostname for Windows guests and rename in a
+    # provisioner that does shutdown /r /t 30 so winrm.max_tries covers the
+    # reconnect, matching the pattern that already works for AD DCPROMO.
+    data = generate_zip(windows_vmware_topology)
+    with zipfile.ZipFile(io.BytesIO(data)) as zf:
+        names = set(zf.namelist())
+        vagrantfile = zf.read("Vagrantfile").decode("utf-8")
+    assert "provision/labforge_set_hostname.ps1" in names
+    assert 'path: "provision/labforge_set_hostname.ps1"' in vagrantfile
+    # No m.vm.hostname for either Windows guest.
+    assert 'm.vm.hostname = "DC01"' not in vagrantfile
+    assert 'm.vm.hostname = "WKS01"' not in vagrantfile
+
+
 def test_virtualbox_windows_bundle_does_not_pin_mac_or_ship_script():
     topo = LabConfig(
         name="windows-vbox-mac-test",

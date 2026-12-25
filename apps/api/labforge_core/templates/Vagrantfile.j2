@@ -54,7 +54,17 @@ Vagrant.configure("2") do |config|
 {% else %}
     m.vm.box_architecture = box_architecture
 {% endif %}
+{% if not n.is_windows %}
     m.vm.hostname = {{ n.hostname | tojson }}
+{% else %}
+    # Vagrant's own Windows rename on vmware_desktop ("Setting hostname..."
+    # followed by a built-in shutdown /r /t 5) raises WinRM connection refused
+    # with no retry on reconnect (observed on 1f13f1e debug run, same shape on
+    # 2506a76). We do the rename ourselves below via
+    # provision/labforge_set_hostname.ps1 with a 30-second reboot delay, so
+    # winrm.max_tries + winrm.retry_delay cover reconnect the same way the AD
+    # DCPROMO and domain-join reboots already do.
+{% endif %}
 {% if n.start_delay_seconds %}
     # Start order: wait {{ n.start_delay_seconds }} seconds after the machines it follows before booting this one.
     m.trigger.before :up do |t|
@@ -184,6 +194,14 @@ Vagrant.configure("2") do |config|
       args: [{{ nic.mac | tojson }}, {{ nic.ip | tojson }}, {{ nic.prefix | string | tojson }}],
       privileged: true
 {% endfor %}
+    # We own the Windows rename instead of Vagrant (see the comment where
+    # m.vm.hostname is omitted). Runs after the lab NICs so the role scripts
+    # below start on a box that already has the correct hostname.
+    m.vm.provision "shell",
+      name: "labforge-set-hostname",
+      path: "provision/labforge_set_hostname.ps1",
+      args: [{{ n.hostname | tojson }}],
+      privileged: true
     m.vm.provision "shell",
       path: {{ n.provision_script | tojson }},
       privileged: true
