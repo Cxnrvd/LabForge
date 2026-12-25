@@ -65,6 +65,23 @@ def test_lab_mac_stable_and_distinct():
     assert a != _lab_mac("lab-b", "dc01", 0)
 
 
+def test_lab_mac_lab_id_separates_copies_of_the_same_template():
+    # S45: two labs built from the same template must not share a MAC on
+    # the same vmnet; a collision trips Windows DAD and the second build
+    # hangs. Including lab_id in the seed splits the copies.
+    plain = _lab_mac("same-template", "dc01", 0)
+    assert _lab_mac("same-template", "dc01", 0, lab_id=7) != plain
+    assert _lab_mac("same-template", "dc01", 0, lab_id=7) != _lab_mac(
+        "same-template", "dc01", 0, lab_id=8
+    )
+    # Same lab id, same tuple: deterministic.
+    assert _lab_mac("same-template", "dc01", 0, lab_id=7) == _lab_mac(
+        "same-template", "dc01", 0, lab_id=7
+    )
+    # No lab_id = old behaviour (download-zip path).
+    assert _lab_mac("same-template", "dc01", 0, lab_id=None) == plain
+
+
 def test_prefix_from_netmask_covers_common_cases():
     assert _prefix_from_netmask("255.255.255.0") == 24
     assert _prefix_from_netmask("255.255.0.0") == 16
