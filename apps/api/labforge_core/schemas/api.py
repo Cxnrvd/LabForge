@@ -64,6 +64,13 @@ class BuildStatus(BaseModel):
     exit_code: int | None = None
     finished_at: str | None = None
     pid: int | None = None
+    # S27 added failed_host / failed_step to read_build_status's result dict
+    # for partial and failed phases, so the dashboard can name which machine
+    # and which step broke the build. Without them here the model's
+    # extra="forbid" turned every /build/status poll on a partial build into
+    # a 500 (observed across every Windows retest on 01153da..e093baa).
+    failed_host: str | None = None
+    failed_step: str | None = None
 
 
 class BuildPhases(BaseModel):
