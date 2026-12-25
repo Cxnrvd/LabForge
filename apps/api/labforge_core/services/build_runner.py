@@ -2196,14 +2196,25 @@ def read_build_status(workspace: Path) -> dict:
         if phase in ("failed", "partial") and runtime_of(workspace) != "docker":
             # Tell the caller which machine stopped making progress and at
             # which step, so the dashboard can show more than just "partial".
+            # Prefer a host that started but didn't complete over one that
+            # never started: in a 4-VM lab where WKS01 hangs during setup
+            # and WKS02 therefore never gets created, WKS01 is the real
+            # casualty to point at, not WKS02 "not_created".
             expected_hosts = _expected_vm_hostnames(workspace)
             phases = parse_per_vm_phases(workspace) if expected_hosts else {}
+            picked_started: tuple[str, str] | None = None
+            picked_missing: tuple[str, str] | None = None
             for host in expected_hosts:
                 p = phases.get(host)
-                if p != "ready":
-                    result["failed_host"] = host
-                    result["failed_step"] = p or "not_created"
-                    break
+                if p == "ready":
+                    continue
+                if p and picked_started is None:
+                    picked_started = (host, p)
+                elif not p and picked_missing is None:
+                    picked_missing = (host, "not_created")
+            chosen = picked_started or picked_missing
+            if chosen:
+                result["failed_host"], result["failed_step"] = chosen
         return result
     if pid_file.exists():
         return {
@@ -2277,20 +2288,24 @@ def reconcile_if_dead(workspace: Path) -> dict:
     return snap
 
 
-# Phase parsing — every Vagrant log line prefixed `==> hostname:` is
-# enough to drive a coarse 5-step stepper. The patterns below match the
-# observed text of `vagrant up` for both the virtualbox and the
-# vmware_desktop providers. Order matters: later matches override earlier
-# ones because a VM that has reached "Running provisioner" has already
-# passed the boot/network steps even if those markers are also present.
-_VM_LINE_RE = re.compile(r"==>\s+([A-Za-z0-9][A-Za-z0-9._-]*):\s+(.*)$")
+# Phase parsing. Vagrant prefixes its own action lines with `==> hostname:`
+# and a shell provisioner's stdout with `    hostname:`; we accept both so
+# the end-of-script marker (printed by the provisioner) can mark a VM ready.
+_VM_LINE_RE = re.compile(r"^(?:==>|\s{2,})\s*([A-Za-z0-9][A-Za-z0-9._-]*):\s+(.*)$")
 _PHASE_MARKERS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("downloading", re.compile(r"^(Downloading:|Box Provider:|Adding box)")),
     ("importing", re.compile(r"^(Importing base box|Cloning VMware VM)")),
     ("booting", re.compile(r"^(Booting VM|Waiting for the VM to receive an address|Starting the VMware VM)")),
     ("network", re.compile(r"^(Setting hostname|Configuring (?:and enabling )?network|Preparing network adapters|Forwarding ports)")),
-    ("provisioning", re.compile(r"^Running provisioner")),
-    ("ready", re.compile(r"^Machine booted and ready!|LabForge provisioner complete")),
+    # "Machine booted and ready!" only means Vagrant can WinRM/SSH in; the
+    # shell provisioners haven't started yet. Treat it as still-provisioning
+    # so a VM that boots and then dies at labforge-lab-nic-1 isn't counted
+    # as ready. Only the end-of-script "LabForge provisioner complete"
+    # line, printed by provision_windows.ps1.j2 and provision_linux.sh.j2,
+    # moves a VM to ready. The Linux copy has a `[timestamp]` prefix, so
+    # match the marker anywhere in the message, not only at its start.
+    ("provisioning", re.compile(r"^(Running provisioner|Machine booted and ready!)")),
+    ("ready", re.compile(r".*LabForge provisioner complete")),
 )
 _PHASE_ORDER: tuple[str, ...] = (
     "defined",

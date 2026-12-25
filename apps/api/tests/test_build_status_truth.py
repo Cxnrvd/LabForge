@@ -127,3 +127,55 @@ def test_buildstatus_model_accepts_failed_host_and_step():
     bs = BuildStatus(**snap)
     assert bs.failed_host == "DC01"
     assert bs.failed_step == "labforge-lab-nic-1"
+
+
+def test_failed_host_prefers_started_but_not_ready_over_not_created(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    # S43: in a 4-VM lab where WKS01 hangs in provisioning and WKS02
+    # therefore never gets created, WKS01 is the real casualty to point at,
+    # not WKS02 "not_created". Topology order puts WKS01 before WKS02, so
+    # the old picker would have returned WKS02 only if it preceded WKS01;
+    # exercise the hard case with an in-order topology AND a case with
+    # the missing host earlier in order so the preference logic is
+    # actually tested, not an accidental lucky order.
+    workspace = tmp_path
+    _write(workspace, "topology.json", _topo([
+        _node("DC01"),
+        # Deliberately list the never-created host FIRST, then the stuck one.
+        _node("WKS02", "workstation"),
+        _node("WKS01", "workstation"),
+    ]))
+    _write(workspace, "Vagrantfile", "Vagrant.configure(\"2\") do |c| end\n")
+    _write(workspace, build_runner.BUILD_EXIT, "1\n2026-12-25T00:00:00\n")
+    monkeypatch.setattr(build_runner, "_provider_vms_running", lambda _ws: 2)
+    monkeypatch.setattr(build_runner, "runtime_of", lambda _ws: "vagrant")
+    monkeypatch.setattr(
+        build_runner,
+        "parse_per_vm_phases",
+        lambda _ws: {"DC01": "ready", "WKS01": "provisioning"},
+    )
+    snap = build_runner.read_build_status(workspace)
+    assert snap["phase"] == "partial"
+    assert snap["failed_host"] == "WKS01"
+    assert snap["failed_step"] == "provisioning"
+
+
+def test_failed_host_falls_back_to_not_created_when_none_started(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    # If nothing started past defined, name the first not_created host.
+    workspace = tmp_path
+    _write(workspace, "topology.json", _topo([
+        _node("DC01"),
+        _node("WKS01", "workstation"),
+    ]))
+    _write(workspace, "Vagrantfile", "Vagrant.configure(\"2\") do |c| end\n")
+    _write(workspace, build_runner.BUILD_EXIT, "1\n2026-12-25T00:00:00\n")
+    monkeypatch.setattr(build_runner, "_provider_vms_running", lambda _ws: 0)
+    monkeypatch.setattr(build_runner, "runtime_of", lambda _ws: "vagrant")
+    monkeypatch.setattr(build_runner, "parse_per_vm_phases", lambda _ws: {})
+    snap = build_runner.read_build_status(workspace)
+    assert snap["phase"] == "failed"
+    assert snap["failed_host"] == "DC01"
+    assert snap["failed_step"] == "not_created"
