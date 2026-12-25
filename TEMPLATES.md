@@ -4,11 +4,11 @@ v1 gate: every row must have Build 1 / Build 2 / Prove it / Delete filled from r
 
 Six v1 points (count: 0/6):
 1. Every supported template builds twice in a row from a clean install, passes "Prove it" and deletes cleanly. **Not met. No template has two passing runs recorded.**
-2. Every other template is marked experimental in the app and README. **Met at the schema level (every template is `experimental: true`); gallery badge and README list still to add.**
+2. Every other template is marked experimental in the app and README. **Met at the schema level (every template is `experimental: true`); the gallery and preview dialog render the "Experimental" badge in the Next.js build (S51). Visual verification inside the Electron app is still pending.**
 3. A failed or partial build never shows as running or succeeded. **S43 + S44 land this; no clean end-to-end verification yet.**
 4. Desktop app installs, opens, and builds a Docker lab on clean Windows and clean Mac. **Not met.**
 5. Someone outside the project gets a lab running using only the README. **Not met.**
-6. CI green on the exact release commit. **CI on beta tip is red on the schema/TS drift that S50 introduced; fix is in flight (S51).**
+6. CI green on the exact release commit. **ci.yml green on e9be32c (run 51853116079). docker-labs.yml first run (51853116158) hit test bugs on all 13 jobs; S52 fixes the workflow and the driver script.**
 
 Verdict column: `experimental` while any of Build 1 / Build 2 / Prove it / Delete is missing or failed. `supported` only after two clean passes + Prove it + Delete on a single commit in CI. "Not tested" is a valid entry; "should work" is not.
 

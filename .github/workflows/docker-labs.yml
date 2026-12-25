@@ -55,7 +55,8 @@ jobs:
       # Ubuntu runners come with ~14 GB free; Splunk and k8s-attack-range image
       # pulls can go past that. Free ~30 GB before touching Docker.
       - name: Free disk space
-        uses: jlumbroso/free-disk-space@main
+        # v1.3.2 — pinned by commit so a tag flip can't change what runs.
+        uses: jlumbroso/free-disk-space@3f13feab2962a87273d379ebc36ea159527e6cc9
         with:
           tool-cache: true
           android: true
@@ -77,15 +78,15 @@ jobs:
       - name: Start the API
         working-directory: apps/api
         env:
-          LABFORGE_DB_URL: sqlite:////tmp/labforge-ci.sqlite
+          LABFORGE_DATABASE_URL: sqlite:////tmp/labforge-ci.sqlite
           LABFORGE_WORKSPACE_ROOT: /tmp/labforge-workspaces
         run: |
           mkdir -p /tmp/labforge-workspaces
           nohup uvicorn labforge_core.api.main:app --host 127.0.0.1 --port 8000 > /tmp/api.log 2>&1 &
           echo $! > /tmp/api.pid
-          # Wait for the API to answer.
+          # /health, not /healthz; see apps/api/labforge_core/api/main.py.
           for i in $(seq 1 30); do
-            if curl -sf http://127.0.0.1:8000/healthz > /dev/null; then
+            if curl -sf http://127.0.0.1:8000/health > /dev/null; then
               echo "API ready after ${i}s"; exit 0
             fi
             sleep 1
