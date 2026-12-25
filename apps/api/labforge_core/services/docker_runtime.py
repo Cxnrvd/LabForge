@@ -245,6 +245,12 @@ def force_clean_workspace(
             f"{workspace_root}"
         )
 
+    # Read the compose images BEFORE rmtree. rmtree may succeed on
+    # non-root-owned files (including docker-compose.yml itself) and only
+    # fail on the Wazuh / samba root-owned leftovers, so by the time the
+    # fallback runs the file we'd read is gone.
+    images = _compose_images(workspace)
+
     for attempt in range(rmtree_retries + 1):
         _shutil.rmtree(workspace, ignore_errors=True)
         if not workspace.exists():
@@ -263,7 +269,7 @@ def force_clean_workspace(
         )
 
     tried: list[str] = []
-    for image in _compose_images(workspace):
+    for image in images:
         if not _available_locally(image):
             continue
         tried.append(image)
