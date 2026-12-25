@@ -78,6 +78,20 @@ Vagrant.configure("2") do |config|
     # needed. Disabling it avoids SMB (needs admin on Windows hosts) and
     # guest-additions failures, and speeds up boot.
     m.vm.synced_folder ".", "/vagrant", disabled: true
+{% if n.is_windows %}
+    # gusztavvargadr/windows-server auto-forwards 5985/5986/3389 to random
+    # host ports; on vmware_desktop, the plugin's winrm_info sometimes
+    # prefers the localhost forward over the guest IP it has already looked
+    # up (observed on 36cf5dc: `vmrun getGuestIPAddress success:
+    # 192.168.95.132` then `WinRM address: 127.0.0.1:55985`, 26 shell
+    # attempts, boot timeout). The forward accepts TCP but doesn't relay
+    # HTTP, so the build hangs 30 min and then fails. Disabling the
+    # declarations removes the choice: the plugin falls back to the guest
+    # IP that vmrun returns.
+    m.vm.network "forwarded_port", guest: 5985, host: 5985, id: "winrm", disabled: true, auto_correct: true
+    m.vm.network "forwarded_port", guest: 5986, host: 5986, id: "winrm-ssl", disabled: true, auto_correct: true
+    m.vm.network "forwarded_port", guest: 3389, host: 3389, id: "rdp", disabled: true, auto_correct: true
+{% endif %}
     m.vm.network "private_network", ip: {{ n.ip | tojson }}{% if n.netmask %}, netmask: {{ n.netmask | tojson }}{% endif %}{% if n.main_mac %}, mac: {{ n.main_mac | tojson }}{% endif %}
 {% for leg in n.legs %}
     m.vm.network "private_network", ip: {{ leg.ip | tojson }}, netmask: {{ leg.netmask | tojson }}{% if leg.mac %}, mac: {{ leg.mac | tojson }}{% endif %}
