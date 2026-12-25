@@ -758,7 +758,14 @@ def _vagrant_teardown(workspace: Path) -> str | None:
 
 
 def _vagrant_has_no_live_machines(workspace: Path) -> bool:
-    """True when `vagrant status` reports no machine in a created state."""
+    """True iff `vagrant status` lists at least one machine and every one is `not_created`.
+
+    An allowlist, not a blacklist: paused, not_running, gurumeditation,
+    stuck, unknown, empty output and any state a future provider adds all
+    count as live (i.e. 'delete is not safe yet'), so the delete falls back
+    to reporting the destroy error and the user keeps ?force=true as the
+    escape hatch.
+    """
     try:
         status = _run_killtree(
             ["vagrant", "status", "--machine-readable"], cwd=str(workspace), timeout=60
@@ -768,14 +775,14 @@ def _vagrant_has_no_live_machines(workspace: Path) -> bool:
     if status.returncode != 0:
         return False
     # Machine-readable lines look like: TS,<name>,state,<value>
-    # A machine that is gone shows state `not_created`. Anything else (running,
-    # poweroff, aborted, saved, stopped) means there is still something to clean.
-    live_states = {"running", "poweroff", "aborted", "saved", "stopped", "suspended"}
+    state_lines = []
     for line in (status.stdout or "").splitlines():
         parts = line.split(",", 3)
-        if len(parts) >= 4 and parts[2] == "state" and parts[3] in live_states:
-            return False
-    return True
+        if len(parts) >= 4 and parts[2] == "state":
+            state_lines.append(parts[3].strip())
+    if not state_lines:
+        return False
+    return all(state == "not_created" for state in state_lines)
 
 
 # Services the webinar dashboard's live-log tab is allowed to tail inside a
