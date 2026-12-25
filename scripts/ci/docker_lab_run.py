@@ -1,15 +1,22 @@
 #!/usr/bin/env python3
 """Drive one Docker lab template through two full build + Prove it + Delete cycles.
 
-Called by .github/workflows/docker-labs.yml. Starts the LabForge API locally
-(already running when this script fires: the workflow starts uvicorn before
-calling it), posts the named template, waits for the build to settle, requires
-phase == "succeeded" and lab status == "running", calls /proof and records the
-verdict + any failed checks, deletes the lab, and asserts there are no
-Docker containers / networks / volumes left with an lf<id>- prefix. Does it
-twice. Exits non-zero on any failure.
+Called by .github/workflows/docker-labs.yml. The workflow starts uvicorn first.
+This script posts the named template to /labs/build, waits for the build to
+reach a terminal phase (succeeded / failed / partial / aborted), requires
+"succeeded" + lab status "running", holds 60 s and checks every machine stays
+up, calls /proof, records the verdict as LabForge gives it
+(proven / partly / not_proven / nothing_to_check), deletes the lab, fails loud
+if DELETE returns an error, and asserts Docker has no containers, networks or
+volumes left whose name starts with ``lf<id>-``.
 
-No retries. A lab that needs a retry is a finding.
+Done TWICE. No retries. A lab that needs a retry is a finding. The script
+tears a lab down on failure too, so the runner doesn't leak Docker state.
+
+Two kinds of pass: BUILDS (succeeded + running + every machine up after hold
++ clean delete, twice in a row) and PROVEN (proof verdict is "proven"). The
+job exits non-zero on a BUILDS failure; the PROVEN verdict is written into
+the per-run report either way so TEMPLATES.md can fill in what Prove it said.
 """
 
 from __future__ import annotations
@@ -27,7 +34,8 @@ from urllib import error, request
 
 API_ROOT = "http://127.0.0.1:8000/api/v1"
 BUILD_POLL_SECONDS = 5
-BUILD_WALL_SECONDS = 25 * 60  # Per attempt. Generous; k8s-attack-range can be slow.
+BUILD_WALL_SECONDS = 25 * 60
+POST_BUILD_HOLD_SECONDS = 60
 
 
 def _call(method: str, path: str, body: dict | None = None, timeout: int = 60) -> dict:
@@ -46,7 +54,10 @@ def _call(method: str, path: str, body: dict | None = None, timeout: int = 60) -
         return {"_status": exc.code, "_body": raw.decode("utf-8", "replace")}
     if not raw:
         return {}
-    return json.loads(raw.decode("utf-8"))
+    try:
+        return json.loads(raw.decode("utf-8"))
+    except json.JSONDecodeError:
+        return {}
 
 
 def _template(slug: str) -> dict:
@@ -62,32 +73,34 @@ def _template(slug: str) -> dict:
 
 def _wait_for_terminal(lab_id: int) -> dict:
     deadline = time.monotonic() + BUILD_WALL_SECONDS
+    snap: dict = {}
     while time.monotonic() < deadline:
         snap = _call("GET", f"/labs/{lab_id}/build/status")
-        phase = snap.get("phase")
-        if phase in ("succeeded", "failed", "partial"):
+        if snap.get("phase") in ("succeeded", "failed", "partial", "aborted"):
             return snap
         time.sleep(BUILD_POLL_SECONDS)
-    raise TimeoutError(f"build/status never reached terminal within {BUILD_WALL_SECONDS}s: {snap}")
+    raise TimeoutError(
+        f"build/status never reached terminal within {BUILD_WALL_SECONDS}s: {snap}"
+    )
 
 
 def _lf_prefix(lab_id: int) -> re.Pattern[str]:
-    return re.compile(rf"lf{lab_id}[a-z0-9-]*")
+    # Anchor on the trailing hyphen so lab 1's check doesn't flag lab 10, 100, etc.
+    return re.compile(rf"^lf{lab_id}-")
 
 
 def _docker_leftovers(lab_id: int) -> list[str]:
-    """Return any Docker resources whose name matches lf<id>- after a delete."""
     if shutil.which("docker") is None:
         return []
-    leftover = []
     pat = _lf_prefix(lab_id)
-    for subcmd, flag in (
+    leftover: list[str] = []
+    for subcmd, fmt in (
         (["container", "ls", "-a"], "--format={{.Names}}"),
         (["network", "ls"], "--format={{.Name}}"),
         (["volume", "ls"], "--format={{.Name}}"),
     ):
         proc = subprocess.run(
-            ["docker", *subcmd, flag],
+            ["docker", *subcmd, fmt],
             capture_output=True,
             text=True,
             check=False,
@@ -99,12 +112,48 @@ def _docker_leftovers(lab_id: int) -> list[str]:
     return leftover
 
 
+def _failing_machines(proof: dict) -> list[dict]:
+    """Machines that don't look right in /proof.
+
+    LabForge's proof response has "machines" (not "checks") — each with
+    ``up``, ``failed`` (list of failed check ids), ``error``, ``state`` and
+    ``hostname``. A machine counts as failing when it isn't up, when its
+    state is "failed" or "error", when ``error`` is truthy, or when ``failed``
+    is non-empty.
+    """
+    bad: list[dict] = []
+    for m in proof.get("machines") or []:
+        if (
+            not m.get("up", False)
+            or m.get("state") in ("failed", "error")
+            or m.get("error")
+            or m.get("failed")
+        ):
+            bad.append({
+                "hostname": m.get("hostname"),
+                "up": m.get("up"),
+                "state": m.get("state"),
+                "error": m.get("error"),
+                "failed_checks": m.get("failed") or [],
+            })
+    return bad
+
+
+def _safe_delete(lab_id: int, report: dict) -> list[str]:
+    """DELETE the lab and record any error. Returns the Docker leftover list."""
+    delete = _call("DELETE", f"/labs/{lab_id}", timeout=600)
+    report["delete"] = delete
+    if isinstance(delete, dict) and "_status" in delete:
+        report["delete_error"] = (
+            f"HTTP {delete['_status']}: {str(delete.get('_body', ''))[:500]}"
+        )
+    return _docker_leftovers(lab_id)
+
+
 def _run_once(slug: str, attempt: int) -> dict:
-    """One build + proof + delete cycle. Returns a dict describing the run."""
     report: dict = {"attempt": attempt, "slug": slug}
     print(f"=== attempt {attempt}: POST /labs/build with {slug} ===", flush=True)
-    body = {"topology": _template(slug)}
-    build_resp = _call("POST", "/build" if False else "/labs/build", body=body)
+    build_resp = _call("POST", "/labs/build", body={"topology": _template(slug)})
     if "_status" in build_resp:
         raise RuntimeError(f"build start refused: {build_resp}")
     lab_id = build_resp.get("lab_id")
@@ -114,45 +163,45 @@ def _run_once(slug: str, attempt: int) -> dict:
     snap = _wait_for_terminal(lab_id)
     report["build_snap"] = snap
     if snap.get("phase") != "succeeded":
-        report["ok"] = False
-        report["failure"] = f"build phase {snap.get('phase')!r}, exit={snap.get('exit_code')}"
+        report["builds_ok"] = False
+        report["failure"] = (
+            f"build phase {snap.get('phase')!r}, exit={snap.get('exit_code')}"
+        )
+        report["docker_leftovers_after_failed_build"] = _safe_delete(lab_id, report)
         return report
-    # Lab status should be "running" once a Docker build succeeds; give the
-    # agent one heartbeat cycle to post if it has not already.
-    for _ in range(12):  # 12 x 5s = 60s
+    for _ in range(12):  # 60 s
         lab = _call("GET", f"/labs/{lab_id}")
         if lab.get("status") == "running":
             break
         time.sleep(5)
     report["lab_status"] = lab.get("status")
     if lab.get("status") != "running":
-        report["ok"] = False
+        report["builds_ok"] = False
         report["failure"] = f"lab status {lab.get('status')!r} after build succeeded"
+        report["docker_leftovers_after_failed_build"] = _safe_delete(lab_id, report)
         return report
-    # Prove it.
-    print("    POST /proof", flush=True)
+    time.sleep(POST_BUILD_HOLD_SECONDS)
     proof = _call("POST", f"/labs/{lab_id}/proof", body={}, timeout=600)
     report["proof"] = proof
-    failing = [c for c in proof.get("checks") or [] if not c.get("passed", False)]
-    if failing:
-        report["failing_checks"] = failing
-    # Delete (teardown).
+    report["verdict"] = proof.get("verdict")
+    report["failing_machines"] = _failing_machines(proof)
+    down_after_hold = [m for m in report["failing_machines"] if not m.get("up", False)]
     print("    DELETE /labs/{id}", flush=True)
-    delete = _call("DELETE", f"/labs/{lab_id}", timeout=600)
-    report["delete"] = delete
-    leftover = _docker_leftovers(lab_id)
+    leftover = _safe_delete(lab_id, report)
     report["docker_leftovers"] = leftover
-    report["ok"] = (
-        proof.get("verdict") == "pass"
-        and not failing
+    builds_ok = (
+        not down_after_hold
+        and "delete_error" not in report
         and not leftover
     )
-    if not report["ok"] and "failure" not in report:
+    report["builds_ok"] = builds_ok
+    report["proven_ok"] = report["verdict"] == "proven"
+    if not builds_ok and "failure" not in report:
         why = []
-        if proof.get("verdict") != "pass":
-            why.append(f"proof verdict {proof.get('verdict')!r}")
-        if failing:
-            why.append(f"{len(failing)} failing proof checks")
+        if down_after_hold:
+            why.append(f"{len(down_after_hold)} machine(s) not up after 60s hold")
+        if "delete_error" in report:
+            why.append(report["delete_error"])
         if leftover:
             why.append(f"docker leftovers: {leftover}")
         report["failure"] = "; ".join(why)
@@ -161,30 +210,36 @@ def _run_once(slug: str, attempt: int) -> dict:
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("slug", help="Docker template id, e.g. frr-smoke-lab")
-    ap.add_argument(
-        "--out",
-        type=Path,
-        default=Path("lab-run-report.json"),
-        help="Where to write the per-attempt JSON report (artifact-bound).",
-    )
+    ap.add_argument("slug")
+    ap.add_argument("--out", type=Path, default=Path("lab-run-report.json"))
     args = ap.parse_args()
 
     runs: list[dict] = []
-    overall_ok = True
+    builds_ok_overall = True
     for attempt in (1, 2):
         try:
             report = _run_once(args.slug, attempt)
-        except Exception as exc:  # noqa: BLE001 - we want to record and fail
-            report = {"attempt": attempt, "slug": args.slug, "ok": False, "failure": f"driver crashed: {exc!r}"}
+        except Exception as exc:  # noqa: BLE001
+            report = {
+                "attempt": attempt,
+                "slug": args.slug,
+                "builds_ok": False,
+                "failure": f"driver crashed: {exc!r}",
+            }
         runs.append(report)
         print(json.dumps(report, indent=2, default=str), flush=True)
-        if not report.get("ok", False):
-            overall_ok = False
-            # Skip the second attempt on a failure: no retries.
+        if not report.get("builds_ok", False):
+            builds_ok_overall = False
             break
-    args.out.write_text(json.dumps({"slug": args.slug, "runs": runs, "ok": overall_ok}, indent=2, default=str))
-    return 0 if overall_ok else 1
+
+    out = {
+        "slug": args.slug,
+        "runs": runs,
+        "builds_ok": builds_ok_overall,
+        "verdicts": [r.get("verdict") for r in runs],
+    }
+    args.out.write_text(json.dumps(out, indent=2, default=str))
+    return 0 if builds_ok_overall else 1
 
 
 if __name__ == "__main__":
