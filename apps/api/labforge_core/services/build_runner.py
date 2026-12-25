@@ -587,16 +587,21 @@ def start_build_detailed(
         # Lab ids are reused. If an older teardown left root-owned files
         # behind (the Wazuh / samba case), the rebuild would start on top
         # of .ready markers and skip SIEM init. Clean, or stop loud.
+        # A failure here raises before the except block below runs, so we
+        # tear the half-created row down ourselves to avoid leaving a
+        # "building" lab with no workspace_path (which blocks any next
+        # build with 409 lab_exists).
         if workspace.exists() and any(workspace.iterdir()):
-            if not use_docker:
-                raise BuildPrereqError(
-                    f"workspace folder {workspace} is not empty before build",
-                    "workspace_dirty",
-                )
-            ok, why = docker_runtime.force_clean_workspace(workspace)
+            ok, why = docker_runtime.force_clean_workspace(
+                workspace, workspace_root=root
+            )
+            if not ok and not use_docker:
+                why = "non-docker provider: workspace_dirty; " + why
             if not ok:
+                session.delete(lab)
+                session.commit()
                 raise BuildPrereqError(
-                    f"workspace folder {workspace} is not empty and could not be cleaned: {why}",
+                    f"workspace folder {workspace} could not be cleaned before build: {why}",
                     "workspace_dirty",
                 )
         lab.workspace_path = str(workspace)
@@ -778,6 +783,30 @@ def _stop_daemon(workspace: Path) -> None:
             pid = int(pid_file.read_text().strip())
             if pid > 0 and is_pid_alive(pid):
                 os.kill(pid, signal.SIGTERM)
+
+
+def _wait_for_daemon_exit(workspace: Path, *, timeout: float = 5.0) -> None:
+    """Wait for the heartbeat daemon to let go of its log file.
+
+    On Windows the open .labforge-agent.log blocks a plain folder delete
+    until the process exits and releases the handle. This waits up to
+    ``timeout`` seconds for the pid to be gone before the caller tries
+    to delete the folder.
+    """
+    pid_file = workspace / DAEMON_PID
+    if not pid_file.exists():
+        return
+    try:
+        pid = int(pid_file.read_text().strip())
+    except (ValueError, OSError):
+        return
+    if pid <= 0:
+        return
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if not is_pid_alive(pid):
+            return
+        time.sleep(0.1)
 
 
 def _vagrant_teardown(workspace: Path) -> str | None:
@@ -1392,7 +1421,8 @@ def destroy_lab(lab: Lab, session: Session, *, force: bool = False) -> None:
             if read_build_status(workspace)["phase"] == "running":
                 stop_build(workspace, halt_containers=False)
             _stop_daemon(workspace)
-            if runtime_of(workspace) == "docker":
+            is_docker_lab = runtime_of(workspace) == "docker"
+            if is_docker_lab:
                 result = docker_runtime.teardown(workspace)
                 error = None if result.ok else (result.error or "teardown failed")
             else:
@@ -1403,11 +1433,19 @@ def destroy_lab(lab: Lab, session: Session, *, force: bool = False) -> None:
                 session.add(lab)
                 session.commit()
                 raise DestroyFailed(error)
+            # On Windows the daemon's .labforge-agent.log is held open for a
+            # second or two after SIGTERM; rmtree won't delete a file that is
+            # still open, so a lab would become destroy_failed for a file we
+            # own. Wait for the pid to actually exit first (affects VM labs too,
+            # which hit the same daemon).
+            _wait_for_daemon_exit(workspace)
             # Wazuh-certs and samba-share volumes are mounted into containers
             # that run as root, so plain rmtree leaves .ready / .secadmin-ready
-            # (and SMB share files) behind on Linux. force_clean_workspace
-            # falls back to a one-off root container when rmtree can't finish.
-            ok, why = docker_runtime.force_clean_workspace(workspace)
+            # (and SMB share files) behind on Linux. For VM labs force_clean
+            # stays on the rmtree-with-retries path (no Docker fallback: the
+            # host has no Docker) and names the blocking file on failure.
+            root = Path(lab.workspace_path).parent if lab.workspace_path else None
+            ok, why = docker_runtime.force_clean_workspace(workspace, workspace_root=root)
             if not ok and not force:
                 lab.status = "destroy_failed"
                 lab.updated_at = _utcnow()

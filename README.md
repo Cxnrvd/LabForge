@@ -49,32 +49,35 @@ topology view once it's up.
 
 ---
 
-## Quick start (under 2 minutes)
+## Quick start
 
-Prerequisites: **Node 20+**, **pnpm 9+**, **Python 3.12+**, **uv** (Python package installer).
-Vagrant + VirtualBox/VMware are only needed for VM-based labs — the Docker-only
-labs (ransomware hunt, malware triage, Log4Shell) run with just Docker.
+> **There is no installer yet.** LabForge runs from this repository via
+> `pnpm desktop`, which starts the engine and opens the window. A packaged
+> installer is on the v1.1 list.
+
+Prerequisites: **Node 20+**, **pnpm 9+**, **Python 3.12+**, **uv** (Python package installer),
+**Docker Desktop** (any supported Docker lab).
+Vagrant + VirtualBox/VMware are only needed for VM-based labs.
 
 ```bash
-# 1. Install Node dependencies
+git clone -b beta https://github.com/Cxnrvd/LabForge.git
+cd LabForge
 pnpm install
-
-# 2. Set up Python virtual environment and dependencies
-pip install uv            # install uv if you don't have it
-uv venv                   # create a virtual environment (.venv)
-pnpm run setup            # installs API + agent Python deps via uv
-
-# 3. Start both services
-pnpm dev                  # → API on :8000, web on :3000
+pnpm desktop
 ```
 
-> No `concurrently`? Run `pnpm dev:api` and `pnpm dev:web` in two terminals.
->
-> On Windows, Docker Desktop (WSL2) is the main path and `docker compose up --build` is enough for Docker labs.
-> VM labs also need Vagrant plus VirtualBox or VMware Workstation (`winget install Hashicorp.Vagrant Oracle.VirtualBox`).
-> If VirtualBox fails with `VERR_NEM_VM_CREATE_FAILED`, Hyper-V and WSL2 are sharing the CPU: use VMware or turn Hyper-V off for a while.
+The first start builds the web interface (a minute or two). The window opens on
+free ports, carries its own API, and shuts both down when you close it. Pick a
+supported template (`account-compromise-chain`, `beast-ransomware-walkthrough`
+or `linux-kill-chain-phantom`) and hit **Generate Lab**. Everything else in the
+gallery still shows an "Experimental" badge until the Docker-whole-lab CI job
+gives it two clean passes; see [TEMPLATES.md](TEMPLATES.md).
 
-Open <http://127.0.0.1:3000>, pick a template, hit **Generate Lab**.
+> On Windows, Docker Desktop (WSL2) is the main path. Install Node 20, pnpm 9,
+> Python 3.12, `uv`, and Docker Desktop; VM labs also need Vagrant plus
+> VirtualBox or VMware Workstation (`winget install Hashicorp.Vagrant Oracle.VirtualBox`).
+> If VirtualBox fails with `VERR_NEM_VM_CREATE_FAILED`, Hyper-V and WSL2 are
+> sharing the CPU: use VMware or turn Hyper-V off for a while.
 
 ### Bring your own images
 
@@ -168,7 +171,13 @@ from the API.
 
 Loaded from `packages/schema/templates/`.
 
-All templates currently ship as **experimental** until the Docker-whole-lab CI job gives them two clean passes on one commit (see [TEMPLATES.md](TEMPLATES.md)). The gallery shows an "Experimental" badge on each; building them is not blocked, but a failed or partial result is a finding, not a regression.
+**Supported** templates have passed BUILDS twice + Prove it (verdict `proven`) + clean delete on one commit in the Docker-whole-lab CI job. See [TEMPLATES.md](TEMPLATES.md) for the live table.
+
+- `account-compromise-chain` — Wazuh SIEM watching an SSH victim with Atomic Red Team coverage (~6 GB, Docker-only)
+- `beast-ransomware-walkthrough` — Wazuh SIEM watching a Beast-shaped ransomware path (~8 GB, Docker-only)
+- `linux-kill-chain-phantom` — Wazuh SIEM watching a Linux kill-chain replay (~6 GB, Docker-only)
+
+Every other template ships as **experimental**: it may build, but it hasn't earned PROVEN yet. The gallery shows an "Experimental" badge on each; building isn't blocked, but a failed or partial result is a finding, not a regression.
 
 - `account-compromise-chain` — SSH victim + Wazuh SIEM; end-to-end account compromise detection with Atomic Red Team coverage (~6 GB, Docker-only)
 - `edge-breach-to-ransom` — Kali -> weak VPN appliance -> AD DC -> ESXi-style file server, Wazuh SIEM watching the full chain; 2026 edge-first ransomware ingress pattern (~10 GB, Docker-only)
@@ -223,8 +232,22 @@ labforge destroy basic-ad
 
 ## Development
 
+For working on LabForge itself, run the API and the web interface separately:
+
 ```bash
-pnpm typecheck        # web + schema
+pnpm install
+pip install uv && uv venv
+pnpm run setup        # API + agent Python deps via uv
+pnpm dev              # → API on :8000, web on :3000, concurrently
+# or, in two terminals:
+pnpm dev:api
+pnpm dev:web
+```
+
+Open <http://127.0.0.1:3000>.
+
+```bash
+pnpm typecheck                        # web + schema
 pnpm --filter @labforge/web dev
 
 # Backend
@@ -242,15 +265,3 @@ The Zod schema (`packages/schema/src/index.ts`) and Pydantic schema
 For authorised security testing and education. Do not deploy the generated
 vulnerable hosts to public networks.
 
-## Desktop app
-
-Instead of two terminals and a browser tab, open LabForge as its own window:
-
-```bash
-pnpm install
-pnpm desktop
-```
-
-It starts the engine and the interface on free ports, opens one window, and stops them when you
-close it. The first start builds the interface (a minute or two). It needs `uv` and `pnpm` on the
-machine. Docker is only needed to run labs and the app tells you when it is not running.

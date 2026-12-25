@@ -169,76 +169,125 @@ def is_docker_workspace(workspace: Path) -> bool:
     return (workspace / COMPOSE_FILE).exists() and not (workspace / "Vagrantfile").exists()
 
 
-def _pick_root_cleanup_image() -> str | None:
-    """Pick a locally-present image for a root cleanup container.
+def _compose_images(workspace: Path) -> list[str]:
+    """Read docker-compose.yml for the images this lab actually uses.
 
-    Wazuh labs mount ./wazuh-certs into their containers, which write files
-    there as root (same for the SMB share role). On Linux a non-root API
-    process can't delete those files with shutil.rmtree, which leaves the
-    workspace folder half-populated and lets the next build inherit stale
-    .ready / .secadmin-ready markers. We fix that by running a one-off root
-    container that `find ... -delete`s the folder contents.
-
-    We never download for cleanup: pick any image already on this host. If
-    nothing is available, return None and let the caller surface the folder
-    as destroy_failed.
+    The owner's note on S54's cleanup container: "use one of the lab's own
+    images, and try the next one if it has no shell." Containers may have
+    been torn down by the time we get here, so parse the compose file rather
+    than query Docker for live names. Returns images in declaration order.
     """
-    if not docker_available():
-        return None
+    import yaml  # local import keeps this module import-cheap
+    compose = workspace / COMPOSE_FILE
+    if not compose.exists():
+        return []
     try:
-        proc = _run(
-            ["docker", "image", "ls", "--format", "{{.Repository}}:{{.Tag}}"],
-            timeout=15,
-        )
+        data = yaml.safe_load(compose.read_text(encoding="utf-8")) or {}
+    except yaml.YAMLError:
+        return []
+    out: list[str] = []
+    for svc in (data.get("services") or {}).values():
+        if isinstance(svc, dict) and isinstance(svc.get("image"), str):
+            out.append(svc["image"])
+    return out
+
+
+def _available_locally(image: str) -> bool:
+    try:
+        proc = _run(["docker", "image", "inspect", image], timeout=10)
     except (subprocess.TimeoutExpired, OSError):
-        return None
-    if proc.returncode != 0:
-        return None
-    for raw in proc.stdout.splitlines():
-        name = raw.strip()
-        if not name or name == "<none>:<none>":
-            continue
-        # Minimal images without a shell (e.g. scratch, distroless) can't run
-        # `sh -c`; callers that need a shell will see the cleanup fail and
-        # surface destroy_failed. We prefer busybox/alpine when present
-        # because they always carry one, but we do not require them.
-        if "busybox" in name or "alpine" in name:
-            return name
-    # Fallback to the first non-empty image. If its entrypoint rejects sh
-    # the caller handles the error.
-    for raw in proc.stdout.splitlines():
-        name = raw.strip()
-        if name and name != "<none>:<none>":
-            return name
-    return None
+        return False
+    return proc.returncode == 0
 
 
-def force_clean_workspace(workspace: Path, *, timeout: float = 60) -> tuple[bool, str]:
+def _is_under(path: Path, root: Path) -> bool:
+    try:
+        path.resolve().relative_to(root.resolve())
+    except ValueError:
+        return False
+    return True
+
+
+def force_clean_workspace(
+    workspace: Path,
+    *,
+    workspace_root: Path | None = None,
+    timeout: float = 60,
+    rmtree_retries: int = 10,
+) -> tuple[bool, str]:
     """Delete everything inside ``workspace`` on disk, via Docker if needed.
 
-    Returns (ok, message). On success the folder is gone. On failure it
-    may still be there, partially cleared; the caller should surface the
-    lab as destroy_failed.
+    Returns (ok, message). On success the folder is gone. On failure it may
+    still be there; the caller should surface the lab as destroy_failed.
 
-    Tries shutil.rmtree first (fast path; cheap when there are no
-    root-owned leftovers). If the folder is still there, runs
-    ``docker run --rm --network none -u 0 --entrypoint sh -v <path>:/w
-    <local image> -c 'find /w -mindepth 1 -delete'`` to clear the files
-    from inside a container that has root in the mount namespace, then
-    rmtrees again.
+    Safety gate: when ``workspace_root`` is given, refuses any path that is
+    not inside it. Call sites in build_runner pass the real workspace root
+    so a stray or malformed path never clears files elsewhere.
+
+    rmtree first (cheap). On Windows the daemon's log file can be held open
+    for a second or two after a SIGTERM, so rmtree is retried up to
+    ``rmtree_retries`` x 1 s before the Docker fallback runs; this is the
+    #2 fix from the owner's part-A follow-up.
+
+    Falls back to ``docker run --rm --network none -u 0 --entrypoint sh
+    -v <path>:/w <lab image> -c 'find /w -mindepth 1 -delete'``, trying
+    each of the lab's own compose-declared images in order. If none has a
+    shell, returns a failure the caller surfaces as destroy_failed.
     """
-    import shutil as _shutil  # local alias so this module stays side-effect-free
+    import shutil as _shutil
+    import time as _time
 
     if not workspace.exists():
         return True, "already gone"
-    _shutil.rmtree(workspace, ignore_errors=True)
-    if not workspace.exists():
-        return True, "removed by rmtree"
+    if workspace_root is not None and not _is_under(workspace, workspace_root):
+        return False, (
+            f"refusing to clean {workspace}: it is not inside the workspace root "
+            f"{workspace_root}"
+        )
+
+    for attempt in range(rmtree_retries + 1):
+        _shutil.rmtree(workspace, ignore_errors=True)
+        if not workspace.exists():
+            if attempt == 0:
+                return True, "removed by rmtree"
+            return True, f"removed by rmtree after {attempt} retries (file was busy)"
+        _time.sleep(1)
+
     if not docker_available():
-        return False, "docker not available for root-owned cleanup"
-    image = _pick_root_cleanup_image()
-    if image is None:
-        return False, "no local image available for root-owned cleanup"
+        # On a VM lab (no Docker on the host) we can't fall back. Name the file
+        # that's keeping the folder alive so the user knows what to close.
+        blocker = _first_remaining_file(workspace)
+        return False, (
+            "docker not available for root-owned cleanup; "
+            f"folder is held by a file this user cannot delete: {blocker}"
+        )
+
+    tried: list[str] = []
+    for image in _compose_images(workspace):
+        if not _available_locally(image):
+            continue
+        tried.append(image)
+        ok, _note = _run_cleanup_container(workspace, image, timeout=timeout)
+        if ok:
+            _shutil.rmtree(workspace, ignore_errors=True)
+            if not workspace.exists():
+                return True, f"removed via {image}"
+        # try next image
+    if not tried:
+        return False, "no lab-owned image available for root-owned cleanup"
+    return False, f"folder still present after trying {len(tried)} lab image(s): {tried}"
+
+
+def _first_remaining_file(workspace: Path) -> str:
+    for entry in workspace.rglob("*"):
+        if entry.is_file():
+            return str(entry)
+    return str(workspace)
+
+
+def _run_cleanup_container(
+    workspace: Path, image: str, *, timeout: float
+) -> tuple[bool, str]:
     mount = f"{workspace.resolve()}:/w"
     try:
         proc = _run(
@@ -256,11 +305,8 @@ def force_clean_workspace(workspace: Path, *, timeout: float = 60) -> tuple[bool
         return False, f"could not run docker: {exc}"
     if proc.returncode != 0:
         tail = (proc.stderr or proc.stdout).strip()[-400:]
-        return False, f"root cleanup container exit {proc.returncode}: {tail}"
-    _shutil.rmtree(workspace, ignore_errors=True)
-    if workspace.exists():
-        return False, "folder still present after root cleanup container"
-    return True, "removed via root cleanup container"
+        return False, f"{image} exit {proc.returncode}: {tail}"
+    return True, "ok"
 
 
 def up_command(project: str, *, wait_timeout: int = 900, workspace: Path | None = None) -> list[str]:

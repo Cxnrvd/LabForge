@@ -74,3 +74,43 @@ def test_every_experimental_template_has_a_reason():
             assert isinstance(reason, str) and reason.strip(), (
                 f"{p.stem}: experimental=true with no non-empty experimental_reason"
             )
+
+
+# --- README supported-list agreement ---
+
+README = REPO_ROOT / "README.md"
+
+
+def _readme_supported_block() -> list[str]:
+    """Return the template ids listed under the Supported block in README.md.
+
+    The block lives between the "**Supported** templates have passed" line
+    and the next "Every other template" paragraph. Rows are markdown bullets
+    beginning with ``- `` then a backtick-quoted id.
+    """
+    import re
+    text = README.read_text(encoding="utf-8")
+    m = re.search(
+        r"\*\*Supported\*\*.*?\n(.*?)\nEvery other template",
+        text,
+        flags=re.DOTALL,
+    )
+    assert m, "README.md Supported block not found"
+    ids: list[str] = []
+    for line in m.group(1).splitlines():
+        hit = re.match(r"-\s+`([a-z0-9-]+)`", line.strip())
+        if hit:
+            ids.append(hit.group(1))
+    return ids
+
+
+def test_readme_supported_list_matches_schema_flags():
+    readme = set(_readme_supported_block())
+    not_experimental_in_schema = {
+        t for t, exp in _json_flags().items() if not exp
+    }
+    assert readme == not_experimental_in_schema, (
+        "README.md Supported block and schema experimental flags disagree. "
+        f"Only in README: {sorted(readme - not_experimental_in_schema)}. "
+        f"Only supported in schema: {sorted(not_experimental_in_schema - readme)}."
+    )

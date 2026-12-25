@@ -4,9 +4,9 @@ v1 gate: every row must have Build 1 / Build 2 / Prove it / Delete filled from r
 
 Six v1 points (count: 1/6 fully; 2/6 partly):
 1. Every supported template builds twice in a row from a clean install, passes "Prove it" and deletes cleanly. **Partly: 3 supported labs (account-compromise-chain, beast-ransomware-walkthrough, linux-kill-chain-phantom) each hit BUILDS ×2 + `proven` ×2 + clean delete on baa270a (docker-labs run 51862048742). The remaining 23 stay experimental until step 3 adds the real pack checks they need.**
-2. Every other template is marked experimental in the app and README. **Met at the schema level (every template is `experimental: true`); the gallery and preview dialog render the "Experimental" badge in the Next.js build (S51). Visual verification inside the Electron app is still pending.**
+2. Every other template is marked experimental in the app and README. **Met at the schema level (23 of 26 templates are `experimental: true`; the three supported Wazuh labs are not); README lists the supported labs and a test keeps the list in sync with the flags. The gallery and preview dialog render the "Experimental" badge in the Next.js build. Visual verification inside the Electron app is still pending.**
 3. A failed or partial build never shows as running or succeeded. **S43 + S44 land this; no clean end-to-end verification yet.**
-4. Desktop app installs, opens, and builds a Docker lab on clean Windows and clean Mac. **Not met.**
+4. On a freshly wiped Windows machine and a clean Mac folder, follow the README, run `pnpm desktop`, and build a supported Docker lab. **Not met. No packaged installer in v1; a real installer is on the v1.1 list.**
 5. Someone outside the project gets a lab running using only the README. **Not met.**
 6. CI green on the exact release commit. **ci.yml green on baa270a (S54). docker-labs.yml run 51862048742 (baa270a): all 13 Docker labs pass BUILDS twice + clean delete.**
 
