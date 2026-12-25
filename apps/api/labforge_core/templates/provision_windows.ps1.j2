@@ -14,6 +14,21 @@ Start-Transcript -Path $logPath -Append | Out-Null
 
 Write-Host "=== LabForge provisioner start for {{ node.config.hostname }} ==="
 
+# Disable Windows power management. The Windows 10 gusztavvargadr box's
+# default power plan sent WKS01 to ACPI S1 11 min after lab-nic finished
+# on e093baa, suspending the guest while Vagrant was still mid-connect
+# for the next provisioner. This is idempotent (runs from the lab-nic
+# scheduled task too) and cheap. Keeps running the belt-and-suspenders
+# version here so a post-reboot regression doesn't re-sleep us.
+Write-Host "[+] disabling Windows sleep/hibernate so the VM stays awake for Vagrant"
+powercfg -change -standby-timeout-ac 0 2>&1 | Out-Null
+powercfg -change -standby-timeout-dc 0 2>&1 | Out-Null
+powercfg -change -hibernate-timeout-ac 0 2>&1 | Out-Null
+powercfg -change -hibernate-timeout-dc 0 2>&1 | Out-Null
+powercfg -change -monitor-timeout-ac 0 2>&1 | Out-Null
+powercfg -change -monitor-timeout-dc 0 2>&1 | Out-Null
+powercfg -h off 2>&1 | Out-Null
+
 # Honour the topology hostname (Vagrant also sets this from m.vm.hostname).
 $current = (Get-CimInstance Win32_ComputerSystem).Name
 if ($current -ne {{ node.config.hostname | ps_q }}) {

@@ -47,6 +47,18 @@ $payload = @"
 `$ErrorActionPreference = 'Stop'
 Start-Transcript -Path '$logPath' -Force | Out-Null
 try {
+    # Disable Windows power management BEFORE the IP changes. On e093baa,
+    # Vagrant's WinRM session on 192.168.95.<DHCP> hung in cleanup after
+    # this task ran (TCP died with the DHCP address), and the Windows 10
+    # box put itself into ACPI S1 11 min later. With sleep off the guest
+    # stays awake even if Vagrant's session takes minutes to time out.
+    powercfg -change -standby-timeout-ac 0 2>&1 | Out-Null
+    powercfg -change -standby-timeout-dc 0 2>&1 | Out-Null
+    powercfg -change -hibernate-timeout-ac 0 2>&1 | Out-Null
+    powercfg -change -hibernate-timeout-dc 0 2>&1 | Out-Null
+    powercfg -change -monitor-timeout-ac 0 2>&1 | Out-Null
+    powercfg -change -monitor-timeout-dc 0 2>&1 | Out-Null
+    powercfg -h off 2>&1 | Out-Null
     Set-NetIPInterface -InterfaceIndex $ifIndex -AddressFamily IPv4 -Dhcp Disabled
     Get-NetIPAddress -InterfaceIndex $ifIndex -AddressFamily IPv4 -ErrorAction SilentlyContinue |
         Remove-NetIPAddress -Confirm:`$false -ErrorAction SilentlyContinue
@@ -85,7 +97,11 @@ Set-Content -Path $scriptPath -Value $payload -Encoding UTF8 -Force
 # /Create even ran. Use the ScheduledTasks module cmdlets instead, which are
 # PowerShell-native and respect -ErrorAction on missing tasks.
 $taskName = "labforge-lab-nic-$ifIndex"
-$runAt = (Get-Date).AddSeconds(15)
+# 60 s not 15 s: on e093baa Vagrant's WinRM session cleanup took longer
+# than the 15 s delay, so the IP changed while the shell was still being
+# torn down. The 60 s window leaves cleanup time; worst case the overall
+# build gets 45 s slower, which is a bargain next to another 30 min hang.
+$runAt = (Get-Date).AddSeconds(60)
 
 Unregister-ScheduledTask -TaskName $taskName -Confirm:$false -ErrorAction SilentlyContinue
 
