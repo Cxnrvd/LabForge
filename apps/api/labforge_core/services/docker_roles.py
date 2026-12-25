@@ -189,8 +189,23 @@ _ROLES: tuple[DockerRole, ...] = (
     DockerRole("openplc", image="fdamador/openplc:latest", ports=(8080, 502),
                note="Community-maintained OpenPLC_v3 image (no official image exists). "
                     "Tag is not pinned upstream."),
-    DockerRole("suricata", image="jasonish/suricata:7.0.7",
-               note="Needs host networking or an interface mirror to see lab traffic."),
+    DockerRole(
+        "suricata",
+        image="jasonish/suricata:7.0.7",
+        # The image's ENTRYPOINT is `suricata`. Without a command it prints the
+        # usage banner and exits non-zero, which the compose restart policy then
+        # loops on. Give it a real interface (eth0 = the container's own vNIC)
+        # and `-k none` so it tolerates checksum oddities in a lab. Default
+        # ruleset ships inside the image and is enough to prove the process stays
+        # up, which is all this role does in a learning lab anyway.
+        command=("-i", "eth0", "-k", "none", "--runmode=workers"),
+        cap_add=("NET_ADMIN", "NET_RAW", "SYS_NICE"),
+        healthcheck=_hc("pgrep -x Suricata-Main >/dev/null 2>&1 || pgrep -x suricata >/dev/null 2>&1",
+                        interval=10, retries=12, start=30),
+        note="Watches the container's eth0 inside the lab network. For "
+             "production-style host visibility, plug the container into a "
+             "mirrored interface or run with network_mode: host at compose level.",
+    ),
     DockerRole(
         # Generates every cert the stack needs (wazuh-certs-tool.sh, already bundled in the
         # wazuh-indexer image) into a volume the other three roles below share. Runs once per
@@ -405,8 +420,16 @@ _ROLES: tuple[DockerRole, ...] = (
             "/proc:/host/proc:ro",
         ),
         environment={"HOST_ROOT": "/host"},
+        # Smoke on 41adc60 flagged this as passing while actually crash-looping
+        # with 'unable to configure the libpman state' (a modern-eBPF probe fail)
+        # on hosts whose kernel does not match the image's expectations. A HC on
+        # the falco process will fail honestly when the engine never comes up,
+        # instead of the compose state reading `running` moments before the
+        # restart policy respawns it.
+        healthcheck=_hc("pgrep -x falco >/dev/null 2>&1", interval=10, retries=12, start=20),
         note="Container runtime detection. Alerts stream to stdout; `docker logs -f` to read "
-             "them. Kernel module path is best-effort on Docker Desktop. Not integration-tested.",
+             "them. Kernel probe path (modern_ebpf / eBPF / kmod) depends on the host kernel; "
+             "where it fails the HC above catches it. Not integration-tested on live kernels.",
     ),
     # Kubernetes Goat: 22 deliberately misconfigured workloads to attack inside a cluster. The
     # image is just a job that runs kubectl apply against the k3s node that this role is edged
@@ -886,9 +909,9 @@ _ROLES: tuple[DockerRole, ...] = (
     # Sliver C2 used to be here as a Docker role pointing at
     # ghcr.io/bishopfox/sliver-server:latest, but Bishop Fox never published that
     # image publicly (the manifest is denied). No other public, maintained Sliver
-    # server image stands in for it, so the Docker version is gone. The real way
-    # to run Sliver in a lab is to install it from the GitHub release on a Linux
-    # VM (`sliver` role on Vagrant).
+    # server image stands in for it, so the Docker version is gone. To run Sliver
+    # in a lab today, install it from the GitHub release by hand on a Linux VM;
+    # LabForge does not ship a curated `sliver` installer.
     # ------------------------------------------------------- Elastic stack
     DockerRole(
         "elastic",
