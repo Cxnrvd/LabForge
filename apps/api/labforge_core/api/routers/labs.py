@@ -337,12 +337,16 @@ async def post_heartbeat(
     # A heartbeat whose lab_status is "unknown" (the field's default when the daemon has no
     # reading, e.g. docker not reachable, no containers yet) carries no information and used
     # to stomp a terminal 'failed' back to 'unknown' on the next poll. Treat "unknown" as
-    # no-info. Same for the terminal 'failed' and 'destroy_failed' states: an explicit next
-    # step (rebuild, delete) clears them, never a heartbeat.
+    # no-info. Same for the terminal 'failed', 'partial' and 'destroy_failed' states: an
+    # explicit next step (rebuild, delete) clears them, never a heartbeat. In particular a
+    # 'running' sample must not promote a failed or partial build back to running on the
+    # dashboard — fixing read_build_status alone doesn't hold if a heartbeat can overwrite
+    # the result on the next poll. A successful retry resets lab.status through the build
+    # code path, not via a heartbeat.
     heartbeat_downgrade = (
-        lab.status in ("failed", "destroy_failed")
+        lab.status in ("failed", "partial", "destroy_failed")
         and payload.lab_status
-        and payload.lab_status in ("unknown", "building", "stopped")
+        and payload.lab_status in ("unknown", "building", "stopped", "running")
     )
     uninformative = payload.lab_status == "unknown"
     if not stale_grace and not heartbeat_downgrade and not uninformative:

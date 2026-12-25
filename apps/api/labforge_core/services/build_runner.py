@@ -1961,14 +1961,50 @@ def read_log_chunk(workspace: Path, since: int = 0, max_bytes: int = 64 * 1024) 
     }
 
 
+_EXTERNAL_NODE_TYPES = frozenset({"internet"})
+
+
 def _expected_vm_count(workspace: Path) -> int:
-    """How many VMs this workspace's topology defines. -1 if unknown."""
+    """How many VMs Vagrant should build for this workspace. -1 if unknown.
+
+    External nodes (the abstract "internet" endpoint; see generator
+    ``_is_provisionable``) have no Vagrant VM and are excluded here so a
+    non-zero vagrant exit with every real VM up can no longer slip past
+    the succeeded check.
+    """
     try:
         topo = json.loads((workspace / "topology.json").read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return -1
     nodes = topo.get("nodes")
-    return len(nodes) if isinstance(nodes, list) else -1
+    if not isinstance(nodes, list):
+        return -1
+    return sum(1 for n in nodes if isinstance(n, dict) and n.get("type") not in _EXTERNAL_NODE_TYPES)
+
+
+def _expected_vm_hostnames(workspace: Path) -> list[str]:
+    """Hostnames Vagrant should build. Empty list on any read failure.
+
+    Used by read_build_status to confirm every machine reached the
+    provisioner-complete phase before promoting a non-zero exit to
+    succeeded, and by the daemon to seed "not_created" entries for VMs
+    the build never even reached.
+    """
+    try:
+        topo = json.loads((workspace / "topology.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    nodes = topo.get("nodes")
+    if not isinstance(nodes, list):
+        return []
+    out: list[str] = []
+    for n in nodes:
+        if not isinstance(n, dict) or n.get("type") in _EXTERNAL_NODE_TYPES:
+            continue
+        hostname = ((n.get("config") or {}).get("hostname")) if isinstance(n.get("config"), dict) else None
+        if isinstance(hostname, str) and hostname:
+            out.append(hostname)
+    return out
 
 
 def _provider_vms_running(workspace: Path) -> int:
@@ -2127,23 +2163,48 @@ def read_build_status(workspace: Path) -> dict:
                 # once it turns healthy the phase upgrades to succeeded by itself.
                 alive = docker_runtime.healthy_running_count(workspace)
                 expected = len(_compose_services(workspace)) or -1
+                every_machine_ready = expected > 0 and alive >= expected
             else:
                 alive = _provider_vms_running(workspace)
                 expected = _expected_vm_count(workspace)
+                # Running != provisioned. A box that powered on but died at
+                # "Setting hostname..." is still "running" in vmrun; only
+                # the "Machine booted and ready!" / "LabForge provisioner
+                # complete" marker means the shell provisioners finished.
+                expected_hosts = _expected_vm_hostnames(workspace)
+                phases = parse_per_vm_phases(workspace) if expected_hosts else {}
+                every_machine_ready = (
+                    expected > 0
+                    and alive >= expected
+                    and bool(expected_hosts)
+                    and all(phases.get(h) == "ready" for h in expected_hosts)
+                )
             up_any = docker_runtime.running_count(workspace) if runtime_of(workspace) == "docker" else alive
             if up_any <= 0 and alive <= 0:
                 phase = "failed"
-            elif expected > 0 and alive >= expected:
+            elif every_machine_ready:
                 phase = "succeeded"
-                exit_code = 0  # every machine is up: report the outcome, not the late hiccup
+                exit_code = 0  # every machine is up AND provisioned: a late hiccup only.
             else:
                 phase = "partial"
-        return {
+        result = {
             "phase": phase,
             "exit_code": exit_code,
             "finished_at": finished_at,
             "pid": int(pid_file.read_text().strip()) if pid_file.exists() else None,
         }
+        if phase in ("failed", "partial") and runtime_of(workspace) != "docker":
+            # Tell the caller which machine stopped making progress and at
+            # which step, so the dashboard can show more than just "partial".
+            expected_hosts = _expected_vm_hostnames(workspace)
+            phases = parse_per_vm_phases(workspace) if expected_hosts else {}
+            for host in expected_hosts:
+                p = phases.get(host)
+                if p != "ready":
+                    result["failed_host"] = host
+                    result["failed_step"] = p or "not_created"
+                    break
+        return result
     if pid_file.exists():
         return {
             "phase": "running",
