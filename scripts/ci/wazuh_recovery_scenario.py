@@ -1,24 +1,28 @@
 #!/usr/bin/env python3
-"""Verify the Wazuh dashboard's half-made-index recovery (S61).
+"""Verify the Wazuh dashboard's recoveries (S61 half-made + S62 crash).
 
-The real failure that ended Phantom "partial" twice on Windows: during the
-dashboard's first start, if the indexer stalls while .kibana_1 is being
-created, the dashboard logs "Creating index .kibana_1", the request times
-out, the retry finds .kibana_1 there but no .kibana alias, and the dashboard
-waits forever for "another instance" to finish.
+Two modes, each run as its own matrix leg of .github/workflows/wazuh-recovery.yml:
 
-docker_roles/wazuh-dashboard/entrypoint.sh now wraps the image's own
-entrypoint: it watches for that half-made state and, if it persists, deletes
-.kibana_1 and starts the dashboard again, logging
-"[labforge] the first start left a half-made index".
+"half-made" (S61). The real failure was: if the indexer stalls during the
+dashboard's first start, the dashboard creates .kibana_1 but never gets the
+.kibana alias, then on retry waits forever for "another instance" to finish.
+S61 wraps the image's own entrypoint so that if the half-made state persists
+it deletes .kibana_1 and starts the dashboard again, logging
+"[labforge] the first start left a half-made index". This script forces the
+same state deterministically instead of racing a log line: as soon as the
+build starts, it polls the indexer container with a PUT that creates
+.kibana_1 as an empty index (no .kibana alias), so the dashboard's first
+start sees exactly the half-made state the fix is meant to repair.
 
-This script reproduces the stall by pausing the wazuh-indexer container for
-40 s as soon as the dashboard logs "Creating index .kibana_1", and asserts:
-
-* the build ends with phase=succeeded and lab.status=running;
-* the dashboard's logs include "[labforge] the first start left" (the
-  recovery actually ran). Without this line the test passed by luck -- the
-  pause missed the window -- so the case is forced to fail.
+"crash" (S62). docker compose up --wait flags a container "is unhealthy" the
+moment it exits, so one crash of the dashboard's Node process was enough to
+end the build Partial. S62 wraps the image's own entrypoint again: an
+unclean exit is caught inside the container and the entrypoint runs it
+again, so Docker sees one long process rather than a restart. This script
+kills the Node process once from inside the container as soon as the real
+dashboard logs "http server running", then asserts the recovery line is in
+the log and RestartCount stayed at 0 (Docker's own restart policy never had
+to kick in).
 """
 
 from __future__ import annotations
@@ -38,7 +42,6 @@ TEMPLATE_SLUG = "linux-kill-chain-phantom"
 BUILD_WALL_SECONDS = 40 * 60
 POST_BUILD_HOLD_SECONDS = 30
 RECOVERY_MARKER = "[labforge] the first start left"
-TRIGGER_MARKER = "Creating index .kibana_1"
 CRASH_RESTART_MARKER = "[labforge] the dashboard stopped with exit code"
 NODE_START_HINT = "http server running"
 
@@ -85,50 +88,111 @@ def _find_container(lab_id: int, role_hint: str) -> str | None:
     return None
 
 
-def _pause_on_trigger(lab_id: int, stop_event: threading.Event) -> dict:
-    """Watch the dashboard logs; on the trigger line, pause the indexer 40 s."""
-    result = {"triggered": False, "paused_at": None, "dashboard_name": None,
-              "indexer_name": None, "err": None}
-    deadline = time.monotonic() + BUILD_WALL_SECONDS
-    while time.monotonic() < deadline and not stop_event.is_set():
-        dash = _find_container(lab_id, "wazuh-dashboard")
-        if dash:
-            result["dashboard_name"] = dash
-            break
-        time.sleep(2)
-    else:
-        result["err"] = "wazuh-dashboard container never appeared"
-        return result
+def _find_any_container(lab_id: int, role_hint: str) -> str | None:
+    """Like _find_container but includes containers in state 'created'."""
+    out = subprocess.run(
+        ["docker", "ps", "-a", "--format", "{{.Names}}"],
+        capture_output=True, text=True, timeout=10,
+    ).stdout
+    want = f"lf{lab_id}-"
+    for name in out.splitlines():
+        if name.startswith(want) and role_hint in name:
+            return name
+    return None
 
-    proc = subprocess.Popen(
-        ["docker", "logs", "-f", "--tail", "0", result["dashboard_name"]],
-        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+
+def _dashboard_state(container: str) -> str:
+    out = subprocess.run(
+        ["docker", "inspect", "--format", "{{.State.Status}}", container],
+        capture_output=True, text=True, timeout=10,
+    )
+    return out.stdout.strip()
+
+
+def _dashboard_credentials(container: str) -> tuple[str, str]:
+    """Read DASHBOARD_USERNAME / DASHBOARD_PASSWORD from the container env."""
+    user = "kibanaserver"
+    pwd = "kibanaserver"
+    out = subprocess.run(
+        ["docker", "inspect", "--format", "{{json .Config.Env}}", container],
+        capture_output=True, text=True, timeout=10,
     )
     try:
-        assert proc.stdout is not None
-        while not stop_event.is_set():
-            line = proc.stdout.readline()
-            if not line:
-                if proc.poll() is not None:
-                    break
-                continue
-            if TRIGGER_MARKER in line:
-                result["triggered"] = True
-                result["paused_at"] = time.time()
-                indexer = _find_container(lab_id, "wazuh-indexer")
-                result["indexer_name"] = indexer
-                if indexer:
-                    subprocess.run(["docker", "pause", indexer], timeout=20)
-                    print(f"[test] paused {indexer} for 40s", flush=True)
-                    time.sleep(40)
-                    subprocess.run(["docker", "unpause", indexer], timeout=20)
-                    print(f"[test] unpaused {indexer}", flush=True)
-                break
-    finally:
+        env_list = json.loads(out.stdout or "[]") or []
+    except json.JSONDecodeError:
+        env_list = []
+    for line in env_list:
+        if not isinstance(line, str) or "=" not in line:
+            continue
+        k, _, v = line.partition("=")
+        if k == "DASHBOARD_USERNAME" and v:
+            user = v
+        elif k == "DASHBOARD_PASSWORD" and v:
+            pwd = v
+    return user, pwd
+
+
+def _force_half_made(lab_id: int, stop_event: threading.Event) -> dict:
+    """Create .kibana_1 in the indexer BEFORE the dashboard first starts.
+
+    The dashboard sits in state "created" for a while before compose brings
+    it up, so a PUT into the indexer during that window leaves exactly the
+    half-made shape (.kibana_1 exists, no .kibana alias) that the fix is
+    meant to repair. Deterministic, no log-line race.
+    """
+    result = {
+        "put_status": None,
+        "put_landed_while_dashboard_created": False,
+        "dashboard_name": None,
+        "indexer_name": None,
+        "dashboard_state_at_put": None,
+        "err": None,
+    }
+    deadline = time.monotonic() + 15 * 60  # enough for image pulls + create
+    while time.monotonic() < deadline and not stop_event.is_set():
+        dash = _find_any_container(lab_id, "wazuh-dashboard")
+        idx = _find_any_container(lab_id, "wazuh-indexer")
+        if dash and idx:
+            result["dashboard_name"] = dash
+            result["indexer_name"] = idx
+            break
+        time.sleep(1)
+    else:
+        result["err"] = "wazuh-dashboard/indexer containers never appeared"
+        return result
+
+    user, pwd = _dashboard_credentials(result["dashboard_name"])
+
+    cmd = [
+        "docker", "exec", result["indexer_name"],
+        "curl", "-sk", "-m", "10", "-o", "/dev/null",
+        "-w", "%{http_code}",
+        "-u", f"{user}:{pwd}",
+        "-X", "PUT",
+        "https://localhost:9200/.kibana_1",
+        "-H", "Content-Type: application/json",
+        "-d", '{"settings":{"number_of_replicas":0}}',
+    ]
+    while time.monotonic() < deadline and not stop_event.is_set():
         try:
-            proc.terminate()
-        except Exception:
-            pass
+            out = subprocess.run(cmd, capture_output=True, text=True, timeout=20)
+        except subprocess.TimeoutExpired:
+            time.sleep(0.5)
+            continue
+        code = (out.stdout or "").strip()
+        if code == "200":
+            state = _dashboard_state(result["dashboard_name"])
+            result["put_status"] = 200
+            result["dashboard_state_at_put"] = state
+            result["put_landed_while_dashboard_created"] = state == "created"
+            print(
+                f"[test] PUT .kibana_1 -> 200 while dashboard state="
+                f"{state!r}", flush=True,
+            )
+            return result
+        time.sleep(0.5)
+
+    result["err"] = "PUT .kibana_1 never returned 200 before the deadline"
     return result
 
 
@@ -246,8 +310,8 @@ def _run_case(mode: str) -> int:
     watcher_result: dict = {}
 
     def watcher() -> None:
-        if mode == "pause":
-            watcher_result.update(_pause_on_trigger(lab_id, stop))
+        if mode == "half-made":
+            watcher_result.update(_force_half_made(lab_id, stop))
         else:
             watcher_result.update(_kill_node_on_first_start(lab_id, stop))
 
@@ -276,22 +340,33 @@ def _run_case(mode: str) -> int:
         last_status = lab_statuses[-1] if lab_statuses else None
         restart_count = _dashboard_restart_count(lab_id)
 
-        if mode == "pause":
+        if mode == "half-made":
             recovery_fired = RECOVERY_MARKER in logs
-            trigger_seen = watcher_result.get("triggered", False)
+            put_status = watcher_result.get("put_status")
+            put_in_window = watcher_result.get(
+                "put_landed_while_dashboard_created", False,
+            )
             verdict = {
                 "mode": mode, "lab_id": lab_id,
                 "build_phase": snap.get("phase"),
                 "last_status": last_status,
                 "statuses_seen": lab_statuses,
-                "trigger_seen_by_watcher": trigger_seen,
+                "put_status": put_status,
+                "put_landed_while_dashboard_created": put_in_window,
+                "dashboard_state_at_put": watcher_result.get(
+                    "dashboard_state_at_put",
+                ),
                 "recovery_line_in_dashboard_log": recovery_fired,
+                "container_RestartCount": restart_count,
             }
             print("[test] verdict=" + json.dumps(verdict), flush=True)
             ok = (
-                snap.get("phase") == "succeeded"
+                put_status == 200
+                and put_in_window
+                and snap.get("phase") == "succeeded"
                 and last_status == "running"
                 and recovery_fired
+                and restart_count == 0
             )
         else:  # crash mode
             restart_line_seen = CRASH_RESTART_MARKER in logs
@@ -323,12 +398,14 @@ def _run_case(mode: str) -> int:
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--mode", choices=("pause", "crash", "both"), default="both")
+    ap.add_argument(
+        "--mode", choices=("half-made", "crash", "both"), default="both",
+    )
     args = ap.parse_args()
 
     rc = 0
-    if args.mode in ("pause", "both"):
-        rc |= _run_case("pause")
+    if args.mode in ("half-made", "both"):
+        rc |= _run_case("half-made")
     if args.mode in ("crash", "both"):
         rc |= _run_case("crash")
     return rc

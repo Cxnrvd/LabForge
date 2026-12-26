@@ -1,9 +1,18 @@
 name: wazuh-recovery
 
-# Point 3 companion: build Phantom and pause the indexer for 40 s the moment
-# the dashboard logs "Creating index .kibana_1". The build must still end
-# succeeded + running, AND the dashboard log must contain the recovery line
-# "[labforge] the first start left" so this case doesn't pass by luck.
+# Point 3 companions. Two Phantom builds, each on its own runner:
+#
+# half-made (S61): as soon as the build starts, PUT .kibana_1 into the
+#   indexer while the dashboard is still in state "created", leaving the
+#   half-made shape the fix is meant to repair (index there, .kibana alias
+#   missing). The build must still end succeeded + running, the dashboard
+#   log must contain "[labforge] the first start left", and the container's
+#   RestartCount must be 0.
+#
+# crash (S62): kill the Node process once from inside the dashboard container
+#   the moment it logs "http server running". The build must still end
+#   succeeded + running, the dashboard log must contain "[labforge] the
+#   dashboard stopped with exit code", and RestartCount must be 0.
 #
 # Phantom takes ~15-25 min to pull and start in CI, so this runs on its own
 # workflow with a 60-min cap instead of sharing failure-scenarios' 30 min.
@@ -31,7 +40,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mode: [pause, crash]
+        mode: [half-made, crash]
     steps:
       - uses: actions/checkout@v4
 
