@@ -39,6 +39,10 @@ function parseArgs(argv) {
     break: null,
     requireNotProven: false,
     openCloseOnly: false,
+    // For the CI "leftovers-detected" job: leak a labelled volume under this
+    // lab's own compose project just before Destroy, so we can prove the
+    // leftover check FAILS when it should.
+    leakAfter: false,
   };
   for (let i = 2; i < argv.length; i++) {
     const a = argv[i];
@@ -53,6 +57,7 @@ function parseArgs(argv) {
     else if (a === "--break") out.break = next();
     else if (a === "--require-not-proven") out.requireNotProven = true;
     else if (a === "--open-close-only") out.openCloseOnly = true;
+    else if (a === "--leak-after") out.leakAfter = true;
     else if (a === "--help" || a === "-h") {
       process.stdout.write(
         "node electron_lab.js --slug <id> [--name <name>] [--rounds 2]\n" +
@@ -152,39 +157,133 @@ function listProcesses() {
 }
 
 // Names we recognize as LabForge's own child processes (the ones spawned by
-// apps/desktop/src/services.js on behalf of the Electron app). These match
-// on Windows, Mac and Linux.
+// apps/desktop/src/services.js on behalf of the Electron app): the API's
+// uvicorn, pnpm's "next start" wrapper, and Next.js's own next-server
+// worker. The old regex also matched "/electron" and swept up every other
+// Electron app that happened to be running (VS Code, among others). We
+// now identify our own processes by name alone, and for uvicorn require
+// the command line to mention THIS checkout's path so two LabForge
+// checkouts running at once never step on each other.
 const LABFORGE_PROC_RE =
-  /labforge_core\.api\.main:app|next-server|\bnext start\b|[\\\/]electron(?:\.exe)?\b/i;
+  /labforge_core\.api\.main:app|\bnext start\b|^next-server\s+\(v/m;
 
-function labforgeShapedPids(procs) {
+function labforgeShapedPids(procs, repoPath) {
   const own = process.pid;
   return new Set(
     procs
       .filter((p) => LABFORGE_PROC_RE.test(p.cmd))
       .filter((p) => !/\bgrep\b/.test(p.cmd))
       .filter((p) => p.pid !== own)
+      .filter((p) => {
+        if (/labforge_core\.api\.main:app/.test(p.cmd)) {
+          return !repoPath || p.cmd.includes(repoPath);
+        }
+        // "next start" and "next-server" may not carry an absolute path on
+        // their command line. For those we rely on the before-snapshot in
+        // main() to skip anything that was already there when we started.
+        return true;
+      })
       .map((p) => p.pid),
   );
 }
 
-function dockerLeftovers(labId) {
-  const needle = `lf${labId}-`;
-  const containers = sh("docker", [
-    "ps",
-    "-a",
-    "--format",
-    "{{.Names}}",
-  ]).stdout
+// Each Docker resource compose creates for a lab carries the label
+// com.docker.compose.project=<project>, where <project> is
+//   lf<lab_id>-<install_tag>-<slug>
+// (see apps/api/labforge_core/services/build_runner.py ~ line 709 and
+// docker_runtime.install_tag). We read the project from the workspace's
+// .labforge-project file — the same source the build runner uses — so a
+// test on a machine that has resources from OTHER LabForge installs
+// (same lab id, different install tag) never touches them.
+
+function readLabProject(labId, wsRoot) {
+  let entries = [];
+  try {
+    entries = fs.readdirSync(wsRoot);
+  } catch (err) {
+    throw new Error(
+      `cannot list LabForge workspace root ${wsRoot}: ${err.message}`,
+    );
+  }
+  const matches = entries.filter((e) => e.includes(String(labId)));
+  if (matches.length === 0) {
+    throw new Error(
+      `no workspace under ${wsRoot} mentions lab id ${labId}; cannot read .labforge-project`,
+    );
+  }
+  if (matches.length > 1) {
+    throw new Error(
+      `more than one workspace under ${wsRoot} mentions lab id ${labId}: ${matches.join(", ")}`,
+    );
+  }
+  const projectFile = path.join(wsRoot, matches[0], ".labforge-project");
+  let project;
+  try {
+    project = fs.readFileSync(projectFile, "utf8").trim();
+  } catch (err) {
+    throw new Error(
+      `cannot read ${projectFile}: ${err.message}. The build runner writes this file; a missing one means the lab never fully built.`,
+    );
+  }
+  if (!/^lf\d+-[a-z0-9]{4,8}-[a-z0-9][a-z0-9._-]*$/.test(project)) {
+    throw new Error(
+      `${projectFile} is not a LabForge project name: ${JSON.stringify(project)}`,
+    );
+  }
+  return { project, workspace: matches[0] };
+}
+
+function listByLabel(kind, project) {
+  const argv =
+    kind === "containers"
+      ? ["ps", "-a", "--filter", `label=com.docker.compose.project=${project}`, "--format", "{{.Names}}"]
+      : kind === "networks"
+        ? ["network", "ls", "--filter", `label=com.docker.compose.project=${project}`, "--format", "{{.Name}}"]
+        : ["volume", "ls", "--filter", `label=com.docker.compose.project=${project}`, "--format", "{{.Name}}"];
+  const r = sh("docker", argv);
+  if (r.code !== 0) {
+    throw new Error(
+      `docker ${argv[0]} ls (${kind}) failed: ${r.stderr || r.stdout}`,
+    );
+  }
+  return r.stdout
     .split("\n")
-    .filter((n) => n.startsWith(needle));
-  const networks = sh("docker", ["network", "ls", "--format", "{{.Name}}"])
-    .stdout.split("\n")
-    .filter((n) => n.startsWith(needle));
-  const volumes = sh("docker", ["volume", "ls", "--format", "{{.Name}}"])
-    .stdout.split("\n")
-    .filter((n) => n.startsWith(needle));
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
+function dockerLeftovers(project) {
+  // Label-only lookup, same filter docker_runtime.resources_left uses. The
+  // previous version matched by the lf<id>- prefix, which also swept up
+  // volumes from older labs (seen on Windows: six lf1- volumes left from
+  // earlier labs were reported as leftovers of THIS lab).
+  return {
+    containers: listByLabel("containers", project),
+    networks: listByLabel("networks", project),
+    volumes: listByLabel("volumes", project),
+  };
+}
+
+// Full docker-state snapshot, used to catch cleanup that touches resources
+// which belong to ANOTHER project. Returns three lists of ids/names.
+function dockerSnapshot() {
+  const containers = sh("docker", ["ps", "-a", "--format", "{{.ID}}"]).stdout
+    .split("\n").map((s) => s.trim()).filter(Boolean);
+  const networks = sh("docker", ["network", "ls", "--format", "{{.ID}}"]).stdout
+    .split("\n").map((s) => s.trim()).filter(Boolean);
+  const volumes = sh("docker", ["volume", "ls", "--format", "{{.Name}}"]).stdout
+    .split("\n").map((s) => s.trim()).filter(Boolean);
   return { containers, networks, volumes };
+}
+
+function snapshotDiff(before, after) {
+  const missing = {};
+  for (const kind of ["containers", "networks", "volumes"]) {
+    const bef = new Set(before[kind]);
+    const aft = new Set(after[kind]);
+    missing[kind] = [...bef].filter((x) => !aft.has(x));
+  }
+  return missing;
 }
 
 async function take(page, dir, name) {
@@ -324,15 +423,31 @@ async function destroyLab(page) {
   await page.waitForURL(/\/labs(\?|#|$)/, { timeout: 2 * 60 * 1000 });
 }
 
-async function breakOneContainer(labId) {
-  // Stop ONE lf<id>- container so Prove it has something to notice.
-  const names = sh("docker", ["ps", "--format", "{{.Names}}"])
-    .stdout.split("\n")
-    .filter((n) => n.startsWith(`lf${labId}-`));
+async function breakOneContainer(project) {
+  // Stop ONE container belonging to this lab's compose project so Prove it
+  // has something to notice. Match by the compose project label so this
+  // can never hit a container belonging to another LabForge install.
+  const names = listByLabel("containers", project).filter((n) =>
+    sh("docker", ["inspect", "-f", "{{.State.Running}}", n]).stdout.trim() ===
+      "true",
+  );
   if (names.length === 0) return null;
-  // Pick the first — any one is enough to break the lab.
   sh("docker", ["stop", names[0]]);
   return names[0];
+}
+
+// Leak a labelled volume under this lab's project, so a CI job can prove
+// the leftover check does fail when it should. Used by --leak-after only.
+function leakLabelledVolume(project) {
+  const name = `${project}_leaked-test-volume`;
+  sh("docker", [
+    "volume",
+    "create",
+    "--label",
+    `com.docker.compose.project=${project}`,
+    name,
+  ]);
+  return name;
 }
 
 async function runOnce(app, args, screensDir, round, repo) {
@@ -354,9 +469,13 @@ async function runOnce(app, args, screensDir, round, repo) {
   await waitForRunning(page, args.buildSeconds);
   await take(page, screensDir, `r${round}-06-running`);
 
+  // Read THIS lab's exact compose project name. Fail the test if we can't.
+  const wsRoot = process.env.LABFORGE_WORKSPACE_ROOT || "/tmp/labforge-workspaces";
+  const { project, workspace: workspaceDir } = readLabProject(labId, wsRoot);
+
   let breakStopped = null;
   if (args.break === "stop-container" && round === 1) {
-    breakStopped = await breakOneContainer(labId);
+    breakStopped = await breakOneContainer(project);
   }
 
   const verdict = await runChecks(page, args.proveSeconds);
@@ -365,33 +484,33 @@ async function runOnce(app, args, screensDir, round, repo) {
   await stopLab(page);
   await take(page, screensDir, `r${round}-08-stopped`);
 
+  // --leak-after: before Destroy, create a labelled volume under this
+  // lab's project. Destroy must still remove it; if it doesn't, the
+  // leftover check below fails. This is how the CI "leftovers-detected"
+  // job proves the leftover check does fail when it should.
+  let leakedVolume = null;
+  if (args.leakAfter && round === 1) {
+    leakedVolume = leakLabelledVolume(project);
+  }
+
   await destroyLab(page);
   await take(page, screensDir, `r${round}-09-destroyed`);
 
-  const leftovers = dockerLeftovers(labId);
-  // Any file or folder under the workspace root whose name mentions this lab
-  // id is a leftover. LabForge uses the workspace name inside; this is a
-  // deliberately broad match so we never miss one.
-  const wsRoot = process.env.LABFORGE_WORKSPACE_ROOT || "/tmp/labforge-workspaces";
-  const workspaceHits = [];
-  try {
-    const entries = fs.readdirSync(wsRoot);
-    for (const e of entries) {
-      if (e.includes(String(labId))) workspaceHits.push(e);
-    }
-  } catch {
-    // workspace root may not exist yet; that is fine
-  }
-  const workspaceExists = workspaceHits.length > 0;
+  const leftovers = dockerLeftovers(project);
+  // Workspace folder of THIS lab only. The wsRoot may still hold folders of
+  // other labs (another install, another id); we check only ours.
+  const workspaceExists = fs.existsSync(path.join(wsRoot, workspaceDir));
 
   return {
     round,
     lab_id: labId,
+    project,
     verdict,
     break_stopped: breakStopped,
+    leaked_volume: leakedVolume,
     leftovers,
     workspace_present_after_delete: workspaceExists,
-    workspace_hits: workspaceHits,
+    workspace_hits: workspaceExists ? [workspaceDir] : [],
   };
 }
 
@@ -459,7 +578,16 @@ async function main() {
   // Record LabForge-shaped processes that existed BEFORE we start the app, so
   // we can tell ours apart from a pre-existing dev server and only kill ours.
   // listProcesses() throws if the process list can't be read on any platform.
-  const before = labforgeShapedPids(listProcesses());
+  // Pass the repo path: a uvicorn process whose command line doesn't mention
+  // this checkout belongs to another install and is not ours.
+  const before = labforgeShapedPids(listProcesses(), repo);
+
+  // Full Docker-state snapshot BEFORE the test. We require every container,
+  // network and volume that was there to still be there afterwards. This
+  // catches a cleanup bug that would stop another LabForge install's
+  // resources (what the Windows agent hit: six lf1- volumes from older
+  // labs reported as leftovers of this one).
+  const dockerBefore = dockerSnapshot();
 
   const started = Date.now();
   const report = {
@@ -526,7 +654,7 @@ async function main() {
       anyFailure = true;
       return;
     }
-    const strayPids = [...labforgeShapedPids(after)].filter(
+    const strayPids = [...labforgeShapedPids(after, repo)].filter(
       (p) => !before.has(p),
     );
     if (strayPids.length > 0) {
@@ -546,7 +674,7 @@ async function main() {
       await new Promise((r) => setTimeout(r, 5_000));
       let still;
       try {
-        still = labforgeShapedPids(listProcesses());
+        still = labforgeShapedPids(listProcesses(), repo);
       } catch {
         still = new Set();
       }
@@ -616,6 +744,26 @@ async function main() {
     }
   } finally {
     await cleanup(null);
+  }
+  // Compare docker state to the pre-test snapshot. Anything that was there
+  // before and is not there now means our cleanup touched another project.
+  try {
+    const dockerAfter = dockerSnapshot();
+    const missing = snapshotDiff(dockerBefore, dockerAfter);
+    const totalMissing =
+      missing.containers.length + missing.networks.length + missing.volumes.length;
+    report.docker_before_counts = {
+      containers: dockerBefore.containers.length,
+      networks: dockerBefore.networks.length,
+      volumes: dockerBefore.volumes.length,
+    };
+    if (totalMissing > 0) {
+      report.docker_resources_removed = missing;
+      anyFailure = true;
+    }
+  } catch (err) {
+    report.docker_snapshot_error = String(err.message || err);
+    anyFailure = true;
   }
   report.ended_at = new Date().toISOString();
   report.seconds = Math.round((Date.now() - started) / 1000);
