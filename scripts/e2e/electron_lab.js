@@ -480,7 +480,7 @@ async function stopLab(page) {
   await page.getByRole("button", { name: /^Stop$/ }).click();
   // Wait for the toast or the header's Start/Resume button to come back.
   await page
-    .getByRole("button", { name: /Start|Resume|Retry start/ })
+    .getByRole("button", { name: /^(Start|Resume|Retry start)$/ })
     .waitFor({ state: "visible", timeout: 5 * 60 * 1000 });
 }
 
@@ -876,14 +876,17 @@ async function main() {
           r.leftovers.containers.length +
           r.leftovers.networks.length +
           r.leftovers.volumes.length;
-        if (args.leak === "after-destroy") {
-          // The leftovers-detected CI job: at least one leftover is required.
-          if (left === 0) {
-            anyFailure = true;
-            report.leftover_required_missing = true;
-          }
-        } else if (left > 0 || r.workspace_present_after_delete) {
+        // Leftovers always fail the run. Even in --leak after-destroy mode,
+        // where we WANT the check to catch our leaked volume: the driver
+        // exits 1 because a leftover was found, which is the point.
+        if (left > 0 || r.workspace_present_after_delete) {
           anyFailure = true;
+        }
+        if (args.leak === "after-destroy" && left === 0) {
+          // We leaked a labelled volume after Destroy; the check should
+          // have caught it. Not catching it is a different failure.
+          anyFailure = true;
+          report.leftover_required_missing = true;
         }
         if (args.requireNotProven) {
           // Break-it CI job: verdict MUST be Partly proven or Not proven.
