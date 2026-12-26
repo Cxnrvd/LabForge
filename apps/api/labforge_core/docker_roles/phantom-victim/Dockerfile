@@ -37,11 +37,14 @@ RUN useradd -m -s /bin/bash analyst \
     && sed -i 's/^#\?PermitRootLogin.*/PermitRootLogin no/' /etc/ssh/sshd_config
 
 COPY entrypoint.sh /labforge-entrypoint.sh
+COPY beacon.sh /opt/phantom/beacon.sh
+COPY libaudit.cpp /opt/phantom/libaudit.cpp
+COPY process-names.sh /usr/local/sbin/labforge-process-names
 COPY stage-1-preload.sh /artefacts/stage-1-preload.sh
 COPY stage-2-inject.sh /artefacts/stage-2-inject.sh
 COPY stage-3-beacon.sh /artefacts/stage-3-beacon.sh
 COPY libaudit.readme.txt /artefacts/libaudit.readme.txt
-RUN chmod +x /labforge-entrypoint.sh /artefacts/stage-*.sh
+RUN chmod +x /labforge-entrypoint.sh /artefacts/stage-*.sh /opt/phantom/beacon.sh /usr/local/sbin/labforge-process-names
 
 EXPOSE 22
 ENTRYPOINT ["/labforge-entrypoint.sh"]

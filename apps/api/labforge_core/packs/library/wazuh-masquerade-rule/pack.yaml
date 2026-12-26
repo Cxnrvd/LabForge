@@ -1,0 +1,20 @@
+id: wazuh-masquerade-rule
+kind: baseline
+title: Wazuh raises the process masquerade alert
+description: >
+  Read-only check for the wazuh-manager role. It hands Wazuh's own rule tester one sample line and
+  confirms that rule 100210 matches it. No alert is written.
+fidelity: real
+check_only: true
+attack_tags:
+  - {tactic: defense_evasion, technique: T1036, note: detection}
+telemetry:
+  - Wazuh rule 100210 (Process masquerade)
+verify:
+  - type: command
+    name: Rule 100210 matches a name mismatch
+    command: >-
+      echo "ossec: output: 'labforge-process-names': process-name-mismatch pid=1 claims=a runs=b"
+      | /var/ossec/bin/wazuh-logtest 2>&1
+    expect_regex: "id: '100210'"
+    timeout: 60

@@ -1050,7 +1050,7 @@ _ROLES: tuple[DockerRole, ...] = (
         publish_to_host=False,
         verified=True,
         healthcheck=_hc(
-            "python3 -c 'import urllib.request; urllib.request.urlopen(\"http://127.0.0.1/\", timeout=2).read()'",
+            "python3 -c 'import urllib.request; urllib.request.urlopen(\"http://127.0.0.1/healthz\", timeout=2).read()'",
             interval=5, retries=20, start=5,
         ),
         note="Teaching C2 stand-in for walkthroughs. Benign; logs every request to "

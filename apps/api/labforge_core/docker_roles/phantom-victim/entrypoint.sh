@@ -26,37 +26,8 @@ echo "${LAB_USER}:${LAB_PASS}" | chpasswd 2>/dev/null || true
 # nothing) into /usr/local/lib/libaudit.so, point ld.so.preload at it, and timestomp mtime to
 # match /bin/cp. Wazuh FIM on /etc/ld.so.preload and on /usr/local/lib fires; no shell-command
 # noise because the file is a valid ELF.
-# Pre-stage the raw payload files that the walkthrough steps reach for, regardless of
-# LABFORGE_STAGE. The STAGE gate below only controls *effects* (preloading, running the
-# beacon); the files themselves must be on disk at stage 0 so a student running the
-# walkthrough from scratch can `cp` and `bash` them without the entrypoint having planted
-# the effect first.
-mkdir -p /opt/phantom
-if [ ! -f /opt/phantom/libaudit.cpp ]; then
-    cat >/opt/phantom/libaudit.cpp <<'EOF'
-// Teaching stub: this is what the Phantom Dropper writes to /tmp before compiling with
-// g++ and GDB-attaching to sshd. The real attack hooks pam_authenticate and exfils
-// typed creds. This file is harmless: it defines no symbols, allocates nothing, is
-// never compiled in this lab.
-EOF
-fi
-if [ ! -f /opt/phantom/beacon.sh ]; then
-    cat >/opt/phantom/beacon.sh <<'EOF'
-#!/bin/sh
-# Pre-staged beacon the walkthrough step launches. Exec a shell under argv[0]
-# "/usr/bin/python3 -q" so a process-name masquerade rule fires. A tiny touch marker
-# lets the step verify fingerprint it without matching its own grep.
-touch /var/run/phantom-beacon.pid
-exec -a "/usr/bin/python3 -q" sh -c '
-    while true; do
-        echo "$(date -Is) beacon to ${C2_HOST:-benign-c2}" >>/var/log/phantom.log
-        sleep 30
-    done
-'
-EOF
-    chmod +x /opt/phantom/beacon.sh
-fi
-
+# The raw payload files the walkthrough steps reach for are part of the image (/opt/phantom).
+# STAGE below only controls *effects* (preloading, running the beacon).
 plant_stage_1() {
     cp /opt/phantom/libaudit-noop.so /usr/local/lib/libaudit.so
     chmod 644 /usr/local/lib/libaudit.so
@@ -68,31 +39,35 @@ plant_stage_1() {
 # on-box and dlopen'd into sshd. Here the source itself is the IOC; auditd on execve of g++
 # and gdb is the detection story.
 plant_stage_2() {
-    cat >/tmp/libaudit.cpp <<'EOF'
-// Teaching stub: this is what the Phantom Dropper writes to /tmp before compiling with
-// g++ and GDB-attaching to sshd. The real attack hooks pam_authenticate and exfils
-// typed creds. This file is harmless: it defines no symbols, allocates nothing, is
-// never compiled in this lab.
-EOF
+    cp /opt/phantom/libaudit.cpp /tmp/libaudit.cpp
     cat >/artefacts/injected-into-pid.txt <<EOF
-pid=$(pgrep -nx sshd 2>/dev/null || echo 0)
+pid=$(pgrep -ox sshd 2>/dev/null || echo 0)
 EOF
 }
 
-# Stage 3: beacon. A background process named /usr/bin/python3 -q writes a periodic line to
-# /var/log/phantom.log with the hostname of the lab's benign-c2 container; a detection rule
-# for process-name masquerade, or for the log line, catches it.
+# Stage 3: beacon. A background process that calls itself "/usr/bin/python3 -q" sends a harmless
+# web request to the lab's benign-c2 container every 30 s and notes each one in
+# /var/log/phantom.log. /opt/phantom/beacon.sh is the same script the walkthrough starts by hand.
 plant_stage_3() {
-    (
-        exec -a "/usr/bin/python3 -q" sh -c '
-            while true; do
-                echo "$(date -Is) beacon to ${C2_HOST:-benign-c2}" >>/var/log/phantom.log
-                sleep 30
-            done
-        '
-    ) &
-    disown $! 2>/dev/null || true
+    if [ -s /var/run/phantom-beacon.pid ] && kill -0 "$(cat /var/run/phantom-beacon.pid)" 2>/dev/null; then
+        return 0
+    fi
+    setsid /opt/phantom/beacon.sh >/dev/null 2>&1 </dev/null &
 }
+
+# `--replant N` (what /artefacts/stage-N-*.sh call) puts the artefacts of stage N, and the ones
+# before it, on a running machine and leaves everything else alone.
+if [ "${1:-}" = "--replant" ]; then
+    case "${2:-}" in
+        1 | 2 | 3) ;;
+        *) echo "usage: $0 --replant 1|2|3" >&2; exit 2;;
+    esac
+    plant_stage_1
+    if [ "$2" -ge 2 ]; then plant_stage_2; fi
+    if [ "$2" -ge 3 ]; then plant_stage_3; fi
+    echo "[phantom-victim] planted stage $2"
+    exit 0
+fi
 
 # Each stage is a superset of the one before.
 if [ "$STAGE" -ge 1 ]; then plant_stage_1; fi
@@ -130,6 +105,14 @@ if [ -n "$WAZUH_MANAGER_IP" ] && [ -x /var/ossec/bin/agent-auth ]; then
   <localfile>
     <log_format>syslog</log_format>
     <location>/var/log/phantom.log</location>
+  </localfile>
+  <!-- Processes whose name does not match the program they really run. The manager's
+       labforge_rules.xml turns a hit into an alert. -->
+  <localfile>
+    <log_format>command</log_format>
+    <command>/usr/local/sbin/labforge-process-names</command>
+    <alias>labforge-process-names</alias>
+    <frequency>30</frequency>
   </localfile>
 </ossec_config>
 CONF

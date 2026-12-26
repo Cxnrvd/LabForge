@@ -18,6 +18,8 @@ class Handler(BaseHTTPRequestHandler):
         return  # stay quiet on stderr; we have our own log
 
     def _log(self) -> None:
+        if self.path == "/healthz":
+            return  # LabForge's own checks are not evidence
         line = (
             f"{datetime.now(timezone.utc).isoformat(timespec='seconds')}"
             f" {self.address_string()} {self.command} {self.path}\n"

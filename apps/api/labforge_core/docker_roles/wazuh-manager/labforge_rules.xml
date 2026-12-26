@@ -1,0 +1,14 @@
+<!-- LabForge detection rules. IDs 100200 to 100299. Your own rules go in local_rules.xml. -->
+<group name="labforge,">
+  <!-- Sent by /usr/local/sbin/labforge-process-names on the victim. Rule 530 is Wazuh's own parent
+       for command output. -->
+  <rule id="100210" level="10" ignore="60">
+    <if_sid>530</if_sid>
+    <match>process-name-mismatch</match>
+    <description>Process masquerade: a process runs under the name of another program.</description>
+    <mitre>
+      <id>T1036</id>
+    </mitre>
+    <group>process_masquerade,</group>
+  </rule>
+</group>

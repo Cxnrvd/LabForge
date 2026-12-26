@@ -1,0 +1,32 @@
+id: phantom-victim-ready
+kind: baseline
+title: Phantom victim is watched and can reach its C2
+description: >
+  Read-only checks for the phantom-victim role. They confirm that the Wazuh agent is connected, that
+  it watches the files and process names the kill chain touches, and that the lab's harmless C2
+  container answers. Nothing is planted or changed.
+fidelity: real
+check_only: true
+attack_tags:
+  - {tactic: persistence, technique: T1574.006, note: /etc/ld.so.preload}
+  - {tactic: defense_evasion, technique: T1036, note: process named python3 that is a shell}
+telemetry:
+  - "Wazuh rules 550 and 554 for /etc/ld.so.preload, /usr/local/lib and /tmp"
+  - "Wazuh rule 100210 for a process whose name does not match its program"
+verify:
+  - type: command
+    name: Wazuh agent is connected to the manager
+    command: grep '^status=' /var/ossec/var/run/wazuh-agentd.state
+    expect_regex: "^status='connected'"
+  - type: command
+    name: Agent watches the preload file
+    command: grep -c 'restrict="ld.so.preload$">/etc</directories>' /var/ossec/etc/ossec.conf
+    expect_regex: "^1$"
+  - type: command
+    name: Agent compares process names
+    command: grep -c '<command>/usr/local/sbin/labforge-process-names</command>' /var/ossec/etc/ossec.conf
+    expect_regex: "^1$"
+  - type: command
+    name: C2 container answers the victim
+    command: curl -s -m 5 -o /dev/null -w '%{http_code}' "http://${C2_HOST:-benign-c2}/healthz"
+    expect_regex: "^200$"

@@ -50,7 +50,7 @@ MAX_SAFE_WORKSPACE_PATH = 120
 
 TEXT_SUFFIXES = {
     ".sh", ".py", ".ps1", ".yml", ".yaml", ".json", ".md", ".txt", ".env", ".c", ".h",
-    ".yar", ".conf", ".cfg", ".ini", ".service", ".j2", ".rb", "",
+    ".xml", ".cpp", ".yar", ".conf", ".cfg", ".ini", ".service", ".j2", ".rb", "",
 }
 TEXT_NAMES = {"Dockerfile", "Vagrantfile", "esq", "triage", "motd.sh", "hosts"}
 

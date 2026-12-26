@@ -3,7 +3,7 @@
   "difficulty": "advanced",
   "id": "linux-kill-chain-phantom",
   "name": "Linux Kill Chain - Phantom Dropper (Docker)",
-  "description": "Hands-on reconstruction of the Group-IB Phantom Dropper / libaudit.so userland rootkit kill chain. Three teaching stages plant the real-world detectable artefacts (ld.so.preload persistence, timestomped rogue library, PAM-hook source dropped to /tmp, python3 masquerade and a beacon to an in-lab C2). No malware ships in the image; every artefact is a benign stub. The Wazuh stack watches /etc/ld.so.preload with FIM and surfaces the SOC alert chain. Pair with the dfir-lab workshop entry for the forensics follow-up. Staged via LABFORGE_STAGE on the victim; set it to 1, 2 or 3 on the canvas depending on how far through the kill chain the class should land.",
+  "description": "Hands-on reconstruction of the Group-IB Phantom Dropper / libaudit.so userland rootkit kill chain. Three teaching stages plant the real-world detectable artefacts (ld.so.preload persistence, timestomped rogue library, PAM-hook source dropped to /tmp, python3 masquerade and a beacon to an in-lab C2). No malware ships in the image; every artefact is a benign stub. The Wazuh stack raises an alert for each stage: file monitoring for the preload entry, the library and the dropped source, and a process check for the masquerade. Pair with the dfir-lab workshop entry for the forensics follow-up. Staged via LABFORGE_STAGE on the victim; set it to 1, 2 or 3 on the canvas depending on how far through the kill chain the class should land.",
   "network_cidr": "10.77.9.0/24",
   "provider": "docker",
   "version": "1.0",
@@ -16,7 +16,7 @@
         "title": "Persistence via /etc/ld.so.preload",
         "narrative": "The attacker is back on the box after the earlier XMRig intrusion. They write /usr/local/lib/libaudit.so and point /etc/ld.so.preload at it. A `touch -acmr /bin/cp` copies the system binary's timestamps over the new library so find -mtime triage misses it. Your SOC's FIM rule on /etc/ld.so.preload is the first alert.",
         "techniques": [
-          "T1546.011",
+          "T1574.006",
           "T1070.006"
         ],
         "detect_hint": "Wazuh FIM alert on /etc/ld.so.preload. Compare ctime vs mtime on /usr/local/lib/libaudit.so; a real ELF would not match /bin/cp's timestamps.",
@@ -51,10 +51,15 @@
           },
           {
             "title": "Confirm Wazuh FIM fired on /etc/ld.so.preload",
-            "body": "Open the Wazuh dashboard, filter rule.description for ld.so.preload or syscheck. One alert at 550+ severity for /etc/ld.so.preload should be waiting.",
+            "body": "Open the Wazuh dashboard and search the last 15 minutes of alerts for syscheck.path: \"/etc/ld.so.preload\". A new file is rule 554 (level 5); a change to a file that was already there is rule 550 (level 7).",
             "command": "",
             "on_node": "",
-            "hint": "If no alert, syscheck has not completed its first scan yet. The preload file is there; the agent will log the add within one scan cycle."
+            "hint": "The agent watches this file in real time, so the alert normally lands within a minute. If the agent has only just started, wait for its first scan to end and plant the file again.",
+            "verify": {
+              "kind": "exec",
+              "command": "grep -q '\"path\":\"/etc/ld.so.preload\"' /var/ossec/logs/alerts/alerts.json",
+              "on_node": "wazuh-manager"
+            }
           }
         ],
         "artefacts": [
@@ -73,19 +78,19 @@
       {
         "index": 2,
         "title": "PAM hook source dropped to /tmp",
-        "narrative": "A C++ source file for a PAM-authenticate hook appears under /tmp. On a real host it is compiled on-box with g++ and then GDB-attached + dlopen'd into every live sshd. Here the source itself is the IOC; auditd on execve of g++ and gdb is the second alert.",
+        "narrative": "A C++ source file for a PAM-authenticate hook appears under /tmp. On a real host it is compiled on-box with g++ and then GDB-attached + dlopen'd into every live sshd. The lab stops at the source file, which is the IOC here; the file alert for it is the second alert.",
         "techniques": [
           "T1055.009",
           "T1562.001"
         ],
-        "detect_hint": "Audit rule on execve of /usr/bin/g++ and /usr/bin/gdb on a production host. The dropped /tmp/libaudit.cpp is the second artefact to find.",
+        "detect_hint": "Wazuh FIM alert (rule 554) on /tmp/libaudit.cpp. On a production host, also audit execve of /usr/bin/g++ and /usr/bin/gdb; this lab does not run either.",
         "expect": [
           "/tmp/libaudit.cpp"
         ],
         "steps": [
           {
             "title": "Drop the PAM hook source",
-            "body": "The attacker stages a C++ source file for a PAM-authenticate hook under /tmp. On a real host they would compile it in place with g++ and then GDB-attach plus dlopen it into every running sshd. The source itself is the IOC; execve of g++ and gdb is the audit signal.",
+            "body": "The attacker stages a C++ source file for a PAM-authenticate hook under /tmp. On a real host they would compile it in place with g++ and then GDB-attach plus dlopen it into every running sshd. Neither runs in this lab: the source file itself is the IOC.",
             "command": "cp /opt/phantom/libaudit.cpp /tmp/libaudit.cpp && ls -la /tmp/libaudit.cpp",
             "on_node": "victim",
             "verify": {
@@ -96,11 +101,16 @@
             "hint": "The lab stops short of compiling and injecting the hook so you are not rebooting sshd inside the container."
           },
           {
-            "title": "Check the auditd watch fired on g++ or gdb",
-            "body": "In the Wazuh dashboard, filter rule.groups for audit or syscheck and look for an alert naming /tmp/libaudit.cpp. On a production host the same panel would also light up on execve of /usr/bin/g++.",
+            "title": "Confirm Wazuh FIM fired on the dropped source",
+            "body": "In the Wazuh dashboard, search for syscheck.path: \"/tmp/libaudit.cpp\". On a production host you would also expect audit records for g++ and gdb running; the lab does not compile or inject anything, so those are not here.",
             "command": "",
             "on_node": "",
-            "hint": "No auditd? The role ships with FIM only. The dropped file is enough to teach the detection pattern."
+            "hint": "The agent watches all of /tmp in real time, so other temporary files can show up here too. Look for the .cpp file.",
+            "verify": {
+              "kind": "exec",
+              "command": "grep -q '\"path\":\"/tmp/libaudit.cpp\"' /var/ossec/logs/alerts/alerts.json",
+              "on_node": "wazuh-manager"
+            }
           }
         ],
         "artefacts": [
@@ -114,19 +124,19 @@
       {
         "index": 3,
         "title": "Masqueraded beacon to the C2",
-        "narrative": "A long-running process named `/usr/bin/python3 -q` is writing to /var/log/phantom.log every 30 s with the hostname of the in-lab C2 container. The real attacker beacons to login.thegov.win; here, the benign-c2 service stands in. Your SOC rule for process-name masquerade on python3 is the third alert.",
+        "narrative": "A long-running process that calls itself `/usr/bin/python3 -q` sends a web request to the in-lab C2 container every 30 s and notes each one in /var/log/phantom.log. The real attacker beacons to login.thegov.win; here, the benign-c2 service stands in. The process is really a shell, and the name mismatch is the third alert.",
         "techniques": [
           "T1036.004",
           "T1071.001"
         ],
-        "detect_hint": "ps -ef | grep 'python3 -q' and read /var/log/phantom.log. In the dashboard, filter alerts by rule.description containing 'masquerade' or 'preload'.",
+        "detect_hint": "ps -ef | grep 'python3 -q', then ls -l /proc/<pid>/exe to see the program it really runs. In the dashboard, filter for rule.id 100210 (Process masquerade).",
         "expect": [
           "/var/log/phantom.log"
         ],
         "steps": [
           {
             "title": "Start the masqueraded beacon",
-            "body": "Launch a long-running process named /usr/bin/python3 -q that writes to /var/log/phantom.log every 30 s with the in-lab C2 hostname. The real attacker beacons to a login.thegov.win pattern; here the benign-c2 service stands in.",
+            "body": "Launch a long-running process named /usr/bin/python3 -q that calls http://benign-c2/beacon every 30 s. The real attacker beacons to a login.thegov.win pattern; here the benign-c2 service stands in and only answers with a plain greeting.",
             "command": "nohup /bin/bash /opt/phantom/beacon.sh > /dev/null 2>&1 &",
             "on_node": "victim",
             "verify": {
@@ -134,26 +144,55 @@
               "command": "test -f /var/run/phantom-beacon.pid && pgrep -f \"[p]ython3 -q\" >/dev/null",
               "on_node": "victim"
             },
-            "hint": "The script in /opt/phantom/beacon.sh is already set up to execve a python3 that spells its argv as -q."
+            "hint": "/opt/phantom/beacon.sh starts a plain shell loop under the borrowed name. No python3 is running."
           },
           {
             "title": "Read the beacon log",
-            "body": "The beacon writes one line every 30 s. Confirm at least one line landed, then check the dashboard for the masquerade rule.",
+            "body": "The beacon writes one line for each request. A line ending in \"answered\" means the C2 container replied.",
             "command": "tail -n 2 /var/log/phantom.log",
             "on_node": "victim",
             "verify": {
               "kind": "exec",
-              "command": "test -s /var/log/phantom.log",
+              "command": "grep -q ' answered$' /var/log/phantom.log",
               "on_node": "victim"
             },
-            "hint": "If the log is empty, the beacon just started. Wait 30 s and retry."
+            "hint": "If the log is empty, the beacon just started. If every line ends in \"failed\", the benign-c2 container is not running."
+          },
+          {
+            "title": "See the beacon arrive at the C2",
+            "body": "Read the request log on the C2 container. Each GET /beacon line carries the victim's name and address.",
+            "command": "grep /beacon /var/log/c2.log | tail -n 3",
+            "on_node": "benign-c2",
+            "verify": {
+              "kind": "exec",
+              "command": "grep -q 'GET /beacon' /var/log/c2.log",
+              "on_node": "benign-c2"
+            },
+            "hint": "The same traffic is what a proxy or firewall log would show on a real network."
+          },
+          {
+            "title": "Confirm the masquerade alert",
+            "body": "In the Wazuh dashboard, filter for rule.id 100210. The alert text shows the name the process claims and the program it really runs.",
+            "command": "",
+            "on_node": "",
+            "verify": {
+              "kind": "exec",
+              "command": "grep -q '\"id\":\"100210\"' /var/ossec/logs/alerts/alerts.json",
+              "on_node": "wazuh-manager"
+            },
+            "hint": "The agent compares process names every 30 s, so allow about a minute after starting the beacon."
           }
         ],
         "artefacts": [
           {
             "path": "/var/log/phantom.log",
             "on_node": "victim",
-            "description": "The beacon log the masquerade rule reads from"
+            "description": "The beacon's own log: one line per request, with whether the C2 answered"
+          },
+          {
+            "path": "/var/log/c2.log",
+            "on_node": "benign-c2",
+            "description": "Every request the C2 container received"
           }
         ]
       }
@@ -272,7 +311,12 @@
         },
         "vlan": null,
         "gateway": "10.77.9.1",
-        "attack_role": "observer"
+        "attack_role": "observer",
+        "packs": [
+          {
+            "id": "wazuh-masquerade-rule"
+          }
+        ]
       }
     },
     {
@@ -354,12 +398,17 @@
         "vlan": null,
         "gateway": "10.77.9.1",
         "attack_stage": 0,
-        "attack_role": "victim"
+        "attack_role": "victim",
+        "packs": [
+          {
+            "id": "phantom-victim-ready"
+          }
+        ]
       },
       "attack_tags": [
         {
           "tactic": "persistence",
-          "technique": "T1546.011",
+          "technique": "T1574.006",
           "note": "ld.so.preload abuse"
         },
         {
