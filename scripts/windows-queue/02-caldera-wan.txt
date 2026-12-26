@@ -1,0 +1,15 @@
+# Windows test 2: Caldera fix and the new WAN lab
+
+Commit to test: `1d8626a`
+
+Start this only when test 1 has ended and its result is saved. Set up the test folder as usual on this
+commit (install, web build), then run from the repository folder:
+
+```powershell
+node scripts/e2e/run_labs.js --stop-on-fail --run-dir <reports folder>\batch2 wan-sim caldera-lite-smoke-lab
+```
+
+- Same rules as test 1. In test 1, Caldera is expected to fail on the older commit: a library it
+  downloads changed, and every page answered with error 500. This commit fixes that, so that one
+  failure needs no message and does not have to hold up this test.
+- wan-sim is new in Docker. Also write down the Docker Engine version (`docker version`) in the report.
