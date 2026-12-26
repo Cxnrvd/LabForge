@@ -15,7 +15,7 @@
  *     [--name <template name>] \
  *     [--build-seconds N] [--prove-seconds N] \
  *     [--rounds 2] [--out run-report.json] [--screenshots ./screens] \
- *     [--break stop-container]
+ *     [--break lab|stop-container|stop-victim|stop-agent]
  *
  * Exits 0 only when every round reaches the clean state.
  */
@@ -25,6 +25,7 @@
 const { _electron: electron } = require("playwright-core");
 const { spawn, spawnSync } = require("node:child_process");
 const fs = require("node:fs");
+const os = require("node:os");
 const path = require("node:path");
 
 function parseArgs(argv) {
@@ -71,7 +72,8 @@ function parseArgs(argv) {
     else if (a === "--help" || a === "-h") {
       process.stdout.write(
         "node electron_lab.js --slug <id> [--name <name>] [--rounds 2]\n" +
-          "  [--break stop-container] [--require-not-proven]\n" +
+          "  [--break lab|stop-container|stop-victim|stop-agent] [--require-not-proven]\n" +
+          "                        (lab = this lab's own break, from steps/<id>.json)\n" +
           "  [--open-close-only]   (just opens the app, confirms the real window,\n" +
           "                         closes it; checks no process is left. For the\n" +
           "                         windows-latest CI smoke job.)\n",
@@ -90,7 +92,7 @@ function parseArgs(argv) {
     process.stderr.write(`--leak must be before-destroy or after-destroy\n`);
     process.exit(2);
   }
-  const breakModes = [null, "stop-container", "stop-victim", "stop-agent"];
+  const breakModes = [null, "lab", "stop-container", "stop-victim", "stop-agent"];
   if (!breakModes.includes(out.break)) {
     process.stderr.write(
       `--break must be one of ${breakModes.filter(Boolean).join(", ")}\n`,
@@ -543,6 +545,7 @@ function leakLabelledVolume(project, when) {
 }
 
 const exerciseRegistry = require("./exercises/index.js");
+const { loadSteps } = require("./play_steps.js");
 
 // Driver log sink: stdout plus a run-folder file when one is set (so a
 // finished run keeps its own narrative next to run.json and the
@@ -554,6 +557,27 @@ function stdoutLog(line) {
   if (DRIVER_LOG_FILE) {
     try { fs.appendFileSync(DRIVER_LOG_FILE, line + "\n"); } catch { /* best effort */ }
   }
+}
+
+// Run play_steps.js next to the open app, without blocking the window: the lab's own story and
+// extra steps, or with --break the lab's own break. Resolves to the list of step results.
+function playSteps(slug, workspace, extra = []) {
+  const outFile = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "lab-steps-")), "steps.json");
+  return new Promise((resolve, reject) => {
+    const child = spawn(
+      process.execPath,
+      [path.join(__dirname, "play_steps.js"), "--slug", slug, "--workspace", workspace, "--out", outFile, ...extra],
+      { windowsHide: true },
+    );
+    let err = "";
+    child.stdout.on("data", (d) => stdoutLog(String(d).trimEnd()));
+    child.stderr.on("data", (d) => { err += d; });
+    child.on("error", reject);
+    child.on("close", (code) => {
+      if (!fs.existsSync(outFile)) reject(new Error(`play_steps.js exit ${code}: ${err.slice(-600)}`));
+      else resolve(JSON.parse(fs.readFileSync(outFile, "utf8")));
+    });
+  });
 }
 
 async function runOnce(app, args, screensDir, round, repo) {
@@ -582,10 +606,21 @@ async function runOnce(app, args, screensDir, round, repo) {
   const exercise = exerciseRegistry.get(args.slug);
 
   let breakStopped = null;
-  if (args.break === "stop-container" && round === 1) {
+  let breakMode = args.break;
+  const { steps: labSteps, breakIt } = loadSteps(args.slug);
+  const fullWorkspace = path.join(wsRoot, workspaceDir);
+  if (breakMode === "lab" && !breakIt) {
+    breakMode = exercise?.stopVictim ? "stop-victim" : "stop-container";
+  }
+  if (breakMode === "lab" && round === 1) {
+    const [done] = await playSteps(args.slug, fullWorkspace, ["--break"]);
+    if (!done.ok) throw new Error(`${done.title} did not work: ${done.output}`);
+    breakStopped = done.title;
+  }
+  if (breakMode === "stop-container" && round === 1) {
     breakStopped = await breakOneContainer(project);
   }
-  if (args.break === "stop-victim" && round === 1 && exercise?.stopVictim) {
+  if (breakMode === "stop-victim" && round === 1 && exercise?.stopVictim) {
     const r = exercise.stopVictim({ labId, project, log: stdoutLog });
     breakStopped = r.stopped;
   }
@@ -605,7 +640,7 @@ async function runOnce(app, args, screensDir, round, repo) {
       screensDir,
     });
   }
-  if (args.break === "stop-agent" && round === 1 && exercise?.stopAgent) {
+  if (breakMode === "stop-agent" && round === 1 && exercise?.stopAgent) {
     const stop = exercise.stopAgent({ labId, project, log: stdoutLog });
     breakStopped = stop.stopped + " (agent only)";
     exerciseReport = await runExerciseAndAssert({
@@ -617,6 +652,11 @@ async function runOnce(app, args, screensDir, round, repo) {
       screensDir,
       expectNoAlerts: true,
     });
+  }
+
+  let stepResults = null;
+  if (!exercise && !args.break && labSteps.length > 0) {
+    stepResults = await playSteps(args.slug, fullWorkspace);
   }
 
   const verdict = await runChecks(page, args.proveSeconds);
@@ -662,6 +702,7 @@ async function runOnce(app, args, screensDir, round, repo) {
     workspace_present_after_delete: workspaceExists,
     workspace_hits: workspaceExists ? [workspaceDir] : [],
     exercise: exerciseReport,
+    steps: stepResults,
   };
 }
 
@@ -1018,6 +1059,9 @@ async function main() {
         // where we WANT the check to catch our leaked volume: the driver
         // exits 1 because a leftover was found, which is the point.
         if (left > 0 || r.workspace_present_after_delete) {
+          anyFailure = true;
+        }
+        if ((r.steps || []).some((step) => !step.ok)) {
           anyFailure = true;
         }
         if (args.leak === "after-destroy" && left === 0) {

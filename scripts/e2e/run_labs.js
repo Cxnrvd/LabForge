@@ -74,7 +74,7 @@ function run(slug, what, extra) {
 
 for (const slug of slugs) {
   run(slug, "rounds", ["--rounds", opt.rounds]);
-  if (withBreak) run(slug, "break", ["--rounds", "1", "--break", "stop-container", "--require-not-proven"]);
+  if (withBreak) run(slug, "break", ["--rounds", "1", "--break", "lab"]);
 }
 process.stdout.write(`\n${write()}summary: ${summary}\n`);
 process.exit(rows.every((r) => r.ok) ? 0 : 1);

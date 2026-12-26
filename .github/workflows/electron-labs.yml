@@ -2,9 +2,9 @@ name: electron-labs
 
 # The automated Electron test. Clicks through Templates, Launch,
 # Start lab, Run the checks, Stop and Destroy in the real window.
-# Runs two rounds per benchmark lab. The three benchmark labs are the
-# ones already finished at 98c3f97: account-compromise-chain,
-# beast-ransomware-walkthrough and linux-kill-chain-phantom.
+# Every Docker lab gets two rounds with its exercise, then one round with a
+# deliberate break that Prove it must notice. scripts/e2e/run_labs.js does the
+# same on any computer.
 
 on:
   push:
@@ -13,9 +13,7 @@ on:
       - "scripts/e2e/**"
       - "apps/desktop/**"
       - "apps/web/**"
-      - "packages/schema/templates/account-compromise-chain.json"
-      - "packages/schema/templates/beast-ransomware-walkthrough.json"
-      - "packages/schema/templates/linux-kill-chain-phantom.json"
+      - "packages/schema/templates/**"
       - ".github/workflows/electron-labs.yml"
   workflow_dispatch:
 
@@ -27,11 +25,10 @@ jobs:
   lab:
     name: ${{ matrix.slug }}
     runs-on: ubuntu-latest
-    # Each lab is two full rounds of build + Prove it + Stop + Destroy,
-    # driven by real clicks. Phantom's build alone is 15 to 25 minutes in
-    # CI, so the cap is 90 minutes per lab. Beast is about 8 minutes,
-    # account-compromise-chain about 3 minutes.
-    timeout-minutes: 90
+    # Each lab is three full rounds of build + Prove it + Stop + Destroy,
+    # driven by real clicks. Phantom's and Caldera's first builds alone can
+    # take 15 to 25 minutes in CI, so the cap is generous.
+    timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix:
@@ -39,6 +36,16 @@ jobs:
           - account-compromise-chain
           - beast-ransomware-walkthrough
           - linux-kill-chain-phantom
+          - malware-triage-lab
+          - cve-lab-log4shell
+          - honeypot-demo-lab
+          - solarwinds-walkthrough-lab
+          - splunk-walkthrough-lab
+          - ransomware-intrusion-linux-lab
+          - k8s-attack-range
+          - frr-smoke-lab
+          - network-standin-smoke-lab
+          - caldera-lite-smoke-lab
     steps:
       - uses: actions/checkout@v4
 
@@ -97,18 +104,13 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y xvfb
 
-      - name: Run the Electron test (two rounds)
+      - name: Run the Electron test (two rounds, then the break)
         env:
           LABFORGE_WORKSPACE_ROOT: /tmp/labforge-workspaces
           LABFORGE_DATABASE_URL: sqlite:////tmp/labforge-ci.sqlite
         run: |
           mkdir -p /tmp/labforge-workspaces ci-runs
-          node scripts/e2e/electron_lab.js \
-            --slug ${{ matrix.slug }} \
-            --rounds 2 \
-            --run-dir ci-runs \
-            --build-seconds 3000 \
-            --prove-seconds 600
+          node scripts/e2e/run_labs.js --run-dir ci-runs ${{ matrix.slug }}
 
       - name: Save logs on failure
         if: ${{ failure() || cancelled() }}
