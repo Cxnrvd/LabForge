@@ -12,6 +12,7 @@
     }
   ],
   "break": {
-    "stop": "rtr"
+    "on_node": "rtr",
+    "command": "pkill -STOP watchfrr; pkill staticd; sleep 2; ! pgrep staticd"
   }
 }

@@ -32,6 +32,8 @@ def test_every_step_names_a_machine_of_its_lab(path: Path) -> None:
                 assert part["on_node"] in hosts, step["title"]
     broken = extra["break"]
     assert broken.get("stop", broken.get("on_node")) in hosts
+    # Stopping the only machine stops the whole lab, and Prove it needs a running one.
+    assert len(template["nodes"]) > 1 or "command" in broken
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")

@@ -10,6 +10,7 @@
     }
   ],
   "break": {
-    "stop": "caldera"
+    "on_node": "caldera",
+    "command": "mv /opt/caldera/plugins/magma/dist /opt/caldera/plugins/magma/dist.gone"
   }
 }
