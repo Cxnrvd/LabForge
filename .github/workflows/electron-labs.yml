@@ -102,12 +102,11 @@ jobs:
           LABFORGE_WORKSPACE_ROOT: /tmp/labforge-workspaces
           LABFORGE_DATABASE_URL: sqlite:////tmp/labforge-ci.sqlite
         run: |
-          mkdir -p /tmp/labforge-workspaces
+          mkdir -p /tmp/labforge-workspaces ci-runs
           node scripts/e2e/electron_lab.js \
             --slug ${{ matrix.slug }} \
             --rounds 2 \
-            --out run-report.json \
-            --screenshots ci-screens \
+            --run-dir ci-runs \
             --build-seconds 3000 \
             --prove-seconds 600
 
@@ -115,10 +114,6 @@ jobs:
         if: ${{ failure() || cancelled() }}
         run: |
           mkdir -p ci-logs
-          cp -v run-report.json ci-logs/ || true
-          # The desktop log, if the Services module wrote it.
-          cp -v "$HOME/.config/LabForge/labforge-desktop.log" ci-logs/ || true
-          cp -rv ci-screens ci-logs/ || true
           # Workspace dirs hold build.log and the generated bundle.
           if [ -d /tmp/labforge-workspaces ]; then
             while IFS= read -r f; do
@@ -141,8 +136,7 @@ jobs:
         with:
           name: ${{ matrix.slug }}-electron-logs
           path: |
-            run-report.json
-            ci-screens/
+            ci-runs/
             ci-logs/
           if-no-files-found: ignore
           retention-days: 14
@@ -196,35 +190,22 @@ jobs:
           LABFORGE_WORKSPACE_ROOT: /tmp/labforge-workspaces
           LABFORGE_DATABASE_URL: sqlite:////tmp/labforge-ci.sqlite
         run: |
-          mkdir -p /tmp/labforge-workspaces
+          mkdir -p /tmp/labforge-workspaces ci-runs
           node scripts/e2e/electron_lab.js \
             --slug account-compromise-chain \
             --rounds 1 \
             --break stop-container \
             --require-not-proven \
-            --out run-report.json \
-            --screenshots ci-screens \
+            --run-dir ci-runs \
             --build-seconds 1500 \
             --prove-seconds 600
-      - name: Save logs on failure
-        if: ${{ failure() || cancelled() }}
-        run: |
-          mkdir -p ci-logs
-          cp -v run-report.json ci-logs/ || true
-          cp -rv ci-screens ci-logs/ || true
-          docker ps -a > ci-logs/docker-ps.txt || true
-          for c in $(docker ps -a --format '{{.Names}}'); do
-            docker logs "$c" > "ci-logs/container-$c.log" 2>&1 || true
-          done
       - name: Upload artifacts
         if: ${{ always() }}
         uses: actions/upload-artifact@v4
         with:
           name: break-it-electron-logs
           path: |
-            run-report.json
-            ci-screens/
-            ci-logs/
+            ci-runs/
           if-no-files-found: ignore
           retention-days: 14
 
@@ -273,26 +254,25 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y xvfb
-      - name: Pre-create a stand-in volume from an older lab
+      - name: Pre-create an unlabelled stand-in volume from an older lab
         run: |
-          # Name matches the OLD lf<id>- prefix the previous test used; this
-          # is exactly the shape of volume the Windows agent reported as a
-          # false leftover. The test must leave it alone.
+          # Matches the shape of the volumes the Windows agent reported as
+          # false leftovers on fd36454. The label query must not touch it.
           docker volume create lf1-test-old_data
-      - name: Run the test (one round, no break)
+      - name: Run the test with --leak before-destroy (one round)
         env:
           LABFORGE_WORKSPACE_ROOT: /tmp/labforge-workspaces
           LABFORGE_DATABASE_URL: sqlite:////tmp/labforge-ci.sqlite
         run: |
-          mkdir -p /tmp/labforge-workspaces
+          mkdir -p /tmp/labforge-workspaces ci-runs
           node scripts/e2e/electron_lab.js \
             --slug account-compromise-chain \
             --rounds 1 \
-            --out run-report.json \
-            --screenshots ci-screens \
+            --leak before-destroy \
+            --run-dir ci-runs \
             --build-seconds 1500 \
             --prove-seconds 600
-      - name: The pre-existing volume must still be there
+      - name: The pre-existing unlabelled volume must still be there
         run: |
           if ! docker volume inspect lf1-test-old_data >/dev/null 2>&1; then
             echo "FAIL: lf1-test-old_data was removed by the test"
@@ -300,14 +280,23 @@ jobs:
           fi
           echo "ok: lf1-test-old_data still exists"
           docker volume rm lf1-test-old_data
+      - name: The before-destroy labelled volume must be gone
+        run: |
+          leaked=$(docker volume ls -q --filter "name=leaked-before-destroy")
+          if [ -n "$leaked" ]; then
+            echo "FAIL: the labelled volume that was there before Destroy is still present: $leaked"
+            echo "LabForge's teardown should have removed it along with the lab's other labelled resources."
+            docker volume rm $leaked || true
+            exit 1
+          fi
+          echo "ok: LabForge removed the labelled volume as part of Destroy"
       - name: Upload artifacts
         if: ${{ always() }}
         uses: actions/upload-artifact@v4
         with:
           name: leftovers-kept-electron-logs
           path: |
-            run-report.json
-            ci-screens/
+            ci-runs/
           if-no-files-found: ignore
           retention-days: 14
 
@@ -351,19 +340,18 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y xvfb
-      - name: Run the test with --leak-after; expect EXIT 1
+      - name: Run the test with --leak after-destroy; expect EXIT 1
         env:
           LABFORGE_WORKSPACE_ROOT: /tmp/labforge-workspaces
           LABFORGE_DATABASE_URL: sqlite:////tmp/labforge-ci.sqlite
         run: |
-          mkdir -p /tmp/labforge-workspaces
+          mkdir -p /tmp/labforge-workspaces ci-runs
           set +e
           node scripts/e2e/electron_lab.js \
             --slug account-compromise-chain \
             --rounds 1 \
-            --leak-after \
-            --out run-report.json \
-            --screenshots ci-screens \
+            --leak after-destroy \
+            --run-dir ci-runs \
             --build-seconds 1500 \
             --prove-seconds 600
           rc=$?
@@ -372,26 +360,25 @@ jobs:
             echo "FAIL: driver exited 0; the leftover check should have failed"
             exit 1
           fi
-          # Confirm the report named the leaked volume as a leftover.
-          python3 <<'PY'
+          # Confirm the report named the leaked volume by its exact name.
+          report=$(ls ci-runs/*/run.json | head -1)
+          python3 - "$report" <<'PY'
           import json, sys
-          r = json.load(open("run-report.json"))
+          r = json.load(open(sys.argv[1]))
           vols = [v for rd in r.get("rounds", []) for v in rd.get("leftovers", {}).get("volumes", [])]
-          leaked = [v for v in vols if "leaked-test-volume" in v]
+          leaked = [v for v in vols if v.endswith("_leaked-after-destroy")]
           if not leaked:
-              print("FAIL: leaked volume not reported in leftovers:", vols); sys.exit(1)
+              print("FAIL: leaked-after-destroy volume not in leftovers:", vols); sys.exit(1)
           print("ok: leaked volume reported:", leaked)
           PY
-          # Clean the leaked volume ourselves so the runner image stays tidy.
-          docker volume ls -q --filter name=leaked-test-volume | xargs -r docker volume rm
+          docker volume ls -q --filter "name=leaked-after-destroy" | xargs -r docker volume rm
       - name: Upload artifacts
         if: ${{ always() }}
         uses: actions/upload-artifact@v4
         with:
           name: leftovers-detected-electron-logs
           path: |
-            run-report.json
-            ci-screens/
+            ci-runs/
           if-no-files-found: ignore
           retention-days: 14
 
@@ -437,16 +424,15 @@ jobs:
           LABFORGE_DATABASE_URL: sqlite:///C:/labforge-ci.sqlite
         run: |
           New-Item -ItemType Directory -Force C:\labforge-ws | Out-Null
+          New-Item -ItemType Directory -Force ci-runs | Out-Null
           node scripts/e2e/electron_lab.js --open-close-only `
-            --out run-report.json `
-            --screenshots ci-screens
+            --run-dir ci-runs
       - name: Upload artifacts
         if: ${{ always() }}
         uses: actions/upload-artifact@v4
         with:
           name: windows-smoke-logs
           path: |
-            run-report.json
-            ci-screens/
+            ci-runs/
           if-no-files-found: ignore
           retention-days: 14

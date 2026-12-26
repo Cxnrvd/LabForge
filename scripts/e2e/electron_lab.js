@@ -39,10 +39,12 @@ function parseArgs(argv) {
     break: null,
     requireNotProven: false,
     openCloseOnly: false,
-    // For the CI "leftovers-detected" job: leak a labelled volume under this
-    // lab's own compose project just before Destroy, so we can prove the
-    // leftover check FAILS when it should.
-    leakAfter: false,
+    runDir: null,
+    // --leak <when>, for the CI "leftovers-*" jobs. Creates a labelled
+    // volume under this lab's own compose project:
+    //   before-destroy: LabForge's teardown MUST remove it; the run passes.
+    //   after-destroy:  the leftover check MUST catch it; the run fails.
+    leak: null,
   };
   for (let i = 2; i < argv.length; i++) {
     const a = argv[i];
@@ -57,7 +59,8 @@ function parseArgs(argv) {
     else if (a === "--break") out.break = next();
     else if (a === "--require-not-proven") out.requireNotProven = true;
     else if (a === "--open-close-only") out.openCloseOnly = true;
-    else if (a === "--leak-after") out.leakAfter = true;
+    else if (a === "--leak") out.leak = next();
+    else if (a === "--run-dir") out.runDir = next();
     else if (a === "--help" || a === "-h") {
       process.stdout.write(
         "node electron_lab.js --slug <id> [--name <name>] [--rounds 2]\n" +
@@ -74,6 +77,10 @@ function parseArgs(argv) {
   }
   if (!out.slug && !out.openCloseOnly) {
     process.stderr.write("--slug is required (or --open-close-only)\n");
+    process.exit(2);
+  }
+  if (out.leak !== null && !["before-destroy", "after-destroy"].includes(out.leak)) {
+    process.stderr.write(`--leak must be before-destroy or after-destroy\n`);
     process.exit(2);
   }
   return out;
@@ -98,13 +105,14 @@ function sh(cmd, args) {
   };
 }
 
-// Read every running process on this machine. Each entry is {pid, cmd},
-// where cmd is the full command line as spelled by ps / PowerShell. Throws
-// if the list can't be read, so the test fails rather than silently passing.
+// Read every running process on this machine. Each entry is
+// {pid, ppid, start, cmd}, where cmd is the full command line as spelled by
+// ps / PowerShell and start is a platform-native string that pairs with pid
+// to identify a process across PID reuse. Throws if the list can't be read.
 function listProcesses() {
   if (process.platform === "win32") {
-    // PowerShell's Get-CimInstance returns ProcessId + CommandLine. PID is a
-    // UInt32, CommandLine is nullable (null for some kernel-protected processes).
+    // CreationDate is a CIM DateTime string, unique per process; Parent is
+    // ParentProcessId. Null-safe for kernel-protected rows.
     const r = spawnSync(
       "powershell",
       [
@@ -112,7 +120,7 @@ function listProcesses() {
         "-NonInteractive",
         "-Command",
         "Get-CimInstance Win32_Process | " +
-          "Select-Object ProcessId,CommandLine | " +
+          "Select-Object ProcessId,ParentProcessId,CreationDate,CommandLine | " +
           "ConvertTo-Json -Compress",
       ],
       { encoding: "utf8" },
@@ -135,13 +143,20 @@ function listProcesses() {
     if (!Array.isArray(arr)) arr = [arr];
     return arr
       .filter((o) => o && typeof o.ProcessId === "number")
-      .map((o) => ({ pid: o.ProcessId, cmd: String(o.CommandLine || "") }));
+      .map((o) => ({
+        pid: o.ProcessId,
+        ppid: typeof o.ParentProcessId === "number" ? o.ParentProcessId : 0,
+        start: String(o.CreationDate || ""),
+        cmd: String(o.CommandLine || ""),
+      }));
   }
-  // Mac and Linux: ps -eo pid=,command= prints "<pid> <command line>" per row.
-  const r = sh("ps", ["-eo", "pid=,command="]);
+  // Mac and Linux: ps with pid, ppid, lstart (as a stable string) and the
+  // full command line. `lstart` is a six-field fixed-width timestamp, so
+  // we parse the row by splitting on whitespace with a max count.
+  const r = sh("ps", ["-eo", "pid=,ppid=,lstart=,command="]);
   if (r.code !== 0 || !r.stdout) {
     throw new Error(
-      "Could not read the process list via `ps -eo pid=,command=`. " +
+      "Could not read the process list via `ps -eo pid=,ppid=,lstart=,command=`. " +
         "exit=" + r.code + " stderr: " + r.stderr.slice(0, 400),
     );
   }
@@ -149,41 +164,68 @@ function listProcesses() {
     .split("\n")
     .map((line) => {
       const trimmed = line.trim();
-      const m = /^(\d+)\s+(.*)$/.exec(trimmed);
+      // pid ppid, then lstart = 5 whitespace-separated fields, then command.
+      const m = /^(\d+)\s+(\d+)\s+(\S+\s+\S+\s+\S+\s+\S+\s+\S+)\s+(.*)$/.exec(
+        trimmed,
+      );
       if (!m) return null;
-      return { pid: Number(m[1]), cmd: m[2] };
+      return {
+        pid: Number(m[1]),
+        ppid: Number(m[2]),
+        start: m[3],
+        cmd: m[4],
+      };
     })
     .filter(Boolean);
 }
 
-// Names we recognize as LabForge's own child processes (the ones spawned by
-// apps/desktop/src/services.js on behalf of the Electron app): the API's
-// uvicorn, pnpm's "next start" wrapper, and Next.js's own next-server
-// worker. The old regex also matched "/electron" and swept up every other
-// Electron app that happened to be running (VS Code, among others). We
-// now identify our own processes by name alone, and for uvicorn require
-// the command line to mention THIS checkout's path so two LabForge
-// checkouts running at once never step on each other.
-const LABFORGE_PROC_RE =
-  /labforge_core\.api\.main:app|\bnext start\b|^next-server\s+\(v/m;
+// All processes whose ancestry (walking .ppid) reaches rootPid. Returns a
+// Map<pid, {ppid, start, cmd}> keyed by PID. Includes rootPid itself when
+// it is in procs. Uses only pid + ppid from the snapshot we were given, so
+// it tells us about the state at the time of that snapshot.
+function descendantsOf(procs, rootPid) {
+  const byParent = new Map();
+  for (const p of procs) {
+    if (!byParent.has(p.ppid)) byParent.set(p.ppid, []);
+    byParent.get(p.ppid).push(p);
+  }
+  const out = new Map();
+  const queue = [rootPid];
+  const own = (procs.find((p) => p.pid === rootPid) || null);
+  if (own) out.set(rootPid, { ppid: own.ppid, start: own.start, cmd: own.cmd });
+  while (queue.length) {
+    const parent = queue.shift();
+    for (const kid of byParent.get(parent) || []) {
+      if (out.has(kid.pid)) continue;
+      out.set(kid.pid, { ppid: kid.ppid, start: kid.start, cmd: kid.cmd });
+      queue.push(kid.pid);
+    }
+  }
+  return out;
+}
 
-function labforgeShapedPids(procs, repoPath) {
-  const own = process.pid;
-  return new Set(
-    procs
-      .filter((p) => LABFORGE_PROC_RE.test(p.cmd))
-      .filter((p) => !/\bgrep\b/.test(p.cmd))
-      .filter((p) => p.pid !== own)
-      .filter((p) => {
-        if (/labforge_core\.api\.main:app/.test(p.cmd)) {
-          return !repoPath || p.cmd.includes(repoPath);
-        }
-        // "next start" and "next-server" may not carry an absolute path on
-        // their command line. For those we rely on the before-snapshot in
-        // main() to skip anything that was already there when we started.
-        return true;
-      })
-      .map((p) => p.pid),
+// The Electron app's PID (Playwright gives us its ChildProcess). Every API
+// and web-server process the test starts is a descendant of this pid. We
+// identify "our" processes by that ancestry, not by name — which means an
+// unrelated "next start" belonging to a different user or project is NEVER
+// touched by our cleanup, and leftover LabForge processes on Windows
+// (where the command line is node.exe "...\next\dist\bin\next" start —
+// quoted so no English name regex would match) are still caught.
+
+function looksLikeApi(cmd) {
+  // uvicorn running the FastAPI app, however it was spawned.
+  return /labforge_core\.api\.main:app/.test(cmd);
+}
+
+function looksLikeWeb(cmd) {
+  // Next.js standalone server. Matches, in this order, Next 15's own
+  // next-server worker, pnpm/npm's "next start" wrapper, and Next's
+  // packaged entry (node .../next/dist/bin/next start — the form
+  // Windows uses).
+  return (
+    /\bnext-server\b/.test(cmd)
+    || /\bnext start\b/.test(cmd)
+    || /[\\\/]next[\\\/]dist[\\\/]bin[\\\/]next\b/.test(cmd)
   );
 }
 
@@ -205,15 +247,18 @@ function readLabProject(labId, wsRoot) {
       `cannot list LabForge workspace root ${wsRoot}: ${err.message}`,
     );
   }
-  const matches = entries.filter((e) => e.includes(String(labId)));
+  // build_runner names each workspace "<slug>-<lab_id>". Match the exact
+  // suffix so lab 1 never collides with a folder for lab 12 or lab 123.
+  const suffix = new RegExp(`-${labId}$`);
+  const matches = entries.filter((e) => suffix.test(e));
   if (matches.length === 0) {
     throw new Error(
-      `no workspace under ${wsRoot} mentions lab id ${labId}; cannot read .labforge-project`,
+      `no workspace under ${wsRoot} ends with -${labId}; cannot read .labforge-project`,
     );
   }
   if (matches.length > 1) {
     throw new Error(
-      `more than one workspace under ${wsRoot} mentions lab id ${labId}: ${matches.join(", ")}`,
+      `more than one workspace under ${wsRoot} ends with -${labId}: ${matches.join(", ")}`,
     );
   }
   const projectFile = path.join(wsRoot, matches[0], ".labforge-project");
@@ -265,14 +310,38 @@ function dockerLeftovers(project) {
 }
 
 // Full docker-state snapshot, used to catch cleanup that touches resources
-// which belong to ANOTHER project. Returns three lists of ids/names.
+// which belong to ANOTHER project. Networks are compared by NAME, not ID:
+// Docker gives its default bridge/host/none networks a new ID each time
+// the engine restarts (this is what hit Windows on fd36454). The three
+// built-in networks (bridge, host, none) are also excluded entirely —
+// they are managed by the engine and always present. Throws on any
+// Docker error, so a broken `before` snapshot never silently passes.
+const BUILTIN_NETWORKS = new Set(["bridge", "host", "none"]);
+
 function dockerSnapshot() {
-  const containers = sh("docker", ["ps", "-a", "--format", "{{.ID}}"]).stdout
-    .split("\n").map((s) => s.trim()).filter(Boolean);
-  const networks = sh("docker", ["network", "ls", "--format", "{{.ID}}"]).stdout
-    .split("\n").map((s) => s.trim()).filter(Boolean);
-  const volumes = sh("docker", ["volume", "ls", "--format", "{{.Name}}"]).stdout
-    .split("\n").map((s) => s.trim()).filter(Boolean);
+  const c = sh("docker", ["ps", "-a", "--format", "{{.ID}}"]);
+  if (c.code !== 0) {
+    throw new Error(
+      "docker ps -a failed: exit " + c.code + " stderr: " + c.stderr.slice(0, 400),
+    );
+  }
+  const containers = c.stdout.split("\n").map((s) => s.trim()).filter(Boolean);
+  const n = sh("docker", ["network", "ls", "--format", "{{.Name}}"]);
+  if (n.code !== 0) {
+    throw new Error(
+      "docker network ls failed: exit " + n.code + " stderr: " + n.stderr.slice(0, 400),
+    );
+  }
+  const networks = n.stdout
+    .split("\n").map((s) => s.trim())
+    .filter((name) => name && !BUILTIN_NETWORKS.has(name));
+  const v = sh("docker", ["volume", "ls", "--format", "{{.Name}}"]);
+  if (v.code !== 0) {
+    throw new Error(
+      "docker volume ls failed: exit " + v.code + " stderr: " + v.stderr.slice(0, 400),
+    );
+  }
+  const volumes = v.stdout.split("\n").map((s) => s.trim()).filter(Boolean);
   return { containers, networks, volumes };
 }
 
@@ -436,17 +505,26 @@ async function breakOneContainer(project) {
   return names[0];
 }
 
-// Leak a labelled volume under this lab's project, so a CI job can prove
-// the leftover check does fail when it should. Used by --leak-after only.
-function leakLabelledVolume(project) {
-  const name = `${project}_leaked-test-volume`;
-  sh("docker", [
+// Create a volume labelled with this lab's compose project so a CI job can
+// prove the leftover check works both ways:
+//   before-destroy: LabForge's teardown (docker_runtime._force_remove) MUST
+//                   drop it, so the leftover check still finds nothing.
+//   after-destroy:  Destroy has already run; nothing will clean it, so the
+//                   leftover check MUST catch it and the run MUST fail.
+function leakLabelledVolume(project, when) {
+  const name = `${project}_leaked-${when}`;
+  const r = sh("docker", [
     "volume",
     "create",
     "--label",
     `com.docker.compose.project=${project}`,
     name,
   ]);
+  if (r.code !== 0) {
+    throw new Error(
+      `docker volume create ${name} failed: exit ${r.code} stderr: ${r.stderr}`,
+    );
+  }
   return name;
 }
 
@@ -484,17 +562,26 @@ async function runOnce(app, args, screensDir, round, repo) {
   await stopLab(page);
   await take(page, screensDir, `r${round}-08-stopped`);
 
-  // --leak-after: before Destroy, create a labelled volume under this
-  // lab's project. Destroy must still remove it; if it doesn't, the
-  // leftover check below fails. This is how the CI "leftovers-detected"
-  // job proves the leftover check does fail when it should.
+  // --leak before-destroy: create a labelled volume under this lab's
+  // project BEFORE Destroy runs. LabForge's teardown
+  // (docker_runtime._force_remove) will drop every resource with this
+  // project's label, including the one we just created, so the leftover
+  // check still sees nothing and the run passes.
   let leakedVolume = null;
-  if (args.leakAfter && round === 1) {
-    leakedVolume = leakLabelledVolume(project);
+  if (args.leak === "before-destroy" && round === 1) {
+    leakedVolume = leakLabelledVolume(project, "before-destroy");
   }
 
   await destroyLab(page);
   await take(page, screensDir, `r${round}-09-destroyed`);
+
+  // --leak after-destroy: create the labelled volume AFTER Destroy has
+  // finished and BEFORE the leftover check. Nothing is going to clean it
+  // now, so the check MUST catch it and the round MUST fail. This is how
+  // the leftovers-detected CI job proves the leftover check works.
+  if (args.leak === "after-destroy" && round === 1) {
+    leakedVolume = leakLabelledVolume(project, "after-destroy");
+  }
 
   const leftovers = dockerLeftovers(project);
   // Workspace folder of THIS lab only. The wsRoot may still hold folders of
@@ -519,6 +606,20 @@ async function main() {
   const repo = path.resolve(__dirname, "..", "..");
   if (!args.openCloseOnly && !args.name) {
     args.name = templateNameFromSlug(repo, args.slug);
+  }
+  // --run-dir: each invocation writes to its own time-stamped folder, so a
+  // retry never overwrites the previous report's artifacts. The first Mac
+  // failure couldn't be explained because the retry replaced its report.
+  let runFolder = null;
+  if (args.runDir) {
+    const now = new Date().toISOString().replace(/[-:T.Z]/g, "").slice(0, 15);
+    const slugPart = args.slug || "open-close";
+    const leakPart = args.leak ? `-leak-${args.leak}` : "";
+    const breakPart = args.break ? `-break-${args.break}` : "";
+    runFolder = path.resolve(args.runDir, `${now}-${slugPart}${leakPart}${breakPart}`);
+    mkdirp(runFolder);
+    args.out = path.join(runFolder, "run.json");
+    args.screenshots = path.join(runFolder, "screens");
   }
   const screensDir = path.resolve(args.screenshots);
   mkdirp(screensDir);
@@ -575,19 +676,18 @@ async function main() {
     timeout: 180_000,
   };
 
-  // Record LabForge-shaped processes that existed BEFORE we start the app, so
-  // we can tell ours apart from a pre-existing dev server and only kill ours.
-  // listProcesses() throws if the process list can't be read on any platform.
-  // Pass the repo path: a uvicorn process whose command line doesn't mention
-  // this checkout belongs to another install and is not ours.
-  const before = labforgeShapedPids(listProcesses(), repo);
+  // Docker-state snapshot BEFORE the test. We require every pre-existing
+  // container, network (by name, so an engine restart's new bridge id
+  // doesn't make the test fail) and volume to still be there afterwards.
+  // --open-close-only skips Docker entirely.
+  const dockerBefore = args.openCloseOnly ? null : dockerSnapshot();
 
-  // Full Docker-state snapshot BEFORE the test. We require every container,
-  // network and volume that was there to still be there afterwards. This
-  // catches a cleanup bug that would stop another LabForge install's
-  // resources (what the Windows agent hit: six lf1- volumes from older
-  // labs reported as leftovers of this one).
-  const dockerBefore = dockerSnapshot();
+  // We identify "our" processes by ancestry from the Electron main PID
+  // (Playwright gives it to us). Every API, web-server and child we start
+  // is a descendant, however its command line is spelled. recordedProcs
+  // is filled just before cleanup — see captureOurProcesses().
+  let electronPid = null;
+  let recordedProcs = null;
 
   const started = Date.now();
   const report = {
@@ -612,9 +712,47 @@ async function main() {
     }
   };
 
-  // Close the app, kill Xvfb and kill only the LabForge-shaped processes WE
-  // started. Called from the try/finally AND from SIGINT/SIGTERM so Ctrl+C
-  // leaves nothing behind.
+  // Snapshot every process under the Electron app, and require an API
+  // and a web-server among them. Must be called while the app is still
+  // alive. Writes recordedProcs and sets anyFailure if the required ones
+  // are not there — the point is to prove the straggler check could
+  // actually see something, so "nothing left" isn't a false pass.
+  function captureOurProcesses() {
+    if (!electronPid) return;
+    let procs;
+    try {
+      procs = listProcesses();
+    } catch (err) {
+      report.process_snapshot_error = String(err.message || err);
+      anyFailure = true;
+      return;
+    }
+    const tree = descendantsOf(procs, electronPid);
+    const entries = [...tree.entries()].map(([pid, p]) => ({
+      pid,
+      ppid: p.ppid,
+      start: p.start,
+      cmd: p.cmd,
+    }));
+    const api = entries.find((p) => looksLikeApi(p.cmd));
+    const web = entries.find((p) => looksLikeWeb(p.cmd));
+    report.processes_recorded = entries;
+    report.processes_api_before_close = api ? { pid: api.pid, start: api.start } : null;
+    report.processes_web_before_close = web ? { pid: web.pid, start: web.start } : null;
+    if (!api || !web) {
+      report.process_presence_missing = [
+        !api && "API (labforge_core.api.main:app)",
+        !web && "web (next-server / next start / next/dist/bin/next)",
+      ].filter(Boolean);
+      anyFailure = true;
+    }
+    recordedProcs = entries;
+  }
+
+  // Close the app, kill Xvfb, then check the exact processes we recorded.
+  // Any still alive (same pid AND same start time) is a straggler, which
+  // fails the run whether or not we manage to kill it. Called from the
+  // try/finally AND from SIGINT/SIGTERM so Ctrl+C leaves nothing behind.
   async function cleanup(reason) {
     if (cleanedUp) return;
     cleanedUp = true;
@@ -622,6 +760,9 @@ async function main() {
       process.stderr.write(`[labforge-e2e] cleanup: ${reason}\n`);
       report.cleanup_reason = reason;
     }
+    // Capture descendants BEFORE close, if the main path didn't already.
+    // On a SIGINT that fires mid-run we still want a presence check.
+    if (!recordedProcs) captureOurProcesses();
     if (app) {
       try {
         await app.close();
@@ -640,33 +781,36 @@ async function main() {
         }
       }
     }
-    // Give the app a moment to propagate SIGTERM through its child group.
+    // Give the app a moment to propagate close through its child group.
     // services.js kills the uv / pnpm / next process groups; six seconds is
-    // enough for even a cold open-close to settle, and still short enough to
-    // catch real leaks.
+    // enough for even a cold open-close to settle.
     await new Promise((r) => setTimeout(r, 6_000));
+    if (!recordedProcs || recordedProcs.length === 0) return;
     let after;
     try {
       after = listProcesses();
     } catch (err) {
-      // Not being able to list after the app closes is itself a failure.
       report.straggler_check_error = String(err.message || err);
       anyFailure = true;
       return;
     }
-    const strayPids = [...labforgeShapedPids(after, repo)].filter(
-      (p) => !before.has(p),
-    );
-    if (strayPids.length > 0) {
-      report.stragglers_found = strayPids.map((p) => {
-        const row = after.find((o) => o.pid === p);
-        return row ? `${p} ${row.cmd}`.trim() : String(p);
-      });
-      // A straggler is a test failure, whether or not we manage to kill it.
+    const afterByPid = new Map(after.map((p) => [p.pid, p]));
+    // A process from our recorded set is alive only if the SAME pid and
+    // the SAME start time are in the current list. Different start time
+    // means the pid was reused by an unrelated process.
+    const stray = recordedProcs.filter((r) => {
+      if (r.pid === electronPid) return false; // the Electron main pid is gone with app.close
+      const now = afterByPid.get(r.pid);
+      return now && now.start === r.start;
+    });
+    if (stray.length > 0) {
+      report.stragglers_found = stray.map(
+        (s) => `${s.pid} (started ${s.start}) ${s.cmd}`.trim(),
+      );
       anyFailure = true;
-      for (const p of strayPids) {
+      for (const s of stray) {
         try {
-          process.kill(p, "SIGTERM");
+          process.kill(s.pid, "SIGTERM");
         } catch {
           // already gone
         }
@@ -674,20 +818,24 @@ async function main() {
       await new Promise((r) => setTimeout(r, 5_000));
       let still;
       try {
-        still = labforgeShapedPids(listProcesses(), repo);
+        const nowList = listProcesses();
+        const nowByPid = new Map(nowList.map((p) => [p.pid, p]));
+        still = stray.filter((s) => {
+          const now = nowByPid.get(s.pid);
+          return now && now.start === s.start;
+        });
       } catch {
-        still = new Set();
+        still = [];
       }
-      const stubborn = strayPids.filter((p) => still.has(p));
-      for (const p of stubborn) {
+      for (const s of still) {
         try {
-          process.kill(p, process.platform === "win32" ? "SIGTERM" : "SIGKILL");
+          process.kill(s.pid, process.platform === "win32" ? "SIGTERM" : "SIGKILL");
         } catch {
           // already gone
         }
       }
-      if (stubborn.length > 0) {
-        report.stragglers_after_kill = stubborn;
+      if (still.length > 0) {
+        report.stragglers_after_kill = still.map((s) => s.pid);
       }
     }
   }
@@ -707,9 +855,18 @@ async function main() {
 
   try {
     app = await electron.launch(launchOpts);
+    const proc = app.process();
+    if (!proc || typeof proc.pid !== "number") {
+      throw new Error("Playwright did not give us the Electron main pid");
+    }
+    electronPid = proc.pid;
+    report.electron_pid = electronPid;
     if (args.openCloseOnly) {
       const page = await waitForFirstReal(app, 420);
       await take(page, screensDir, "smoke-01-real-window");
+      // Snapshot and presence-check the API + web BEFORE we start closing.
+      // Finding nothing afterwards only counts if we found them here first.
+      captureOurProcesses();
       report.rounds.push({ round: 1, lab_id: null, verdict: "skipped (open-close only)" });
     } else {
       for (let i = 1; i <= args.rounds; i++) {
@@ -719,7 +876,13 @@ async function main() {
           r.leftovers.containers.length +
           r.leftovers.networks.length +
           r.leftovers.volumes.length;
-        if (left > 0 || r.workspace_present_after_delete) {
+        if (args.leak === "after-destroy") {
+          // The leftovers-detected CI job: at least one leftover is required.
+          if (left === 0) {
+            anyFailure = true;
+            report.leftover_required_missing = true;
+          }
+        } else if (left > 0 || r.workspace_present_after_delete) {
           anyFailure = true;
         }
         if (args.requireNotProven) {
@@ -733,6 +896,9 @@ async function main() {
           anyFailure = true;
         }
       }
+      // Same presence check for full-lab runs: snapshot BEFORE close so
+      // finding nothing in the after-list isn't a silent pass.
+      captureOurProcesses();
     }
   } catch (err) {
     anyFailure = true;
@@ -745,30 +911,58 @@ async function main() {
   } finally {
     await cleanup(null);
   }
-  // Compare docker state to the pre-test snapshot. Anything that was there
-  // before and is not there now means our cleanup touched another project.
-  try {
-    const dockerAfter = dockerSnapshot();
-    const missing = snapshotDiff(dockerBefore, dockerAfter);
-    const totalMissing =
-      missing.containers.length + missing.networks.length + missing.volumes.length;
-    report.docker_before_counts = {
-      containers: dockerBefore.containers.length,
-      networks: dockerBefore.networks.length,
-      volumes: dockerBefore.volumes.length,
-    };
-    if (totalMissing > 0) {
-      report.docker_resources_removed = missing;
+  // Compare docker state to the pre-test snapshot. --open-close-only
+  // skipped the before-snapshot, so skip here too.
+  if (dockerBefore) {
+    try {
+      const dockerAfter = dockerSnapshot();
+      const missing = snapshotDiff(dockerBefore, dockerAfter);
+      const totalMissing =
+        missing.containers.length + missing.networks.length + missing.volumes.length;
+      report.docker_before_counts = {
+        containers: dockerBefore.containers.length,
+        networks: dockerBefore.networks.length,
+        volumes: dockerBefore.volumes.length,
+      };
+      if (totalMissing > 0) {
+        report.docker_resources_removed = missing;
+        anyFailure = true;
+      }
+    } catch (err) {
+      report.docker_snapshot_error = String(err.message || err);
       anyFailure = true;
     }
-  } catch (err) {
-    report.docker_snapshot_error = String(err.message || err);
-    anyFailure = true;
   }
   report.ended_at = new Date().toISOString();
   report.seconds = Math.round((Date.now() - started) / 1000);
+  // Pull the desktop log into the run folder so a failed run keeps it.
+  if (runFolder) {
+    const candidates = [];
+    if (process.platform === "darwin") {
+      candidates.push(path.join(process.env.HOME || "", "Library/Application Support/LabForge/labforge-desktop.log"));
+      candidates.push(path.join(process.env.HOME || "", "Library/Application Support/@labforge/desktop/labforge-desktop.log"));
+    } else if (process.platform === "win32") {
+      candidates.push(path.join(process.env.APPDATA || "", "LabForge/labforge-desktop.log"));
+      candidates.push(path.join(process.env.APPDATA || "", "@labforge/desktop/labforge-desktop.log"));
+    } else {
+      candidates.push(path.join(process.env.HOME || "", ".config/LabForge/labforge-desktop.log"));
+      candidates.push(path.join(process.env.HOME || "", ".config/@labforge/desktop/labforge-desktop.log"));
+    }
+    for (const src of candidates) {
+      if (src && fs.existsSync(src)) {
+        try {
+          fs.copyFileSync(src, path.join(runFolder, "labforge-desktop.log"));
+          break;
+        } catch {
+          // ignore
+        }
+      }
+    }
+    report.run_folder = runFolder;
+  }
   writeReport();
   process.stdout.write(JSON.stringify(report, null, 2) + "\n");
+  if (runFolder) process.stdout.write(`run_folder=${runFolder}\n`);
   process.exit(anyFailure ? 1 : 0);
 }
 
