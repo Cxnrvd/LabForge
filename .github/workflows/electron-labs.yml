@@ -146,3 +146,140 @@ jobs:
             ci-logs/
           if-no-files-found: ignore
           retention-days: 14
+
+  # The break-it job proves the test catches a bad lab. Runs on
+  # account-compromise-chain because it is the fastest to build. Passes
+  # only when the verdict is Partly proven or Not proven (--require-not-proven),
+  # not just because node exited 1.
+  break-it:
+    name: break-it (account-compromise-chain)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Free disk space
+        uses: jlumbroso/free-disk-space@3f13feab2962a87273d379ebc36ea159527e6cc9
+        with:
+          tool-cache: true
+          android: true
+          dotnet: true
+          haskell: true
+          large-packages: true
+          swap-storage: true
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Install pnpm
+        run: npm install -g pnpm@9.0.0
+      - name: Install uv
+        run: pip install uv
+      - name: Install LabForge API
+        working-directory: apps/api
+        run: uv sync --python 3.12 --extra dev --link-mode copy
+      - name: Install Node dependencies
+        run: |
+          pnpm install --frozen-lockfile=false
+          pnpm --filter @labforge/web build
+          node apps/desktop/bin/ensure-electron.js
+      - name: Install Playwright
+        working-directory: scripts/e2e
+        run: npm install --no-save
+      - name: Install Xvfb
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb
+      - name: Run the break-it test (one round, --break stop-container)
+        env:
+          LABFORGE_WORKSPACE_ROOT: /tmp/labforge-workspaces
+          LABFORGE_DATABASE_URL: sqlite:////tmp/labforge-ci.sqlite
+        run: |
+          mkdir -p /tmp/labforge-workspaces
+          node scripts/e2e/electron_lab.js \
+            --slug account-compromise-chain \
+            --rounds 1 \
+            --break stop-container \
+            --require-not-proven \
+            --out run-report.json \
+            --screenshots ci-screens \
+            --build-seconds 1500 \
+            --prove-seconds 600
+      - name: Save logs on failure
+        if: ${{ failure() || cancelled() }}
+        run: |
+          mkdir -p ci-logs
+          cp -v run-report.json ci-logs/ || true
+          cp -rv ci-screens ci-logs/ || true
+          docker ps -a > ci-logs/docker-ps.txt || true
+          for c in $(docker ps -a --format '{{.Names}}'); do
+            docker logs "$c" > "ci-logs/container-$c.log" 2>&1 || true
+          done
+      - name: Upload artifacts
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: break-it-electron-logs
+          path: |
+            run-report.json
+            ci-screens/
+            ci-logs/
+          if-no-files-found: ignore
+          retention-days: 14
+
+  # Windows smoke: the test opens the app, waits for the real window, closes
+  # it, and checks that no LabForge process is left. No lab build; the aim is
+  # proving the Windows-specific process list check works.
+  windows-smoke:
+    name: windows-smoke
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Install pnpm
+        shell: pwsh
+        run: npm install -g pnpm@9.0.0
+      - name: Install uv
+        shell: pwsh
+        run: pip install uv
+      - name: Install LabForge API
+        shell: pwsh
+        working-directory: apps/api
+        run: uv sync --python 3.12 --extra dev --link-mode copy
+      - name: Install Node dependencies
+        shell: pwsh
+        run: |
+          pnpm install --frozen-lockfile=false
+          pnpm --filter @labforge/web build
+          node apps/desktop/bin/ensure-electron.js
+      - name: Install Playwright
+        shell: pwsh
+        working-directory: scripts/e2e
+        run: npm install --no-save
+      - name: Open the app, wait for the real window, close it
+        shell: pwsh
+        env:
+          LABFORGE_WORKSPACE_ROOT: C:\labforge-ws
+          LABFORGE_DATABASE_URL: sqlite:///C:/labforge-ci.sqlite
+        run: |
+          New-Item -ItemType Directory -Force C:\labforge-ws | Out-Null
+          node scripts/e2e/electron_lab.js --open-close-only `
+            --out run-report.json `
+            --screenshots ci-screens
+      - name: Upload artifacts
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-smoke-logs
+          path: |
+            run-report.json
+            ci-screens/
+          if-no-files-found: ignore
+          retention-days: 14

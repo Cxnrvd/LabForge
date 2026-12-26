@@ -37,6 +37,8 @@ function parseArgs(argv) {
     out: "run-report.json",
     screenshots: "./screens",
     break: null,
+    requireNotProven: false,
+    openCloseOnly: false,
   };
   for (let i = 2; i < argv.length; i++) {
     const a = argv[i];
@@ -49,9 +51,15 @@ function parseArgs(argv) {
     else if (a === "--out") out.out = next();
     else if (a === "--screenshots") out.screenshots = next();
     else if (a === "--break") out.break = next();
+    else if (a === "--require-not-proven") out.requireNotProven = true;
+    else if (a === "--open-close-only") out.openCloseOnly = true;
     else if (a === "--help" || a === "-h") {
       process.stdout.write(
-        "node electron_lab.js --slug <id> [--name <name>] [--rounds 2]\n",
+        "node electron_lab.js --slug <id> [--name <name>] [--rounds 2]\n" +
+          "  [--break stop-container] [--require-not-proven]\n" +
+          "  [--open-close-only]   (just opens the app, confirms the real window,\n" +
+          "                         closes it; checks no process is left. For the\n" +
+          "                         windows-latest CI smoke job.)\n",
       );
       process.exit(0);
     } else {
@@ -59,8 +67,8 @@ function parseArgs(argv) {
       process.exit(2);
     }
   }
-  if (!out.slug) {
-    process.stderr.write("--slug is required\n");
+  if (!out.slug && !out.openCloseOnly) {
+    process.stderr.write("--slug is required (or --open-close-only)\n");
     process.exit(2);
   }
   return out;
@@ -83,6 +91,81 @@ function sh(cmd, args) {
     stdout: (r.stdout || "").trim(),
     stderr: (r.stderr || "").trim(),
   };
+}
+
+// Read every running process on this machine. Each entry is {pid, cmd},
+// where cmd is the full command line as spelled by ps / PowerShell. Throws
+// if the list can't be read, so the test fails rather than silently passing.
+function listProcesses() {
+  if (process.platform === "win32") {
+    // PowerShell's Get-CimInstance returns ProcessId + CommandLine. PID is a
+    // UInt32, CommandLine is nullable (null for some kernel-protected processes).
+    const r = spawnSync(
+      "powershell",
+      [
+        "-NoProfile",
+        "-NonInteractive",
+        "-Command",
+        "Get-CimInstance Win32_Process | " +
+          "Select-Object ProcessId,CommandLine | " +
+          "ConvertTo-Json -Compress",
+      ],
+      { encoding: "utf8" },
+    );
+    if (r.status !== 0 || !r.stdout) {
+      throw new Error(
+        "Could not read the Windows process list via Get-CimInstance Win32_Process. " +
+          "stderr: " +
+          (r.stderr || "").slice(0, 400),
+      );
+    }
+    let arr;
+    try {
+      arr = JSON.parse(r.stdout);
+    } catch (e) {
+      throw new Error(
+        "Windows process list was not valid JSON: " + String(e.message || e),
+      );
+    }
+    if (!Array.isArray(arr)) arr = [arr];
+    return arr
+      .filter((o) => o && typeof o.ProcessId === "number")
+      .map((o) => ({ pid: o.ProcessId, cmd: String(o.CommandLine || "") }));
+  }
+  // Mac and Linux: ps -eo pid=,command= prints "<pid> <command line>" per row.
+  const r = sh("ps", ["-eo", "pid=,command="]);
+  if (r.code !== 0 || !r.stdout) {
+    throw new Error(
+      "Could not read the process list via `ps -eo pid=,command=`. " +
+        "exit=" + r.code + " stderr: " + r.stderr.slice(0, 400),
+    );
+  }
+  return r.stdout
+    .split("\n")
+    .map((line) => {
+      const trimmed = line.trim();
+      const m = /^(\d+)\s+(.*)$/.exec(trimmed);
+      if (!m) return null;
+      return { pid: Number(m[1]), cmd: m[2] };
+    })
+    .filter(Boolean);
+}
+
+// Names we recognize as LabForge's own child processes (the ones spawned by
+// apps/desktop/src/services.js on behalf of the Electron app). These match
+// on Windows, Mac and Linux.
+const LABFORGE_PROC_RE =
+  /labforge_core\.api\.main:app|next-server|\bnext start\b|[\\\/]electron(?:\.exe)?\b/i;
+
+function labforgeShapedPids(procs) {
+  const own = process.pid;
+  return new Set(
+    procs
+      .filter((p) => LABFORGE_PROC_RE.test(p.cmd))
+      .filter((p) => !/\bgrep\b/.test(p.cmd))
+      .filter((p) => p.pid !== own)
+      .map((p) => p.pid),
+  );
 }
 
 function dockerLeftovers(labId) {
@@ -178,28 +261,29 @@ async function clickStartLab(page, seconds) {
   return Number(m[1]);
 }
 
+// Wait for the lab's StatusBadge to say Running. Partial, Starting, Building,
+// Failed and Stopped are NOT good enough: if the badge stays non-running until
+// the time limit, we fail and include the last state we saw in the error.
+// StatusBadge renders <span data-state="running">Running</span>; we read the
+// attribute rather than the English word so we don't match template titles.
 async function waitForRunning(page, seconds) {
   const deadline = Date.now() + seconds * 1000;
-  let last = "";
+  let lastState = "unknown";
   while (Date.now() < deadline) {
     try {
-      const txt = await page.locator("body").innerText({ timeout: 5_000 });
-      last = txt;
-      // The LabHealthPanel / header shows the status word. Match "running"
-      // without being fooled by "cve-...running..." template text: rely on
-      // the "Prove it" section only appearing when status is running or partial.
-      const proveVisible = await page
-        .getByRole("button", { name: /Run the checks|Run again/ })
-        .isVisible()
-        .catch(() => false);
-      if (proveVisible) return "running-or-partial";
+      const states = await page.$$eval("[data-state]", (nodes) =>
+        nodes.map((n) => n.getAttribute("data-state")).filter(Boolean),
+      );
+      if (states.includes("running")) return "running";
+      if (states.length > 0) lastState = states.join(",");
     } catch {
-      // ignore, keep polling
+      // The page may be mid-navigation; keep polling.
     }
     await new Promise((r) => setTimeout(r, 5_000));
   }
-  const snippet = last.slice(0, 400).replace(/\s+/g, " ");
-  throw new Error(`Lab did not become running within ${seconds}s. Last body snippet: ${snippet}`);
+  throw new Error(
+    `Lab did not reach Running within ${seconds}s. Last status badge(s): ${lastState}`,
+  );
 }
 
 async function runChecks(page, seconds) {
@@ -314,7 +398,9 @@ async function runOnce(app, args, screensDir, round, repo) {
 async function main() {
   const args = parseArgs(process.argv);
   const repo = path.resolve(__dirname, "..", "..");
-  if (!args.name) args.name = templateNameFromSlug(repo, args.slug);
+  if (!args.openCloseOnly && !args.name) {
+    args.name = templateNameFromSlug(repo, args.slug);
+  }
   const screensDir = path.resolve(args.screenshots);
   mkdirp(screensDir);
 
@@ -372,17 +458,8 @@ async function main() {
 
   // Record LabForge-shaped processes that existed BEFORE we start the app, so
   // we can tell ours apart from a pre-existing dev server and only kill ours.
-  const procPattern = /labforge_core\.api\.main:app|next-server|next start/;
-  const psLines = () =>
-    sh("ps", ["-eo", "pid=,command="]).stdout.split("\n").filter(Boolean);
-  const matchPids = (lines) =>
-    new Set(
-      lines
-        .filter((l) => procPattern.test(l) && !/\bgrep\b/.test(l))
-        .map((l) => Number(l.trim().split(/\s+/)[0]))
-        .filter((n) => Number.isFinite(n)),
-    );
-  const before = matchPids(psLines());
+  // listProcesses() throws if the process list can't be read on any platform.
+  const before = labforgeShapedPids(listProcesses());
 
   const started = Date.now();
   const report = {
@@ -392,37 +469,31 @@ async function main() {
     started_at: new Date(started).toISOString(),
     electron: process.platform,
     break_mode: args.break,
+    open_close_only: args.openCloseOnly,
+    require_not_proven: args.requireNotProven,
   };
 
-  let app;
+  let app = null;
   let anyFailure = false;
-  try {
-    app = await electron.launch(launchOpts);
-    for (let i = 1; i <= args.rounds; i++) {
-      const r = await runOnce(app, args, screensDir, i, repo);
-      report.rounds.push(r);
-      const left =
-        r.leftovers.containers.length +
-        r.leftovers.networks.length +
-        r.leftovers.volumes.length;
-      if (
-        left > 0 ||
-        r.workspace_present_after_delete ||
-        r.verdict !== "Proven"
-      ) {
-        anyFailure = true;
-      }
+  let cleanedUp = false;
+  const writeReport = () => {
+    try {
+      fs.writeFileSync(args.out, JSON.stringify(report, null, 2));
+    } catch {
+      // The out dir may be gone on a very dirty exit.
     }
-  } catch (err) {
-    anyFailure = true;
-    report.error = err && err.stack ? err.stack : String(err);
-    // On failure, dump what we can.
-    if (app) {
-      for (const w of app.windows()) {
-        await take(w, screensDir, `failure-${Date.now()}`);
-      }
+  };
+
+  // Close the app, kill Xvfb and kill only the LabForge-shaped processes WE
+  // started. Called from the try/finally AND from SIGINT/SIGTERM so Ctrl+C
+  // leaves nothing behind.
+  async function cleanup(reason) {
+    if (cleanedUp) return;
+    cleanedUp = true;
+    if (reason) {
+      process.stderr.write(`[labforge-e2e] cleanup: ${reason}\n`);
+      report.cleanup_reason = reason;
     }
-  } finally {
     if (app) {
       try {
         await app.close();
@@ -441,50 +512,115 @@ async function main() {
         }
       }
     }
+    // Give the app a moment to propagate SIGTERM through its child group.
+    // services.js kills the uv / pnpm / next process groups; six seconds is
+    // enough for even a cold open-close to settle, and still short enough to
+    // catch real leaks.
+    await new Promise((r) => setTimeout(r, 6_000));
+    let after;
+    try {
+      after = listProcesses();
+    } catch (err) {
+      // Not being able to list after the app closes is itself a failure.
+      report.straggler_check_error = String(err.message || err);
+      anyFailure = true;
+      return;
+    }
+    const strayPids = [...labforgeShapedPids(after)].filter(
+      (p) => !before.has(p),
+    );
+    if (strayPids.length > 0) {
+      report.stragglers_found = strayPids.map((p) => {
+        const row = after.find((o) => o.pid === p);
+        return row ? `${p} ${row.cmd}`.trim() : String(p);
+      });
+      // A straggler is a test failure, whether or not we manage to kill it.
+      anyFailure = true;
+      for (const p of strayPids) {
+        try {
+          process.kill(p, "SIGTERM");
+        } catch {
+          // already gone
+        }
+      }
+      await new Promise((r) => setTimeout(r, 5_000));
+      let still;
+      try {
+        still = labforgeShapedPids(listProcesses());
+      } catch {
+        still = new Set();
+      }
+      const stubborn = strayPids.filter((p) => still.has(p));
+      for (const p of stubborn) {
+        try {
+          process.kill(p, process.platform === "win32" ? "SIGTERM" : "SIGKILL");
+        } catch {
+          // already gone
+        }
+      }
+      if (stubborn.length > 0) {
+        report.stragglers_after_kill = stubborn;
+      }
+    }
+  }
+
+  const onSignal = (sig) => {
+    // Node runs listeners sequentially; the await inside cleanup is honoured
+    // because we installed an async handler. Exit after cleanup finishes.
+    cleanup(sig)
+      .catch(() => undefined)
+      .finally(() => {
+        writeReport();
+        process.exit(130);
+      });
+  };
+  process.on("SIGINT", onSignal);
+  process.on("SIGTERM", onSignal);
+
+  try {
+    app = await electron.launch(launchOpts);
+    if (args.openCloseOnly) {
+      const page = await waitForFirstReal(app, 420);
+      await take(page, screensDir, "smoke-01-real-window");
+      report.rounds.push({ round: 1, lab_id: null, verdict: "skipped (open-close only)" });
+    } else {
+      for (let i = 1; i <= args.rounds; i++) {
+        const r = await runOnce(app, args, screensDir, i, repo);
+        report.rounds.push(r);
+        const left =
+          r.leftovers.containers.length +
+          r.leftovers.networks.length +
+          r.leftovers.volumes.length;
+        if (left > 0 || r.workspace_present_after_delete) {
+          anyFailure = true;
+        }
+        if (args.requireNotProven) {
+          // Break-it CI job: verdict MUST be Partly proven or Not proven.
+          // Nothing-to-check and Proven both fail.
+          if (!/^(Partly proven|Not proven)$/.test(r.verdict)) {
+            anyFailure = true;
+            report.require_not_proven_failed = r.verdict;
+          }
+        } else if (r.verdict !== "Proven") {
+          anyFailure = true;
+        }
+      }
+    }
+  } catch (err) {
+    anyFailure = true;
+    report.error = err && err.stack ? err.stack : String(err);
+    if (app) {
+      for (const w of app.windows()) {
+        await take(w, screensDir, `failure-${Date.now()}`);
+      }
+    }
+  } finally {
+    await cleanup(null);
   }
   report.ended_at = new Date().toISOString();
   report.seconds = Math.round((Date.now() - started) / 1000);
-
-  fs.writeFileSync(args.out, JSON.stringify(report, null, 2));
+  writeReport();
   process.stdout.write(JSON.stringify(report, null, 2) + "\n");
-
-  // Check that no LabForge-shaped process is left that wasn't there before.
-  // Give app.close() a few seconds to propagate SIGTERM through the group.
-  await new Promise((r) => setTimeout(r, 3_000));
-  const after = psLines();
-  const strayPids = [...matchPids(after)].filter((p) => !before.has(p));
-  if (strayPids.length > 0) {
-    report.stragglers_found = strayPids.map((p) =>
-      (after.find((l) => l.trim().startsWith(String(p) + " ")) || "").trim(),
-    );
-    for (const p of strayPids) {
-      try {
-        process.kill(p, "SIGTERM");
-      } catch {
-        // already gone
-      }
-    }
-    // Give them 5 seconds, then SIGKILL anything still around.
-    await new Promise((r) => setTimeout(r, 5_000));
-    const stillHere = matchPids(psLines());
-    const stubborn = strayPids.filter((p) => stillHere.has(p));
-    for (const p of stubborn) {
-      try {
-        process.kill(p, "SIGKILL");
-      } catch {
-        // already gone
-      }
-    }
-    if (stubborn.length > 0) {
-      anyFailure = true;
-      report.stragglers_after_kill = stubborn;
-      process.stderr.write(
-        "ERROR: processes survived SIGKILL: " + stubborn.join(",") + "\n",
-      );
-    }
-    fs.writeFileSync(args.out, JSON.stringify(report, null, 2));
-  }
-
   process.exit(anyFailure ? 1 : 0);
 }
 
