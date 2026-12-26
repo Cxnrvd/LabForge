@@ -16,7 +16,7 @@ import sys
 import time
 from pathlib import Path
 
-from windows_guest import KALI, Guest, address, kali, make_network, sh
+from windows_guest import KALI, Guest, address, kali, make_network, play, sh
 
 from labforge_core.packs.render import parse_verify_output
 from labforge_core.services import generator
@@ -76,14 +76,7 @@ def main() -> int:
     failed = prove()
 
     exercise = json.loads((REPO / "scripts" / "e2e" / "steps" / f"{SLUG}.json").read_text())
-    for step in exercise["steps"]:
-        out = on(step["on_node"], step["command"]) if step.get("command") else None
-        check, end = step["verify"], time.monotonic() + 120
-        while (good := on(check["on_node"], check["command"]).returncode == 0) is False and time.monotonic() < end:
-            time.sleep(3)
-        print("ok  " if good else "FAIL", step["title"], "" if good or out is None else (out.stdout + out.stderr)[-1500:])
-        if not good:
-            failed.append(step["title"])
+    failed += play(exercise["steps"], on)
 
     broken = on(exercise["break"]["on_node"], exercise["break"]["command"])
     noticed = prove()

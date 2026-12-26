@@ -35,9 +35,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Only Docker templates; the Windows-container ones (edge-breach-to-ransom,
-        # identity-compromise-help-desk, qilin-affiliate-replay, ransomware-intrusion-lab)
-        # need a Windows runner and are excluded until we have one.
+        # Only Docker templates without Windows. ransomware-intrusion-lab runs in
+        # windows-docker-labs, the VMware labs with Windows in windows-vm-labs.
         slug:
           - account-compromise-chain
           - beast-ransomware-walkthrough

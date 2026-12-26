@@ -22,16 +22,16 @@ Needs column lists the hard prerequisites (RAM, provider, OS, extra hardware or 
 | caldera-lite-smoke-lab | docker | 1 GB RAM | PASS (6f3eeb1) | PASS (6f3eeb1) | `nothing_to_check` (no pack checks shipped) | clean | experimental (needs PROVEN check in step 3) |
 | cve-lab-log4shell | docker | 4 GB RAM | PASS (6f3eeb1) | PASS (6f3eeb1) | `partly` (only reachable verdict today) | clean | experimental (needs PROVEN check in step 3) |
 | dfir-lab | vagrant+vmware | Windows, 10 GB RAM, vmware_desktop | not tested (blocked by basic-ad path) | not tested | not tested | not tested | experimental |
-| edge-breach-to-ransom | docker | Windows container host, 12.8 GB RAM | not tested | not tested | not tested | not tested | experimental |
+| edge-breach-to-ransom | vagrant+vmware | Windows, 12 GB RAM, vmware_desktop | not tested | not tested | not tested | not tested | experimental |
 | frr-smoke-lab | docker | 384 MB RAM | PASS (6f3eeb1) | PASS (6f3eeb1) | `nothing_to_check` | clean | experimental (needs PROVEN check in step 3) |
 | honeypot-demo-lab | docker | 1.8 GB RAM | PASS (6f3eeb1) | PASS (6f3eeb1) | `nothing_to_check` | clean | experimental (needs PROVEN check in step 3) |
-| identity-compromise-help-desk | docker | Windows container host, 11.3 GB RAM | not tested | not tested | not tested | not tested | experimental |
+| identity-compromise-help-desk | vagrant+vmware | Windows, 13 GB RAM, vmware_desktop | not tested | not tested | not tested | not tested | experimental |
 | k8s-attack-range | docker | 5.6 GB RAM | PASS (6f3eeb1) | PASS (6f3eeb1) | `nothing_to_check` | clean | experimental (needs PROVEN check in step 3) |
 | linux-kill-chain-phantom | docker | 5.9 GB RAM | PASS (baa270a) | PASS (baa270a) | `proven` on both | clean | **supported** |
 | llm-red-team-range | docker | 9 GB RAM | not tested | not tested | not tested | not tested | experimental |
 | malware-triage-lab | docker | 1 GB RAM | PASS (6f3eeb1) | PASS (6f3eeb1) | `nothing_to_check` | clean | experimental (needs PROVEN check in step 3) |
 | network-standin-smoke-lab | docker | 768 MB RAM, pfSense OVA stand-in | PASS (6f3eeb1) | PASS (6f3eeb1) | `nothing_to_check` | clean | experimental (needs PROVEN check in step 3) |
-| qilin-affiliate-replay | docker | Windows container host, 12.8 GB RAM | not tested | not tested | not tested | not tested | experimental |
+| qilin-affiliate-replay | vagrant+vmware | Windows, 12 GB RAM, vmware_desktop | not tested | not tested | not tested | not tested | experimental |
 | ransomware-intrusion-lab | docker | Windows container host, 10 GB RAM | not tested | not tested | not tested | not tested | experimental |
 | ransomware-intrusion-linux-lab | docker | 3 GB RAM | PASS (6f3eeb1) | PASS (6f3eeb1) | `nothing_to_check` | clean | experimental (needs PROVEN check in step 3) |
 | red-team-range | vagrant+virtualbox | Windows, 14.8 GB RAM | not tested (blocked by basic-ad path) | not tested | not tested | not tested | experimental |

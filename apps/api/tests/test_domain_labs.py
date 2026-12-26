@@ -2,10 +2,17 @@
 
 from __future__ import annotations
 
+import base64
+import json
 import re
+from pathlib import Path
+
+import pytest
 
 from labforge_core.services import generator, startup_order
 from labforge_core.services.template_loader import get_template
+
+REPO = Path(__file__).resolve().parents[3]
 
 
 def _scripts() -> dict[str, str]:
@@ -48,3 +55,35 @@ def test_dfir_lab_has_a_real_splunk_and_a_shipper_that_knows_where_it_is():
     for log in ("Security", "Microsoft-Windows-Sysmon/Operational", "Microsoft-Windows-PowerShell/Operational"):
         assert f"[WinEventLog://{log}]" in endpoint
     assert "$name = 'user'" in endpoint
+
+
+@pytest.mark.parametrize("slug", ["identity-compromise-help-desk", "edge-breach-to-ransom", "qilin-affiliate-replay"])
+def test_wazuh_domain_labs_are_complete(slug):
+    topology = get_template(slug)
+    made = generator.generate_artifacts(topology)
+    assert made.warnings == []
+    nodes = {n.config.hostname: n.config for n in topology.nodes}
+    # The promotion restarts the machine after 30 seconds, so nothing that takes time may follow it.
+    roles = nodes["lab-dc"].roles
+    assert roles.index("wazuh") < roles.index("AD-Domain-Services")
+    assert roles.index("sysmon") < roles.index("AD-Domain-Services")
+    # Every machine with an agent starts after the Wazuh server it registers with.
+    for host, config in nodes.items():
+        if "wazuh" in config.roles:
+            assert "siem" in config.start_after, host
+    # The file has to name machines that exist, or the exercise would stop halfway.
+    exercise = json.loads((REPO / "scripts" / "e2e" / "steps" / f"{slug}.json").read_text())
+    named = [s.get("on_node") for s in exercise["steps"]] + [s["verify"]["on_node"] for s in exercise["steps"]]
+    named += [exercise["break"].get("stop"), exercise["break"].get("on_node")]
+    assert {n for n in named if n} <= set(nodes)
+
+
+def test_wazuh_server_gets_the_rules_the_exercises_look_for():
+    script = generator.generate_artifacts(get_template("qilin-affiliate-replay")).provisioner_scripts["provision_siem.sh"]
+    files = {dest: b for b, dest in re.findall(r"echo '([A-Za-z0-9+/=]+)' \| base64 -d > /var/ossec/etc/(\S+)", script)}
+    rules = "".join(base64.b64decode(b).decode() for dest, b in files.items() if dest.startswith("rules/"))
+    steps = "".join(p.read_text() for p in (REPO / "scripts" / "e2e" / "steps").glob("*.json"))
+    wanted = set(re.findall(r"\b(1002[56]\d)\b", steps))
+    assert wanted and all(f'<rule id="{i}"' in rules for i in wanted)
+    ids = re.findall(r'<rule id="(\d+)"', rules)
+    assert len(ids) == len(set(ids))

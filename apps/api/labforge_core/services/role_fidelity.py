@@ -45,6 +45,8 @@ _STAND_IN: frozenset[str] = frozenset({
 _PLATFORM_OVERRIDES: dict[tuple[str, str], str] = {
     # The accounts are real; the domain controller's own role creates them after its restart.
     ("weak-ad-accounts", "windows"): REAL,
+    ("help-desk-accounts", "windows"): REAL,
+    ("affiliate-accounts", "windows"): REAL,
     # Joins the computer to the domain; on Linux it is only a marker.
     ("domain-joined", "windows"): REAL,
 }

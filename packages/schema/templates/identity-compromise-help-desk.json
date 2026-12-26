@@ -2,94 +2,16 @@
   "category": "DFIR",
   "difficulty": "advanced",
   "id": "identity-compromise-help-desk",
-  "name": "Identity Compromise and Help Desk (Docker)",
-  "description": "Scattered-Spider-shaped identity-attack range. A Kali operator sits outside the identity tier; a Keycloak realm stands in for the corporate IdP, a Windows Server 2019 domain controller with Sysmon and Winlogbeat plays the AD backing; a Wazuh indexer + manager + dashboard + secadmin + cert-gen watches sign-ins, password resets and legacy auth. The exercise is social-engineering shaped: pretend to be an employee locked out of MFA, call the help desk (the learner), have a service account reset via Keycloak's admin console or via a local AD reset on lab-dc, then log in with the reset credentials and run the lateral steps. Teams vishing and MFA fatigue are the 2026 pattern that most ranges underweight. The Windows node downloads Windows on first boot (about 35 to 45 minutes once, then kept in a local volume). Everything is fictional. Docker runtime: the Windows DC comes up as a plain Windows Server 2019 guest (first boot 90-150 min); AD-Domain-Services and DNS are not auto-promoted because dcpromo needs a full Vagrant / VMware install path. For real AD run the same template on the VMware provider; on Docker treat the DC as the AD tier and SMB/kerberos/LDAP as out of scope.",
+  "name": "Identity Compromise and Help Desk",
+  "description": "An attacker calls the help desk, pretends to be a locked-out employee and gets a new password. You play the help desk: reset the password of mia.hart in the staff portal (Keycloak), and follow what the attacker does with it. The portal uses the accounts of a real Windows domain, so the new password works in both. Wazuh records the reset, the portal login and the domain login. The people and data are made up. Runs in VMware and uses about 13 GB of memory. The first build downloads Windows and can take two hours.",
   "network_cidr": "10.83.30.0/24",
-  "provider": "docker",
-  "version": "1.0",
+  "provider": "vmware",
+  "version": "1.1",
   "nodes": [
     {
-      "id": "wazuh-indexer",
+      "id": "siem",
       "type": "server",
-      "label": "Wazuh indexer",
-      "position": {
-        "x": -300,
-        "y": -200
-      },
-      "config": {
-        "os": "ubuntu_2204",
-        "ip": "10.83.30.10",
-        "hostname": "wazuh-indexer",
-        "cves": [],
-        "roles": [
-          "wazuh-indexer"
-        ],
-        "memory_mb": 2048,
-        "cpus": 2,
-        "credentials": {
-          "username": "admin",
-          "password": "LabForge!2026"
-        },
-        "vlan": null,
-        "gateway": "10.83.30.1"
-      }
-    },
-    {
-      "id": "wazuh-certgen",
-      "type": "server",
-      "label": "Wazuh cert generator",
-      "position": {
-        "x": -300,
-        "y": -360
-      },
-      "config": {
-        "os": "ubuntu_2204",
-        "ip": "10.83.30.13",
-        "hostname": "wazuh-certgen",
-        "cves": [],
-        "roles": [
-          "wazuh-certgen"
-        ],
-        "memory_mb": 256,
-        "cpus": 1,
-        "credentials": {
-          "username": "admin",
-          "password": "LabForge!2026"
-        },
-        "vlan": null,
-        "gateway": "10.83.30.1"
-      }
-    },
-    {
-      "id": "wazuh-secadmin",
-      "type": "server",
-      "label": "Wazuh security bootstrap",
-      "position": {
-        "x": 0,
-        "y": -360
-      },
-      "config": {
-        "os": "ubuntu_2204",
-        "ip": "10.83.30.14",
-        "hostname": "wazuh-secadmin",
-        "cves": [],
-        "roles": [
-          "wazuh-secadmin"
-        ],
-        "memory_mb": 256,
-        "cpus": 1,
-        "credentials": {
-          "username": "admin",
-          "password": "LabForge!2026"
-        },
-        "vlan": null,
-        "gateway": "10.83.30.1"
-      }
-    },
-    {
-      "id": "wazuh-manager",
-      "type": "server",
-      "label": "Wazuh manager",
+      "label": "Wazuh server",
       "position": {
         "x": 0,
         "y": -200
@@ -97,84 +19,30 @@
       "config": {
         "os": "ubuntu_2204",
         "ip": "10.83.30.11",
-        "hostname": "wazuh-manager",
+        "hostname": "siem",
         "cves": [],
         "roles": [
           "wazuh-manager"
         ],
-        "memory_mb": 1536,
+        "memory_mb": 4096,
         "cpus": 2,
         "credentials": {
           "username": "admin",
           "password": "LabForge!2026"
         },
         "vlan": null,
-        "gateway": "10.83.30.1"
+        "gateway": "10.83.30.1",
+        "packs": [
+          {
+            "id": "help-desk-wazuh-watches"
+          }
+        ]
       }
-    },
-    {
-      "id": "wazuh-dashboard",
-      "type": "server",
-      "label": "Wazuh dashboard",
-      "position": {
-        "x": 300,
-        "y": -200
-      },
-      "config": {
-        "os": "ubuntu_2204",
-        "ip": "10.83.30.12",
-        "hostname": "wazuh-dashboard",
-        "cves": [],
-        "roles": [
-          "wazuh-dashboard"
-        ],
-        "memory_mb": 1024,
-        "cpus": 1,
-        "credentials": {
-          "username": "admin",
-          "password": "LabForge!2026"
-        },
-        "vlan": null,
-        "gateway": "10.83.30.1"
-      }
-    },
-    {
-      "id": "idp",
-      "type": "server",
-      "label": "Keycloak IdP (corp SSO)",
-      "position": {
-        "x": -200,
-        "y": 60
-      },
-      "config": {
-        "os": "ubuntu_2204",
-        "ip": "10.83.30.20",
-        "hostname": "idp",
-        "cves": [],
-        "roles": [
-          "keycloak"
-        ],
-        "memory_mb": 1024,
-        "cpus": 1,
-        "credentials": {
-          "username": "admin",
-          "password": "LabForge!2026"
-        },
-        "vlan": null,
-        "gateway": "10.83.30.1"
-      },
-      "attack_tags": [
-        {
-          "tactic": "credential_access",
-          "technique": "T1621",
-          "note": "MFA fatigue: repeated push prompts to a social-engineered target"
-        }
-      ]
     },
     {
       "id": "dc",
-      "type": "server",
-      "label": "Domain controller (lab.local)",
+      "type": "domain_controller",
+      "label": "Domain controller",
       "position": {
         "x": 100,
         "y": 60
@@ -185,10 +53,10 @@
         "hostname": "lab-dc",
         "cves": [],
         "roles": [
-          "AD-Domain-Services",
-          "DNS",
           "sysmon",
-          "winlogbeat"
+          "wazuh",
+          "AD-Domain-Services",
+          "help-desk-accounts"
         ],
         "memory_mb": 4096,
         "cpus": 2,
@@ -197,7 +65,10 @@
           "password": "LabForge!2026"
         },
         "vlan": null,
-        "gateway": "10.83.30.1"
+        "gateway": "10.83.30.1",
+        "start_after": [
+          "siem"
+        ]
       },
       "attack_tags": [
         {
@@ -213,8 +84,46 @@
       ]
     },
     {
+      "id": "idp",
+      "type": "server",
+      "label": "Staff portal (Keycloak)",
+      "position": {
+        "x": -200,
+        "y": 60
+      },
+      "config": {
+        "os": "ubuntu_2204",
+        "ip": "10.83.30.20",
+        "hostname": "idp",
+        "cves": [],
+        "roles": [
+          "keycloak",
+          "wazuh"
+        ],
+        "memory_mb": 2048,
+        "cpus": 2,
+        "credentials": {
+          "username": "admin",
+          "password": "LabForge!2026"
+        },
+        "vlan": null,
+        "gateway": "10.83.30.1",
+        "start_after": [
+          "siem",
+          "lab-dc"
+        ]
+      },
+      "attack_tags": [
+        {
+          "tactic": "credential_access",
+          "technique": "T1621",
+          "note": "MFA fatigue: repeated push prompts to a social-engineered target"
+        }
+      ]
+    },
+    {
       "id": "operator",
-      "type": "target",
+      "type": "attacker",
       "label": "operator (Kali)",
       "position": {
         "x": 0,
@@ -228,16 +137,27 @@
         "roles": [
           "impacket",
           "crackmapexec",
-          "nmap"
+          "pivot-tools",
+          "domain-ready"
         ],
-        "memory_mb": 1024,
-        "cpus": 1,
+        "memory_mb": 2048,
+        "cpus": 2,
         "credentials": {
-          "username": "kali",
+          "username": "vagrant",
           "password": "kali"
         },
         "vlan": null,
-        "gateway": "10.83.30.1"
+        "gateway": "10.83.30.1",
+        "packs": [
+          {
+            "id": "help-desk-domain-works"
+          }
+        ],
+        "start_after": [
+          "siem",
+          "lab-dc",
+          "idp"
+        ]
       },
       "attack_tags": [
         {
@@ -256,77 +176,45 @@
   "edges": [
     {
       "id": "e1",
-      "source": "wazuh-certgen",
-      "target": "wazuh-indexer",
+      "source": "dc",
+      "target": "siem",
       "protocol": "custom",
-      "port": 9200,
-      "label": "issues TLS certificates"
+      "port": 1514,
+      "label": "Windows and Sysmon logs"
     },
     {
       "id": "e2",
       "source": "idp",
-      "target": "wazuh-manager",
+      "target": "siem",
       "protocol": "custom",
       "port": 1514,
-      "label": "wazuh agent -> manager"
+      "label": "portal logs"
     },
     {
       "id": "e3",
-      "source": "dc",
-      "target": "wazuh-manager",
+      "source": "idp",
+      "target": "dc",
       "protocol": "custom",
-      "port": 1514,
-      "label": "winlogbeat -> manager"
+      "port": 636,
+      "label": "accounts and password resets"
     },
     {
       "id": "e4",
-      "source": "wazuh-manager",
-      "target": "wazuh-indexer",
-      "protocol": "custom",
-      "port": 9200,
-      "label": "alerts indexed"
-    },
-    {
-      "id": "e5",
-      "source": "wazuh-dashboard",
-      "target": "wazuh-indexer",
-      "protocol": "custom",
-      "port": 9200,
-      "label": "dashboard queries"
-    },
-    {
-      "id": "e6",
-      "source": "wazuh-dashboard",
-      "target": "wazuh-manager",
-      "protocol": "custom",
-      "port": 55000,
-      "label": "dashboard -> manager API"
-    },
-    {
-      "id": "e7",
-      "source": "wazuh-secadmin",
-      "target": "wazuh-indexer",
-      "protocol": "custom",
-      "port": 9200,
-      "label": "security init"
-    },
-    {
-      "id": "e8",
       "source": "operator",
       "target": "idp",
       "protocol": "custom",
       "port": 8080,
-      "label": "SSO sign-in after reset"
+      "label": "logs in as the employee"
     },
     {
-      "id": "e9",
+      "id": "e5",
       "source": "operator",
       "target": "dc",
       "protocol": "custom",
       "port": 445,
-      "label": "SMB lateral post-reset"
+      "label": "uses the new password"
     }
   ],
   "experimental": true,
-  "experimental_reason": "Includes Windows machines. We haven't tested the whole lab from build to delete on a clean machine yet. Planned for a later version."
+  "experimental_reason": "Moved to virtual machines with a real domain. It still has to pass the full test on a Windows computer."
 }

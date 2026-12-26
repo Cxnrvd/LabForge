@@ -1,0 +1,7 @@
+<!-- LabForge decoder. Samba's audit line: user|address|share|connect|ok|share. Wazuh's own smbd
+     decoder claims every program whose name starts with smbd, so this one is its child. -->
+<decoder name="smbd-audit-connect">
+  <parent>smbd</parent>
+  <regex type="pcre2">^([^|]+)\|([^|]+)\|([^|]+)\|connect\|ok\|</regex>
+  <order>dstuser, srcip, extra_data</order>
+</decoder>

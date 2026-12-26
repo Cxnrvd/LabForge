@@ -25,6 +25,17 @@ from pathlib import Path
 _ATBM_PATCH_B64 = base64.b64encode(
     (Path(__file__).parent / "assets" / "atbm-kernel-6.1.patch").read_bytes()
 ).decode("ascii")
+
+# Detection rules for the Wazuh server. The first file is shared with the Docker labs.
+_WAZUH_FILES = {
+    "rules/labforge_rules.xml": Path(__file__).parents[1] / "docker_roles" / "wazuh-manager" / "labforge_rules.xml",
+    "rules/labforge_vm_rules.xml": Path(__file__).parent / "assets" / "wazuh_vm_rules.xml",
+    "decoders/labforge_vm_decoders.xml": Path(__file__).parent / "assets" / "wazuh_vm_decoders.xml",
+}
+_WAZUH_INSTALL_FILES = "".join(
+    f"echo '{base64.b64encode(src.read_bytes()).decode()}' | base64 -d > /var/ossec/etc/{dest}\n"
+    for dest, src in _WAZUH_FILES.items()
+)
 _ATBM_COMMIT = "380838e871c793ff4feb19bd584d9508b162b835"
 
 
@@ -112,6 +123,16 @@ CONF=/var/ossec/etc/ossec.conf
 if [ -f "$CONF" ] && ! grep -q "log_format>journald" "$CONF"; then
   sed -i '0,/<\/ossec_config>/{s|</ossec_config>|  <localfile>\n    <log_format>journald</log_format>\n    <location>journald</location>\n  </localfile>\n  <syscheck>\n    <directories realtime="yes" report_changes="yes">/root/.ssh,/home</directories>\n    <directories realtime="yes" report_changes="yes">/etc/passwd,/etc/shadow,/etc/ssh,/etc/rsyslog.conf</directories>\n  </syscheck>\n</ossec_config>|}' "$CONF"
 fi
+# File shares: every new, changed or deleted file, as it happens.
+if [ -f "$CONF" ] && [ -d /srv/shares ] && ! grep -q /srv/shares "$CONF"; then
+  cat >> "$CONF" <<'SHARES'
+<ossec_config>
+  <syscheck>
+    <directories realtime="yes">/srv/shares</directories>
+  </syscheck>
+</ossec_config>
+SHARES
+fi
 systemctl daemon-reload || true
 systemctl enable --now wazuh-agent || true
 systemctl restart wazuh-agent || true
@@ -123,7 +144,10 @@ systemctl restart wazuh-agent || true
         _APT_PREAMBLE + r"""
 apt-get install -y curl
 curl -fsSO https://packages.wazuh.com/4.9/wazuh-install.sh
-bash ./wazuh-install.sh -a -i || echo "[!] Wazuh installer reported non-zero; check /var/log/wazuh-install.log"
+# A second run on the same machine would stop at "already installed".
+if [ ! -d /var/ossec/etc ]; then
+  bash ./wazuh-install.sh -a -i || { tail -n 40 /var/log/wazuh-install.log; echo "ERROR: the Wazuh installer failed"; exit 1; }
+fi
 
 # The installer generates a random dashboard admin password and only ever
 # writes it to wazuh-install-files.tar on this VM — nothing surfaces it
@@ -274,7 +298,11 @@ cat > /var/ossec/etc/rules/local_rules.xml <<'EOF'
   </rule>
 </group>
 EOF
-systemctl restart wazuh-manager || echo "[!] wazuh-manager restart failed — check: /var/ossec/logs/ossec.log"
+""" + _WAZUH_INSTALL_FILES + r"""
+chown wazuh:wazuh /var/ossec/etc/rules/*.xml /var/ossec/etc/decoders/*.xml
+# Show within a minute that a machine stopped sending, not only after ten.
+sed -i 's|<agents_disconnection_time>.*</agents_disconnection_time>|<agents_disconnection_time>1m</agents_disconnection_time>|' /var/ossec/etc/ossec.conf
+systemctl restart wazuh-manager || { tail -n 20 /var/ossec/logs/ossec.log; echo "ERROR: wazuh-manager does not start"; exit 1; }
 """,
     ),
     "splunk": _bash(
@@ -473,8 +501,34 @@ apt-get update -y && apt-get install -y zeek
     # ================================================================= Samba
     "samba": _bash(
         "samba",
-        "Samba file server (no shares pre-configured)",
-        _APT_PREAMBLE + "apt-get install -y samba\nsystemctl enable --now smbd\n",
+        "Samba file server with four small shares, open to the machine's login; every visit is logged",
+        _APT_PREAMBLE + r"""
+apt-get install -y samba samba-vfs-modules
+U={{ node.config.credentials.username | bash_q }}
+P={{ node.config.credentials.password | bash_q }}
+id -u "$U" >/dev/null 2>&1 || useradd -M -s /usr/sbin/nologin "$U"
+printf '%s\n%s\n' "$P" "$P" | smbpasswd -s -a "$U"
+{
+  printf '[global]\n  workgroup = LABFORGE\n  security = user\n  map to guest = never\n'
+  # One log line for each share that somebody opens, with the user, the address and the share.
+  printf '  vfs objects = full_audit\n  full_audit:prefix = %%u|%%I|%%S\n'
+  printf '  full_audit:success = connect\n  full_audit:failure = none\n  full_audit:priority = notice\n'
+  for share in finance hr projects backups; do
+    printf '[%s]\n  path = /srv/shares/%s\n  valid users = %s\n  read only = no\n' "$share" "$share" "$U"
+  done
+} > /etc/samba/smb.conf
+for share in finance hr projects backups; do
+  mkdir -p "/srv/shares/$share"
+  for n in 1 2 3 4 5 6 7 8; do
+    f="/srv/shares/$share/$share-$n.txt"
+    [ -e "$f" ] || printf 'Made-up document %s of the %s share.\n' "$n" "$share" > "$f"
+  done
+done
+chown -R "$U" /srv/shares
+testparm -s >/dev/null
+systemctl enable smbd
+systemctl restart smbd
+""",
     ),
 
     # =================================================================== ICS
@@ -701,6 +755,15 @@ apt-get install -y john wordlists
 [ -s /usr/share/wordlists/rockyou.txt ] || gunzip -k /usr/share/wordlists/rockyou.txt.gz
 """,
     ),
+    "pivot-tools": _bash(
+        "pivot-tools",
+        "nmap, sshpass and proxychains, to work through a machine that was broken into",
+        _APT_PREAMBLE + r"""
+apt-get install -y nmap sshpass proxychains4 smbclient curl
+printf 'strict_chain\nquiet_mode\ntcp_read_time_out 15000\ntcp_connect_time_out 8000\n[ProxyList]\nsocks5 127.0.0.1 1080\n' \
+  > /etc/proxychains-lab.conf
+""",
+    ),
     "domain-ready": _bash(
         "domain-ready",
         "Waits until the lab's domain, its accounts and its joined computers accept logins",
@@ -725,6 +788,12 @@ wait_login() {
 wait_login {{ dc.config.ip | bash_q }} {{ dc.config.credentials.username | bash_q }} {{ dc.config.credentials.password | bash_q }}
 {% if "weak-ad-accounts" in dc.config.roles %}
 wait_login {{ dc.config.ip | bash_q }} it-admin Football1
+{% endif %}
+{% if "help-desk-accounts" in dc.config.roles %}
+wait_login {{ dc.config.ip | bash_q }} liam.cho Winter-Coat-41
+{% endif %}
+{% if "affiliate-accounts" in dc.config.roles %}
+wait_login {{ dc.config.ip | bash_q }} svc-vpn 'VpnBind!2024'
 {% endif %}
 {% endfor %}
 {% for pc in pcs if "domain-joined" in pc.config.roles %}
@@ -790,16 +859,123 @@ systemctl enable --now nftables || true
     ),
 
     # ============================================================ Auth / IAM
+    "ssh-victim": _bash(
+        "ssh-victim",
+        "SSH server with a weak administrator login; stands in for a VPN appliance",
+        _APT_PREAMBLE + r"""
+{% set dcs = (topology.nodes | selectattr("type.value", "equalto", "domain_controller") | list) %}
+apt-get install -y openssh-server sudo
+U={{ node.config.credentials.username | bash_q }}
+id -u "$U" >/dev/null 2>&1 || useradd -m -s /bin/bash "$U"
+printf '%s:%s\n' "$U" {{ node.config.credentials.password | bash_q }} | chpasswd
+usermod -aG sudo "$U"
+# The first value wins in sshd, so this file has to sort before the ones of the image.
+printf 'PasswordAuthentication yes\nPermitRootLogin no\n' > /etc/ssh/sshd_config.d/00-labforge.conf
+systemctl enable ssh
+systemctl restart ssh
+{% for dc in dcs if "affiliate-accounts" in dc.config.roles %}
+# How a real appliance checks its users against the domain: with a stored login of its own.
+install -d -m 755 /opt/vpn
+cat > /opt/vpn/ldap.conf <<'VPN'
+# VPN appliance: user lookup in the company domain
+server   = {{ dc.config.ip }}
+domain   = labforge.local
+bind_user = svc-vpn
+bind_password = VpnBind!2024
+VPN
+{% endfor %}
+""",
+    ),
     "keycloak": _bash(
         "keycloak",
-        "Keycloak via the official quickstart Docker compose",
+        "Keycloak as a service, with a staff portal that uses the accounts of the lab's domain",
         _APT_PREAMBLE + r"""
 apt-get install -y openjdk-17-jre-headless curl
 KC_VER="25.0.4"
 cd /opt && curl -fsSLO "https://github.com/keycloak/keycloak/releases/download/${KC_VER}/keycloak-${KC_VER}.zip"
 apt-get install -y unzip
-unzip -q "keycloak-${KC_VER}.zip" || true
-ln -sf "/opt/keycloak-${KC_VER}" /opt/keycloak
+[ -d "keycloak-${KC_VER}" ] || unzip -q "keycloak-${KC_VER}.zip"
+ln -sfn "/opt/keycloak-${KC_VER}" /opt/keycloak
+{% set dcs = (topology.nodes | selectattr("type.value", "equalto", "domain_controller") | list) %}
+{% set dc = (dcs | first) if dcs and "help-desk-accounts" in dcs[0].config.roles else none %}
+TRUST=""
+{% if dc %}
+DC_IP={{ dc.config.ip | bash_q }}
+DC_FQDN={{ (dc.config.hostname | lower) | bash_q }}.labforge.local
+grep -q "$DC_FQDN" /etc/hosts || echo "$DC_IP $DC_FQDN" >> /etc/hosts
+# The domain controller restarts to become one and then makes its certificate. Password changes only
+# work over an encrypted connection, so wait for that.
+for _ in $(seq 1 120); do
+  if timeout 10 openssl s_client -connect "$DC_FQDN:636" -servername "$DC_FQDN" </dev/null 2>/dev/null \
+      | openssl x509 -outform PEM > /tmp/dc.pem 2>/dev/null && [ -s /tmp/dc.pem ]; then break; fi
+  sleep 10
+done
+[ -s /tmp/dc.pem ] || { echo "ERROR: no encrypted LDAP on $DC_FQDN after 20 minutes"; exit 1; }
+install -m 644 /tmp/dc.pem /opt/keycloak/conf/dc.pem
+TRUST="--truststore-paths=/opt/keycloak/conf/dc.pem"
+{% endif %}
+KC_USER={{ node.config.credentials.username | bash_q }}
+KC_PASS={{ node.config.credentials.password | bash_q }}
+id -u keycloak >/dev/null 2>&1 || useradd -r -d /opt/keycloak -s /usr/sbin/nologin keycloak
+chown -R keycloak: "/opt/keycloak-${KC_VER}"
+printf 'KEYCLOAK_ADMIN=%s\nKEYCLOAK_ADMIN_PASSWORD="%s"\n' "$KC_USER" "$KC_PASS" > /etc/keycloak.env
+chmod 600 /etc/keycloak.env
+cat > /etc/systemd/system/keycloak.service <<UNIT
+[Unit]
+Description=Keycloak
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=keycloak
+EnvironmentFile=/etc/keycloak.env
+ExecStart=/opt/keycloak/bin/kc.sh start-dev --spi-events-listener-jboss-logging-success-level=info $TRUST
+SyslogIdentifier=keycloak
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+systemctl daemon-reload
+systemctl enable keycloak
+systemctl restart keycloak
+for _ in $(seq 1 60); do
+  curl -sf -o /dev/null http://127.0.0.1:8080/realms/master && break
+  sleep 5
+done
+curl -sf -o /dev/null http://127.0.0.1:8080/realms/master || { journalctl -u keycloak -n 40 --no-pager; exit 1; }
+
+kc() { /opt/keycloak/bin/kcadm.sh "$@" --config /root/.kcadm.config; }
+kc config credentials --server http://127.0.0.1:8080 --realm master --user "$KC_USER" --password "$KC_PASS"
+if ! kc get realms/labforge >/dev/null 2>&1; then
+  kc create realms -s realm=labforge -s enabled=true -s displayName='Staff portal'
+  kc create clients -r labforge -s clientId=portal -s publicClient=true -s directAccessGrantsEnabled=true
+{% if dc %}
+  # The staff accounts come from the domain, and a new password set here is written back to it.
+  kc create components -r labforge -s name=domain -s providerId=ldap \
+    -s providerType=org.keycloak.storage.UserStorageProvider \
+    -s 'config.vendor=["ad"]' -s 'config.editMode=["WRITABLE"]' -s 'config.enabled=["true"]' \
+    -s 'config.importEnabled=["true"]' -s 'config.syncRegistrations=["false"]' -s 'config.priority=["0"]' \
+    -s "config.connectionUrl=[\"ldaps://$DC_FQDN:636\"]" -s 'config.authType=["simple"]' \
+    -s 'config.bindDn=["svc-keycloak@labforge.local"]' -s 'config.bindCredential=["KcBind!2025"]' \
+    -s 'config.usersDn=["CN=Users,DC=labforge,DC=local"]' -s 'config.searchScope=["1"]' \
+    -s 'config.usernameLDAPAttribute=["sAMAccountName"]' -s 'config.rdnLDAPAttribute=["cn"]' \
+    -s 'config.uuidLDAPAttribute=["objectGUID"]' \
+    -s 'config.userObjectClasses=["person, organizationalPerson, user"]' \
+    -s 'config.customUserSearchFilter=["(department=Staff)"]'
+{% endif %}
+fi
+{% if dc %}
+# Proof that the portal really asks the domain.
+for _ in $(seq 1 30); do
+  curl -sf -o /dev/null http://127.0.0.1:8080/realms/labforge/protocol/openid-connect/token \
+    -d grant_type=password -d client_id=portal -d username=liam.cho --data-urlencode 'password=Winter-Coat-41' && exit 0
+  sleep 10
+done
+journalctl -u keycloak -n 40 --no-pager
+echo "ERROR: a domain user cannot log in to the staff portal"
+exit 1
+{% endif %}
 """,
     ),
     "vault": _bash(
@@ -1902,15 +2078,35 @@ Get-NetFirewallRule -Group "@FirewallAPI.dll,-28502" | Set-NetFirewallRule -Enab
     ),
     "wazuh": _pwsh(
         "wazuh",
-        "Wazuh agent (Windows)",
+        "Wazuh agent (Windows): sends the Windows, Sysmon and PowerShell logs to the lab's Wazuh",
         r"""
 $msi = "$env:TEMP\wazuh-agent.msi"
 if (-not (Get-Service -Name WazuhSvc -ErrorAction SilentlyContinue)) {
+    # The progress bar makes large downloads many times slower in Windows PowerShell.
+    $ProgressPreference = "SilentlyContinue"
     Invoke-WebRequest -Uri "https://packages.wazuh.com/4.x/windows/wazuh-agent-4.9.0-1.msi" -OutFile $msi
     $managerIp = {{ endpoints.wazuh_manager_ip | default('127.0.0.1') | ps_q }}
-    Start-Process msiexec.exe -Wait -ArgumentList "/i $msi /q WAZUH_MANAGER=`"$managerIp`""
-    Start-Service WazuhSvc
+    $p = Start-Process msiexec.exe -Wait -PassThru -ArgumentList "/i `"$msi`" /q WAZUH_MANAGER=`"$managerIp`""
+    if ($p.ExitCode -ne 0 -and $p.ExitCode -ne 3010) { throw "wazuh agent setup ended with code $($p.ExitCode)" }
 }
+# Out of the box the agent reads only the Application, Security and System logs.
+$conf = "${env:ProgramFiles(x86)}\ossec-agent\ossec.conf"
+if (-not (Select-String -Quiet -SimpleMatch "Sysmon/Operational" $conf)) {
+    @'
+
+<ossec_config>
+  <localfile>
+    <location>Microsoft-Windows-Sysmon/Operational</location>
+    <log_format>eventchannel</log_format>
+  </localfile>
+  <localfile>
+    <location>Microsoft-Windows-PowerShell/Operational</location>
+    <log_format>eventchannel</log_format>
+  </localfile>
+</ossec_config>
+'@ | Add-Content -Encoding ASCII $conf
+}
+Restart-Service WazuhSvc -ErrorAction Stop
 """,
     ),
     "rapidscada": _pwsh(
@@ -2122,6 +2318,72 @@ try {
     $missing += "weak-ad-accounts"
 }
 {% endif %}
+{% if "help-desk-accounts" in node.config.roles %}
+
+# help-desk-accounts: two employees, a finance share, and the login that the staff portal uses.
+try {
+    foreach ($s in @(@("mia.hart", "Autumn-Leaf-77", "Mia", "Hart"), @("liam.cho", "Winter-Coat-41", "Liam", "Cho"))) {
+        if (-not (Get-ADUser -Filter "SamAccountName -eq '$($s[0])'")) {
+            New-ADUser -Name $s[0] -SamAccountName $s[0] -UserPrincipalName ($s[0] + "@labforge.local") `
+                -GivenName $s[2] -Surname $s[3] -DisplayName ($s[2] + " " + $s[3]) -EmailAddress ($s[0] + "@labforge.local") `
+                -Department "Staff" -Enabled $true -PasswordNeverExpires $true `
+                -AccountPassword (ConvertTo-SecureString $s[1] -AsPlainText -Force) -ErrorAction Stop
+        }
+    }
+    if (-not (Get-ADUser -Filter "SamAccountName -eq 'svc-keycloak'")) {
+        New-ADUser -Name "svc-keycloak" -SamAccountName "svc-keycloak" -UserPrincipalName "svc-keycloak@labforge.local" `
+            -Description "Staff portal: reads accounts and resets passwords" -Enabled $true -PasswordNeverExpires $true `
+            -AccountPassword (ConvertTo-SecureString "KcBind!2025" -AsPlainText -Force) -ErrorAction Stop
+    }
+    Add-ADGroupMember -Identity "Account Operators" -Members "svc-keycloak" -ErrorAction Stop
+
+    New-Item -ItemType Directory -Force C:\Shares\Finance | Out-Null
+    "name,salary`r`nMia Hart,41000`r`nLiam Cho,43500`r`n(made-up numbers)" | Set-Content -Encoding ASCII C:\Shares\Finance\salaries.csv
+    if (-not (Get-SmbShare -Name Finance -ErrorAction SilentlyContinue)) {
+        New-SmbShare -Name Finance -Path C:\Shares\Finance -ReadAccess "LABFORGE\Domain Users" -ErrorAction Stop | Out-Null
+    }
+
+    # Active Directory accepts password changes only over an encrypted connection, and it needs a
+    # certificate for that, which the domain controller itself has to trust.
+    $fqdn = $env:COMPUTERNAME.ToLower() + ".labforge.local"
+    if (-not (Get-ChildItem Cert:\LocalMachine\My | Where-Object { $_.Subject -eq "CN=$fqdn" })) {
+        $cert = New-SelfSignedCertificate -DnsName $fqdn -CertStoreLocation Cert:\LocalMachine\My `
+            -Provider "Microsoft RSA SChannel Cryptographic Provider" -KeySpec KeyExchange `
+            -NotAfter (Get-Date).AddYears(10) -ErrorAction Stop
+        $root = New-Object System.Security.Cryptography.X509Certificates.X509Store("Root", "LocalMachine")
+        $root.Open("ReadWrite"); $root.Add($cert); $root.Close()
+        # Tells the directory service to look for its certificate again.
+        $dse = [ADSI]"LDAP://localhost/rootDSE"
+        $dse.Put("renewServerCertificate", 1)
+        $dse.SetInfo()
+    }
+} catch {
+    Write-Host ("[!] ad-stage2: help-desk-accounts failed: " + $_)
+    $missing += "help-desk-accounts"
+}
+{% endif %}
+{% if "affiliate-accounts" in node.config.roles %}
+
+# affiliate-accounts: the VPN's login has far too many rights, and a script holds a password.
+try {
+    if (-not (Get-ADUser -Filter "SamAccountName -eq 'svc-vpn'")) {
+        New-ADUser -Name "svc-vpn" -SamAccountName "svc-vpn" -UserPrincipalName "svc-vpn@labforge.local" `
+            -Description "VPN appliance, user lookup" -Enabled $true -PasswordNeverExpires $true `
+            -AccountPassword (ConvertTo-SecureString "VpnBind!2024" -AsPlainText -Force) -ErrorAction Stop
+    }
+    Add-ADGroupMember -Identity "Domain Admins" -Members "svc-vpn" -ErrorAction Stop
+{% for fs in topology.nodes if "samba" in fs.config.roles %}
+    New-Item -ItemType Directory -Force C:\Scripts | Out-Null
+    "rem nightly copy to the file server`r`nnet use \\{{ fs.config.ip }}\backups /user:{{ fs.config.credentials.username }} {{ fs.config.credentials.password }}`r`nrobocopy C:\Data \\{{ fs.config.ip }}\backups /mir" |
+        Set-Content -Encoding ASCII C:\Scripts\backup.cmd
+{% endfor %}
+    # Record who reads the directory's protected data ("Directory Service Access", in any language).
+    auditpol /set /subcategory:"{0CCE923B-69AE-11D9-BED3-505054503030}" /success:enable | Out-Null
+} catch {
+    Write-Host ("[!] ad-stage2: affiliate-accounts failed: " + $_)
+    $missing += "affiliate-accounts"
+}
+{% endif %}
 if ($missing.Count -gt 0) {
     Write-Host ("[!] ad-stage2: missing users after creation: " + ($missing -join ', ') + "; leaving flag off.")
     Unregister-ScheduledTask -TaskName "LabForgeADStage2" -Confirm:$false
@@ -2222,6 +2484,16 @@ Stop-Transcript | Out-Null
     shutdown /r /t 30 /c "LabForge: AD DS promotion complete; rebooting to activate."
 }
 """,
+    ),
+    "help-desk-accounts": _pwsh(
+        "help-desk-accounts",
+        "Marker (AD-Domain-Services creates two employees, a finance share and the portal's login)",
+        '# help-desk-accounts: created by the AD-Domain-Services stage that runs after the restart.' + "\n",
+    ),
+    "affiliate-accounts": _pwsh(
+        "affiliate-accounts",
+        "Marker (AD-Domain-Services creates the VPN's login, with too many rights)",
+        '# affiliate-accounts: created by the AD-Domain-Services stage that runs after the restart.' + "\n",
     ),
     "weak-ad-accounts": _pwsh(
         "weak-ad-accounts",

@@ -209,15 +209,15 @@ Loaded from `packages/schema/templates/`.
 Every other template ships as **experimental**: it may build, but no automatic check yet confirms it works as intended on a clean machine. The gallery shows an "Experimental" badge on each; building isn't blocked, but a failed or partial result is a finding, not a regression.
 
 - `account-compromise-chain` — SSH victim + Wazuh SIEM; end-to-end account compromise detection with Atomic Red Team coverage (~6 GB, Docker-only)
-- `edge-breach-to-ransom` — Kali -> weak VPN appliance -> AD DC -> ESXi-style file server, Wazuh SIEM watching the full chain; 2026 edge-first ransomware ingress pattern (~10 GB, Docker-only)
-- `identity-compromise-help-desk` — Scattered-Spider-shaped: Keycloak IdP + AD DC under a Wazuh SIEM; help-desk reset and MFA-bypass drills (~10 GB, Docker-only)
+- `edge-breach-to-ransom` — weak VPN machine -> Windows domain controller -> file server, with Wazuh watching each stage, in VMware (~12 GB)
+- `identity-compromise-help-desk` — a help desk password reset in Keycloak that opens a real Windows domain, with Wazuh watching, in VMware (~13 GB)
 - `k8s-attack-range` — Single-node k3s + Kubernetes Goat (22 scenarios) + Falco runtime detector + Kali (~4 GB, Docker-only)
 - `basic-ad` — DC + 2 Windows 10 workstations + Kali attacker, with weak accounts to attack, in VMware (~10 GB)
 - `cve-lab-log4shell` — Apache + Log4j 2.14 + Kali, Docker-only (~4 GB)
 - `dfir-lab` — Windows 10 with Sysmon, a Splunk server that receives its logs, and Kali, in VMware (~10 GB)
 - `llm-red-team-range` — shop chatbot on a local model, prompt injection, Wazuh alerts, in Docker (~9 GB, no API key)
 - `malware-triage-lab` — isolated analysis container + fake-internet sandbox, Docker-only (~1 GB)
-- `qilin-affiliate-replay` — Qilin-shaped affiliate intrusion: Kali -> AD DC -> ESXi-style file server, Wazuh SIEM watching the whole chain (~10 GB, Docker-only)
+- `qilin-affiliate-replay` — VPN login, credential theft, share discovery and mass file changes shaped like a Qilin attack, one Wazuh alert per stage, in VMware (~12 GB)
 - `ransomware-intrusion-lab` — Elastic/Kibana SIEM hunt over a synthetic double-extortion intrusion, plus 2 real Windows victims, Docker-only (~10 GB)
 - `ransomware-intrusion-linux-lab` — same hunt, Linux-only fallback with no Windows guests, Docker-only (~3 GB)
 - `red-team-range` — DMZ + AD + firewall, full kill-chain practice (~15 GB)

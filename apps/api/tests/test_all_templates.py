@@ -27,7 +27,7 @@ TEMPLATE_IDS = [t.id for t in TEMPLATES]
 # installer that already existed under a slightly different name.
 DOCKER_ONLY_ROLES = {
     "log-replay", "analyst-workstation", "malware-analysis", "fakenet", "log4shell-target",
-    "ssh-victim", "wazuh-indexer", "wazuh-manager", "wazuh-dashboard", "wazuh-certgen", "wazuh-secadmin",
+    "wazuh-indexer", "wazuh-dashboard", "wazuh-certgen", "wazuh-secadmin",
     # k8s-attack-range: these only exist as container roles, not as Vagrant installers.
     "k3s", "falco", "kubernetes-goat",
     # Caldera is a docker-only server role (image-based).
@@ -38,8 +38,8 @@ DOCKER_ONLY_ROLES = {
     "wan-router", "branch-workstation", "branch-fileserver",
     # Factory lab: the same separate networks, with a firewall between them.
     "zone-firewall", "openplc-boiler", "openplc-conveyor", "fuxa-hmi", "test-camera", "eng-workstation",
-    # Splunk and Zeek are container-only roles (images); no curated Vagrant installer.
-    "splunk-enterprise", "splunk-forwarder", "zeek",
+    # The Splunk shipper and Zeek are container-only roles (images); no curated Vagrant installer.
+    "splunk-forwarder", "zeek",
     # Elastic Agent sidecar: Docker image only.
     "elastic-agent",
     # Orion stand-in is a container-only teaching role.

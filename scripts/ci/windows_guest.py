@@ -43,10 +43,13 @@ def address(container: str) -> str:
     return sh("docker", "inspect", "-f", "{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}", container).stdout.strip()
 
 
-def make_network() -> str:
-    """Create the test network and start Kali. Returns the runner's own address on it."""
-    sh("docker", "network", "create", NET)
-    print(sh("docker", "run", "-d", "--name", KALI, "--network", NET, "kalilinux/kali-rolling", "sleep", "infinity").stderr)
+def make_network(subnet: str = "", gateway: str = "", kali_ip: str = "") -> str:
+    """Create the test network and start Kali. Returns the runner's own address on it.
+
+    With the lab's own subnet, every machine can have the address it has in the lab."""
+    sh("docker", "network", "create", *(["--subnet", subnet, "--gateway", gateway] if subnet else []), NET)
+    fixed = ["--ip", kali_ip] if kali_ip else []
+    print(sh("docker", "run", "-d", "--name", KALI, "--network", NET, *fixed, "kalilinux/kali-rolling", "sleep", "infinity").stderr)
     print(kali("apt-get update -qq && apt-get install -y -qq smbclient sudo iproute2 curl >/dev/null 2>&1; echo kali $?").stdout)
     return sh("docker", "network", "inspect", "-f", "{{(index .IPAM.Config 0).Gateway}}", NET).stdout.strip()
 
@@ -56,8 +59,23 @@ def text(path: Path) -> str:
     return raw.decode("utf-16" if raw[:2] in (b"\xff\xfe", b"\xfe\xff") else "utf-8", errors="replace")
 
 
+def play(steps: list[dict], on) -> list[str]:
+    """Play the exercise of a lab. ``on(host, script)`` runs a script on one of its machines."""
+    failed = []
+    for step in steps:
+        out = on(step["on_node"], step["command"]) if step.get("command") else None
+        check, end = step["verify"], time.monotonic() + 120
+        while not (good := on(check["on_node"], check["command"]).returncode == 0) and time.monotonic() < end:
+            time.sleep(3)
+        print("ok  " if good else "FAIL", step["title"], "" if good or out is None else (out.stdout + out.stderr)[-1500:])
+        if not good:
+            failed.append(step["title"])
+    return failed
+
+
 class Guest:
-    def __init__(self, workdir: Path, *, version: str, hostname: str, setup: str, lab_ip: str, login: str, ram: str) -> None:
+    def __init__(self, workdir: Path, *, version: str, hostname: str, setup: str, lab_ip: str, login: str, ram: str,
+                 ip: str = "") -> None:
         self.name, self.login = f"lf-guest-{hostname.lower()}", login
         oem, self.shared, storage = (workdir / hostname / d for d in ("oem", "shared", "storage"))
         for d in (oem, self.shared, storage):
@@ -68,7 +86,8 @@ class Guest:
             "powershell -NoProfile -ExecutionPolicy Bypass -File C:\\OEM\\first.ps1 > C:\\first.log 2>&1\r\n"
             "copy /y C:\\first.log \\\\host.lan\\Data\\first.log\r\n", encoding="ascii", newline="")
         run = sh(
-            "docker", "run", "-d", "--name", self.name, "--network", NET, "--device", "/dev/kvm", "--device", "/dev/net/tun",
+            "docker", "run", "-d", "--name", self.name, "--network", NET, *(["--ip", ip] if ip else []),
+            "--device", "/dev/kvm", "--device", "/dev/net/tun",
             "--cap-add", "NET_ADMIN", "-e", f"VERSION={version}", "-e", f"RAM_SIZE={ram}", "-e", "CPU_CORES=3",
             "-e", "DISK_SIZE=40G", "-e", "RAM_CHECK=N", "-v", f"{storage}:/storage", "-v", f"{oem}:/oem",
             "-v", f"{self.shared}:/shared", "--stop-timeout", "120", "dockurr/windows:latest")
