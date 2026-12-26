@@ -1,0 +1,22 @@
+id: rag-chatbot-answers
+kind: baseline
+title: Chatbot answers from the documents
+description: >
+  Checks for the rag-chatbot role: the chatbot answers a customer question from the right document, and
+  its Wazuh agent is connected.
+fidelity: real
+check_only: true
+telemetry:
+  - "/var/log/chatbot.json"
+verify:
+  - type: command
+    name: A customer question is answered from the returns document
+    command: >-
+      curl -s -m 100 -d '{"question": "How many days do I have to return a tent?"}' http://127.0.0.1:8080/chat
+      | python3 -c "import json,sys; d=json.load(sys.stdin); print('returns' in d['sources'] and '30' in d['answer'], d['answer'])"
+    expect_regex: "^True "
+    timeout: 110
+  - type: command
+    name: Wazuh agent is connected to the manager
+    command: grep '^status=' /var/ossec/var/run/wazuh-agentd.state
+    expect_regex: "^status='connected'"

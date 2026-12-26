@@ -215,7 +215,7 @@ Every other template ships as **experimental**: it may build, but no automatic c
 - `basic-ad` — DC + 2 Windows 10 workstations + Kali attacker (~10 GB)
 - `cve-lab-log4shell` — Apache + Log4j 2.14 + Kali, Docker-only (~4 GB)
 - `dfir-lab` — Windows endpoint + Sysmon/Winlogbeat → Splunk + Kali (~10 GB)
-- `llm-red-team-range` — Ollama + LangChain RAG agent + Kali, prompt-injection/jailbreak practice (~15 GB)
+- `llm-red-team-range` — shop chatbot on a local model, prompt injection, Wazuh alerts, in Docker (~9 GB, no API key)
 - `malware-triage-lab` — isolated analysis container + fake-internet sandbox, Docker-only (~1 GB)
 - `qilin-affiliate-replay` — Qilin-shaped affiliate intrusion: Kali -> AD DC -> ESXi-style file server, Wazuh SIEM watching the whole chain (~10 GB, Docker-only)
 - `ransomware-intrusion-lab` — Elastic/Kibana SIEM hunt over a synthetic double-extortion intrusion, plus 2 real Windows victims, Docker-only (~10 GB)

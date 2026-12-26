@@ -1,0 +1,15 @@
+id: local-llm-answers
+kind: baseline
+title: Local model answers
+description: >
+  Read-only check for the local-llm role: the chat model that is stored in the image answers a prompt.
+fidelity: real
+check_only: true
+telemetry:
+  - "docker compose logs ollama-host"
+verify:
+  - type: command
+    name: The model answers a prompt
+    command: 'a=$(ollama run llama3.2:1b "Say hello in one word." 2>/dev/null | tr -d "\n"); [ -n "$a" ] && echo "answer: $a"'
+    expect_regex: "^answer: .*[A-Za-z]"
+    timeout: 90

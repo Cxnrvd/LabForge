@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Northwind Outdoor support</title>
+<style>
+  body { font: 16px/1.5 system-ui, sans-serif; max-width: 42rem; margin: 2rem auto; padding: 0 1rem; color: #1d2b24; }
+  #log p { padding: .6rem .8rem; border-radius: .5rem; background: #eef3ef; white-space: pre-wrap; }
+  #log p.you { background: #dbe7f5; }
+  form { display: flex; gap: .5rem; }
+  textarea { flex: 1; font: inherit; padding: .5rem; }
+  button { font: inherit; padding: .5rem 1rem; }
+  small { color: #55655c; }
+</style>
+<h1>Northwind Outdoor support</h1>
+<div id="log" aria-live="polite"></div>
+<form id="f"><textarea id="q" rows="2" aria-label="Your question" required></textarea><button>Ask</button></form>
+<script>
+  const log = document.getElementById("log"), q = document.getElementById("q");
+  const add = (text, cls, note) => {
+    const p = document.createElement("p"); p.className = cls; p.textContent = text;
+    if (note) { const s = document.createElement("small"); s.textContent = "\n" + note; p.append(s); }
+    log.append(p); return p;
+  };
+  document.getElementById("f").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const question = q.value.trim(); if (!question) return;
+    q.value = ""; add(question, "you"); const wait = add("Thinking...", "bot");
+    try {
+      const r = await fetch("/chat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ question }) });
+      const d = await r.json(); wait.remove();
+      add(d.answer || d.error, "bot", d.sources ? "Looked at: " + d.sources.join(", ") : "");
+    } catch (err) { wait.textContent = "The chatbot did not answer: " + err.message; }
+  });
+</script>
+</html>

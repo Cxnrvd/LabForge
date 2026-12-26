@@ -1,0 +1,17 @@
+id: qdrant-has-documents
+kind: baseline
+title: Document store holds the company documents
+description: >
+  Read-only check for the qdrant role in the chatbot lab: the collection that the chatbot fills has all six documents.
+fidelity: real
+check_only: true
+telemetry:
+  - "Qdrant dashboard on port 6333"
+verify:
+  - type: command
+    name: Six documents are stored
+    command: >-
+      bash -c 'exec 3<>/dev/tcp/127.0.0.1/6333;
+      printf "GET /collections/documents HTTP/1.0\r\n\r\n" >&3; timeout 5 cat <&3'
+    expect_regex: '"points_count":6[,}]'
+    timeout: 15

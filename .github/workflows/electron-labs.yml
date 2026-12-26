@@ -45,6 +45,7 @@ jobs:
           - k8s-attack-range
           - frr-smoke-lab
           - wan-sim
+          - llm-red-team-range
           - network-standin-smoke-lab
           - caldera-lite-smoke-lab
     steps:

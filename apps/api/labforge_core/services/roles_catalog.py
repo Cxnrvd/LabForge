@@ -17,7 +17,7 @@ _CATEGORY_IDS = {
     "OT": "openplc modbus-tcp modbus-master rapidscada mqtt siemens-simatic schneider-modicon rockwell-allenbradley mediamtx rtsp-server motion hikvision dahua",
     "Identity": "AD-Domain-Services domain-joined keycloak vault freeradius samba office rdp",
     "Network": "pfsense opnsense pfsense-emulator frr wan-router branch-workstation branch-fileserver iptables openwrt hostapd hostapd-second wifi-client DNS external",
-    "AI": "ollama openai anthropic huggingface langchain pytorch vllm ai-jailbreak-detector",
+    "AI": "ollama openai anthropic huggingface langchain pytorch vllm ai-jailbreak-detector local-llm rag-chatbot qdrant",
 }
 _CATEGORY = {rid: cat for cat, ids in _CATEGORY_IDS.items() for rid in ids.split()}
 

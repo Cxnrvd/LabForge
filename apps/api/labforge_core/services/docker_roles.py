@@ -1085,6 +1085,37 @@ _ROLES: tuple[DockerRole, ...] = (
         note="Teaching C2 stand-in for walkthroughs. Benign; logs every request to "
              "/var/log/c2.log in the container. The victim beacons to this service name.",
     ),
+    # The AI chatbot lab: a local model, a vector database and a shop chatbot on top of both.
+    DockerRole(
+        "local-llm",
+        build_dir="local-llm",
+        ports=(11434,),
+        publish_to_host=False,
+        healthcheck=_hc("ollama list | grep -q '^llama3.2:1b'", start=5),
+        note="Ollama with llama3.2:1b and all-minilm inside the image (about 1.4 GB of models, "
+             "downloaded once). Runs on the processor, no graphics card or API key needed.",
+    ),
+    DockerRole(
+        "qdrant",
+        image="qdrant/qdrant:v1.15.5",
+        ports=(6333,),
+        healthcheck=_hc("bash -c 'exec 3<>/dev/tcp/127.0.0.1/6333'", start=3),
+        note="Qdrant vector database. Dashboard at http://<host>:6333/dashboard.",
+    ),
+    DockerRole(
+        "rag-chatbot",
+        build_dir="rag-chatbot",
+        environment={
+            "LLM_URL": "http://{peer:local-llm}:11434",
+            "VECTOR_URL": "http://{peer:qdrant}:6333",
+            "WAZUH_MANAGER_IP": "{peer_ip:wazuh-manager}",
+        },
+        ports=(8080,),
+        healthcheck=_hc("curl -fsS http://127.0.0.1:8080/healthz", start=20, retries=60),
+        depends_on=("local-llm", "qdrant", "wazuh-manager"),
+        note="Shop support chatbot at http://<host>:8080, weak to prompt injection on purpose. "
+             "Every chat is logged and sent to Wazuh.",
+    ),
     DockerRole(
         "fakenet",
         build_dir="fakenet",

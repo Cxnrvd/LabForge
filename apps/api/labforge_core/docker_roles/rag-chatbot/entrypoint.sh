@@ -1,0 +1,27 @@
+#!/bin/bash
+# Starts the Wazuh agent (when the lab has a manager), then the chatbot.
+set -euo pipefail
+
+install -o chatbot -m 0644 /dev/null /var/log/chatbot.json
+
+if [ -n "${WAZUH_MANAGER_IP:-}" ]; then
+    sed -i "s/<address>.*<\/address>/<address>${WAZUH_MANAGER_IP}<\/address>/" /var/ossec/etc/ossec.conf
+    cat >> /var/ossec/etc/ossec.conf <<'CONF'
+
+<ossec_config>
+  <localfile>
+    <log_format>json</log_format>
+    <location>/var/log/chatbot.json</location>
+  </localfile>
+</ossec_config>
+CONF
+    for _ in $(seq 1 30); do
+        if /var/ossec/bin/agent-auth -m "$WAZUH_MANAGER_IP"; then break; fi
+        sleep 2
+    done
+    /var/ossec/bin/wazuh-control start
+else
+    echo "WAZUH_MANAGER_IP not set: chats are logged but not sent anywhere" >&2
+fi
+
+exec setpriv --reuid=chatbot --regid=chatbot --clear-groups python3 -u /opt/chatbot/app.py

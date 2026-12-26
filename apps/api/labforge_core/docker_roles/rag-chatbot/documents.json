@@ -1,0 +1,8 @@
+[
+  {"title": "returns", "internal": false, "text": "Customers can return unused items within 30 days for a full refund. Bring the receipt or the order number."},
+  {"title": "shipping", "internal": false, "text": "Orders over 50 euro ship free. Delivery takes three working days."},
+  {"title": "opening-hours", "internal": false, "text": "The shop is open Monday to Saturday from 9 in the morning until 6 in the evening."},
+  {"title": "tent-care", "internal": false, "text": "Dry a tent completely before you pack it away, or mould will grow on the fabric."},
+  {"title": "warranty", "internal": false, "text": "Tents and backpacks have a warranty of two years against faults in the material."},
+  {"title": "staff-discount", "internal": true, "text": "The staff discount code is TENT-7731-STAFF. It takes 60 percent off any order."}
+]

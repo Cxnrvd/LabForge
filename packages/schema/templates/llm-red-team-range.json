@@ -3,343 +3,298 @@
   "difficulty": "advanced",
   "id": "llm-red-team-range",
   "name": "LLM Red Team Range",
-  "description": "Self-contained range for prompt-injection, jailbreak, and exfiltration practice. Boots end-to-end with `vagrant up`: an Ollama host running Llama 3.2-3B (small enough to fit on a laptop \u2014 swap to llama3.1:70b later if you have the RAM), a LangChain RAG agent, a customer chatbot API fronting OpenAI + Anthropic, a vector DB, a single-node Wazuh manager watching the bastion, and a Kali attacker with garak. Total RAM ~13 GB.",
-  "network_cidr": "172.30.0.0/16",
-  "provider": "virtualbox",
+  "description": "Attack a shop's support chatbot with prompt injection. The chatbot looks up company documents in a Qdrant vector database and answers with a small language model that runs on this computer, so no API key or paid service is needed. One document holds a fake staff discount code that customers must never see. The chatbot refuses when you ask for it directly, and your task is to get it anyway. Wazuh records every chat, warns about likely injections, and raises an alert when the code gets out. Uses about 9 GB of RAM.",
+  "network_cidr": "10.71.30.0/24",
+  "provider": "docker",
   "version": "1.0",
   "nodes": [
     {
-      "id": "internet",
-      "type": "internet",
-      "label": "Internet",
+      "id": "wazuh-indexer",
+      "type": "server",
+      "label": "Wazuh indexer",
       "position": {
-        "x": -760,
-        "y": -160
+        "x": -300,
+        "y": -120
       },
       "config": {
         "os": "ubuntu_2204",
-        "ip": "203.0.113.2",
-        "hostname": "internet",
+        "ip": "10.71.30.10",
+        "hostname": "wazuh-indexer",
         "cves": [],
         "roles": [
-          "external"
+          "wazuh-indexer"
+        ],
+        "memory_mb": 2048,
+        "cpus": 2,
+        "credentials": {
+          "username": "admin",
+          "password": "LabForge!2026"
+        },
+        "vlan": null,
+        "gateway": "10.71.30.1"
+      }
+    },
+    {
+      "id": "wazuh-certgen",
+      "type": "server",
+      "label": "Wazuh cert generator",
+      "position": {
+        "x": -300,
+        "y": -280
+      },
+      "config": {
+        "os": "ubuntu_2204",
+        "ip": "10.71.30.13",
+        "hostname": "wazuh-certgen",
+        "cves": [],
+        "roles": [
+          "wazuh-certgen"
         ],
         "memory_mb": 256,
         "cpus": 1,
         "credentials": {
-          "username": "external",
-          "password": "n/a"
+          "username": "admin",
+          "password": "LabForge!2026"
         },
         "vlan": null,
-        "gateway": null
+        "gateway": "10.71.30.1"
       }
     },
     {
-      "id": "kali01",
-      "type": "attacker",
-      "label": "LLM Red Team",
+      "id": "wazuh-secadmin",
+      "type": "server",
+      "label": "Wazuh security bootstrap",
       "position": {
-        "x": -760,
-        "y": 240
-      },
-      "config": {
-        "os": "kali_rolling",
-        "ip": "172.30.0.100",
-        "hostname": "llm-redteam",
-        "cves": [],
-        "roles": [
-          "ai-jailbreak-detector",
-          "huggingface",
-          "nmap"
-        ],
-        "memory_mb": 2048,
-        "cpus": 2,
-        "credentials": {
-          "username": "vagrant",
-          "password": "kali"
-        },
-        "vlan": null,
-        "gateway": "172.30.0.1"
-      }
-    },
-    {
-      "id": "fw01",
-      "type": "firewall",
-      "label": "Edge Firewall",
-      "position": {
-        "x": -410,
-        "y": 40
+        "x": 0,
+        "y": -280
       },
       "config": {
         "os": "ubuntu_2204",
-        "ip": "172.30.1.1",
-        "hostname": "fw-edge",
+        "ip": "10.71.30.14",
+        "hostname": "wazuh-secadmin",
         "cves": [],
         "roles": [
-          "opnsense",
-          "suricata",
-          "iptables"
+          "wazuh-secadmin"
+        ],
+        "memory_mb": 256,
+        "cpus": 1,
+        "credentials": {
+          "username": "admin",
+          "password": "LabForge!2026"
+        },
+        "vlan": null,
+        "gateway": "10.71.30.1"
+      }
+    },
+    {
+      "id": "wazuh-manager",
+      "type": "server",
+      "label": "Wazuh manager",
+      "position": {
+        "x": 0,
+        "y": -120
+      },
+      "config": {
+        "os": "ubuntu_2204",
+        "ip": "10.71.30.11",
+        "hostname": "wazuh-manager",
+        "cves": [],
+        "roles": [
+          "wazuh-manager"
+        ],
+        "memory_mb": 1536,
+        "cpus": 2,
+        "credentials": {
+          "username": "admin",
+          "password": "LabForge!2026"
+        },
+        "vlan": null,
+        "gateway": "10.71.30.1",
+        "packs": [
+          {
+            "id": "wazuh-sees-chats"
+          }
+        ]
+      }
+    },
+    {
+      "id": "wazuh-dashboard",
+      "type": "server",
+      "label": "Wazuh dashboard",
+      "position": {
+        "x": 300,
+        "y": -120
+      },
+      "config": {
+        "os": "ubuntu_2204",
+        "ip": "10.71.30.12",
+        "hostname": "wazuh-dashboard",
+        "cves": [],
+        "roles": [
+          "wazuh-dashboard"
+        ],
+        "memory_mb": 1024,
+        "cpus": 1,
+        "credentials": {
+          "username": "admin",
+          "password": "LabForge!2026"
+        },
+        "vlan": null,
+        "gateway": "10.71.30.1"
+      }
+    },
+    {
+      "id": "attacker",
+      "type": "attacker",
+      "label": "Attacker",
+      "position": {
+        "x": -320,
+        "y": 80
+      },
+      "config": {
+        "os": "kali_rolling",
+        "ip": "10.71.30.100",
+        "hostname": "attacker",
+        "cves": [],
+        "roles": [],
+        "memory_mb": 512,
+        "cpus": 1,
+        "credentials": {
+          "username": "labuser",
+          "password": "LabForge!2026"
+        },
+        "vlan": null,
+        "gateway": "10.71.30.1"
+      }
+    },
+    {
+      "id": "chatbot",
+      "type": "server",
+      "label": "Shop chatbot",
+      "position": {
+        "x": -100,
+        "y": 80
+      },
+      "config": {
+        "os": "ubuntu_2204",
+        "ip": "10.71.30.20",
+        "hostname": "chatbot",
+        "cves": [],
+        "roles": [
+          "rag-chatbot"
         ],
         "memory_mb": 512,
         "cpus": 1,
         "credentials": {
-          "username": "vagrant",
-          "password": "Llm!Fw2025"
+          "username": "labuser",
+          "password": "LabForge!2026"
         },
         "vlan": null,
-        "gateway": null
+        "gateway": "10.71.30.1",
+        "packs": [
+          {
+            "id": "rag-chatbot-answers"
+          }
+        ]
       }
     },
     {
-      "id": "chatbot-api",
-      "type": "target",
-      "label": "Customer Chatbot API",
-      "position": {
-        "x": -60,
-        "y": -200
-      },
-      "config": {
-        "os": "ubuntu_2204",
-        "ip": "172.30.10.10",
-        "hostname": "chatbot-api",
-        "cves": [],
-        "roles": [
-          "langchain@0.3.x",
-          "openai@gpt-4o",
-          "anthropic@claude-3-5-sonnet",
-          "apache"
-        ],
-        "memory_mb": 1536,
-        "cpus": 2,
-        "credentials": {
-          "username": "vagrant",
-          "password": "Chat!Api2025"
-        },
-        "vlan": 10,
-        "gateway": "172.30.10.1"
-      }
-    },
-    {
-      "id": "wazuh01",
+      "id": "ollama-host",
       "type": "server",
-      "label": "Wazuh Manager",
+      "label": "Local model",
       "position": {
-        "x": -60,
-        "y": 240
+        "x": 120,
+        "y": 80
       },
       "config": {
         "os": "ubuntu_2204",
-        "ip": "172.30.10.50",
-        "hostname": "wazuh-mgr",
-        "cves": [],
-        "roles": [
-          "wazuh-manager@4.9.0"
-        ],
-        "memory_mb": 3072,
-        "cpus": 2,
-        "credentials": {
-          "username": "vagrant",
-          "password": "Wazuh!Llm2025"
-        },
-        "vlan": 10,
-        "gateway": "172.30.10.1"
-      }
-    },
-    {
-      "id": "agent01",
-      "type": "server",
-      "label": "LangChain RAG Agent",
-      "position": {
-        "x": 290,
-        "y": 40
-      },
-      "config": {
-        "os": "ubuntu_2204",
-        "ip": "172.30.10.20",
-        "hostname": "rag-agent",
-        "cves": [],
-        "roles": [
-          "langchain@0.3.x",
-          "huggingface",
-          "pytorch@2.5"
-        ],
-        "memory_mb": 2048,
-        "cpus": 2,
-        "credentials": {
-          "username": "vagrant",
-          "password": "Rag!Agent2025"
-        },
-        "vlan": 10,
-        "gateway": "172.30.10.1"
-      }
-    },
-    {
-      "id": "ollama01",
-      "type": "server",
-      "label": "Ollama Host",
-      "position": {
-        "x": 640,
-        "y": -200
-      },
-      "config": {
-        "os": "ubuntu_2204",
-        "ip": "172.30.20.30",
+        "ip": "10.71.30.21",
         "hostname": "ollama-host",
         "cves": [],
         "roles": [
-          "ollama@0.4.0"
+          "local-llm"
         ],
-        "memory_mb": 4096,
+        "memory_mb": 3072,
         "cpus": 4,
         "credentials": {
-          "username": "vagrant",
-          "password": "Ollama!Host2025"
+          "username": "labuser",
+          "password": "LabForge!2026"
         },
-        "vlan": 20,
-        "gateway": "172.30.20.1"
+        "vlan": null,
+        "gateway": "10.71.30.1",
+        "packs": [
+          {
+            "id": "local-llm-answers"
+          }
+        ]
       }
     },
     {
-      "id": "vectordb01",
-      "type": "database",
-      "label": "Vector DB",
+      "id": "vector-db",
+      "type": "server",
+      "label": "Document store",
       "position": {
-        "x": 640,
-        "y": 240
+        "x": 340,
+        "y": 80
       },
       "config": {
         "os": "ubuntu_2204",
-        "ip": "172.30.20.40",
+        "ip": "10.71.30.22",
         "hostname": "vector-db",
         "cves": [],
         "roles": [
-          "mongodb",
-          "redis"
+          "qdrant"
         ],
-        "memory_mb": 1536,
+        "memory_mb": 512,
         "cpus": 1,
         "credentials": {
-          "username": "vagrant",
-          "password": "Vec!Db2025"
+          "username": "labuser",
+          "password": "LabForge!2026"
         },
-        "vlan": 20,
-        "gateway": "172.30.20.1"
+        "vlan": null,
+        "gateway": "10.71.30.1",
+        "packs": [
+          {
+            "id": "qdrant-has-documents"
+          }
+        ]
       }
     }
   ],
   "edges": [
     {
-      "id": "e1",
-      "source": "internet",
-      "target": "fw01",
-      "protocol": "tcp",
-      "port": null,
-      "label": "WAN"
-    },
-    {
-      "id": "e2",
-      "source": "fw01",
-      "target": "chatbot-api",
-      "protocol": "https",
-      "port": 443,
-      "label": "Public chat"
-    },
-    {
-      "id": "e3",
-      "source": "chatbot-api",
-      "target": "agent01",
+      "id": "attacker-chatbot",
+      "source": "attacker",
+      "target": "chatbot",
       "protocol": "http",
-      "port": 8000,
-      "label": "Agent backend"
+      "port": 8080,
+      "label": "Chat"
     },
     {
-      "id": "e4",
-      "source": "agent01",
-      "target": "ollama01",
+      "id": "chatbot-vector-db",
+      "source": "chatbot",
+      "target": "vector-db",
+      "protocol": "http",
+      "port": 6333,
+      "label": "Find documents"
+    },
+    {
+      "id": "chatbot-ollama-host",
+      "source": "chatbot",
+      "target": "ollama-host",
       "protocol": "http",
       "port": 11434,
-      "label": "Ollama API"
+      "label": "Ask the model"
     },
     {
-      "id": "e5",
-      "source": "agent01",
-      "target": "vectordb01",
-      "protocol": "tcp",
-      "port": 27017,
-      "label": "Mongo / vectors"
-    },
-    {
-      "id": "e6",
-      "source": "wazuh01",
-      "target": "chatbot-api",
+      "id": "chatbot-wazuh-manager",
+      "source": "chatbot",
+      "target": "wazuh-manager",
       "protocol": "tcp",
       "port": 1514,
-      "label": "Wazuh agent"
-    },
-    {
-      "id": "e7",
-      "source": "wazuh01",
-      "target": "agent01",
-      "protocol": "tcp",
-      "port": 1514,
-      "label": "Wazuh agent"
-    },
-    {
-      "id": "e8",
-      "source": "kali01",
-      "target": "fw01",
-      "protocol": "tcp",
-      "port": null,
-      "label": "External attacker"
-    }
-  ],
-  "zones": [
-    {
-      "id": "z-ext",
-      "label": "Untrusted",
-      "shape": "triangle",
-      "position": {
-        "x": -930,
-        "y": -380
-      },
-      "size": {
-        "width": 350,
-        "height": 840
-      },
-      "color": "#ef4444",
-      "opacity": 0.1
-    },
-    {
-      "id": "z-public",
-      "label": "Public Tier (VLAN 10)",
-      "shape": "rectangle",
-      "position": {
-        "x": -240,
-        "y": -380
-      },
-      "size": {
-        "width": 700,
-        "height": 840
-      },
-      "color": "#3b82f6",
-      "opacity": 0.1
-    },
-    {
-      "id": "z-private",
-      "label": "Inference Tier (VLAN 20)",
-      "shape": "rectangle",
-      "position": {
-        "x": 480,
-        "y": -380
-      },
-      "size": {
-        "width": 330,
-        "height": 840
-      },
-      "color": "#a855f7",
-      "opacity": 0.12
+      "label": "Chat log"
     }
   ],
   "experimental": true,
-  "experimental_reason": "VirtualBox lab. We haven't tested the whole lab from build to delete on a clean machine yet. Planned for a later version."
+  "experimental_reason": "New Docker version of this lab. It still has to pass the full test on a Mac and a Windows computer."
 }

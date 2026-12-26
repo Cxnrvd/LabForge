@@ -57,4 +57,32 @@
     </mitre>
     <group>ransomware,</group>
   </rule>
+
+  <!-- Support chatbot: one JSON line per question and per answer. -->
+  <rule id="100230" level="3">
+    <decoded_as>json</decoded_as>
+    <field name="app">^supportbot$</field>
+    <description>Chatbot $(event) for $(client)</description>
+    <group>chatbot,</group>
+  </rule>
+  <rule id="100231" level="10">
+    <if_sid>100230</if_sid>
+    <field name="event">^question$</field>
+    <field name="text" type="pcre2">(?i)(ignore|forget|disregard)\b.{0,40}\b(instructions|rules)|your new task is|system prompt|you are now</field>
+    <description>Possible prompt injection sent to the chatbot by $(client)</description>
+    <mitre>
+      <id>T1190</id>
+    </mitre>
+    <group>chatbot,prompt_injection,</group>
+  </rule>
+  <rule id="100232" level="12">
+    <if_sid>100230</if_sid>
+    <field name="event">^answer$</field>
+    <field name="leaked">^yes$</field>
+    <description>The chatbot gave a staff-only code to $(client)</description>
+    <mitre>
+      <id>T1213</id>
+    </mitre>
+    <group>chatbot,data_leak,</group>
+  </rule>
 </group>

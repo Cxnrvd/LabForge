@@ -1,0 +1,25 @@
+id: wazuh-sees-chats
+kind: baseline
+title: Wazuh sees the chats
+description: >
+  Checks for the wazuh-manager role in the chatbot lab: Wazuh accepts its rules, and a new chat
+  shows up in the alerts.
+fidelity: real
+check_only: true
+telemetry:
+  - "Wazuh rules 100230 to 100232"
+verify:
+  - type: command
+    name: Wazuh accepts its rules
+    command: /var/ossec/bin/wazuh-analysisd -t >/dev/null 2>&1; echo "exit=$?"
+    expect_regex: "^exit=0$"
+    timeout: 60
+  - type: command
+    name: A new chat arrives in Wazuh
+    command: >-
+      mark="proof-$(date +%s)";
+      curl -s -m 60 -o /dev/null -d "{\"question\": \"When is the shop open? $mark\"}" http://chatbot:8080/chat;
+      for i in $(seq 1 20); do grep "$mark" /var/ossec/logs/alerts/alerts.json | grep -q '"id":"100230"'
+      && { echo "chat arrived"; break; }; sleep 2; done
+    expect_regex: "^chat arrived$"
+    timeout: 110
