@@ -3,10 +3,10 @@
   "difficulty": "advanced",
   "id": "red-team-range",
   "name": "Red Team Range",
-  "description": "A multi-zone network with a DMZ web tier, internal LAN with an AD domain and database, and a firewall separating the zones. Exercise full kill-chain scenarios: external recon, web exploitation, pivot, AD compromise, data exfiltration.",
-  "network_cidr": "10.10.0.0/16",
-  "provider": "virtualbox",
-  "version": "1.0",
+  "description": "Break into a small company from the outside. Kali sees only a firewall that publishes the company's web shop. The shop runs an old Apache Struts with a known hole (CVE-2017-5638). Behind it are a database and a real Windows domain with two office computers. Every machine enforces the connections drawn on the canvas, so the inside can only be reached through the web server.",
+  "network_cidr": "10.84.30.0/24",
+  "provider": "vmware",
+  "version": "1.1",
   "nodes": [
     {
       "id": "kali01",
@@ -18,12 +18,12 @@
       },
       "config": {
         "os": "kali_rolling",
-        "ip": "10.10.0.100",
+        "ip": "10.84.30.100",
         "hostname": "kali",
         "cves": [],
         "roles": [
-          "impacket",
-          "nmap"
+          "nmap",
+          "pivot-tools"
         ],
         "memory_mb": 2048,
         "cpus": 2,
@@ -32,86 +32,85 @@
           "password": "kali"
         },
         "vlan": null,
-        "gateway": "10.10.0.1"
+        "gateway": "10.84.30.1",
+        "packs": [
+          {
+            "id": "range-from-outside"
+          }
+        ],
+        "start_after": [
+          "fw01"
+        ]
       }
     },
     {
       "id": "fw01",
       "type": "firewall",
-      "label": "Perimeter FW",
+      "label": "Firewall",
       "position": {
         "x": -450,
         "y": 0
       },
       "config": {
         "os": "ubuntu_2204",
-        "ip": "10.10.1.1",
+        "ip": "10.84.30.2",
         "hostname": "fw01",
         "cves": [],
         "roles": [
           "pfsense",
-          "snort"
+          "domain-ready"
         ],
-        "memory_mb": 768,
+        "memory_mb": 1024,
         "cpus": 1,
         "credentials": {
           "username": "vagrant",
           "password": "Forge!Range1"
         },
         "vlan": null,
-        "gateway": null
+        "gateway": "10.84.30.1",
+        "packs": [
+          {
+            "id": "range-domain-works"
+          }
+        ],
+        "start_after": [
+          "DC01",
+          "WKS01",
+          "WKS02"
+        ]
       }
     },
     {
       "id": "web01",
       "type": "server",
-      "label": "DMZ Web",
+      "label": "Web shop",
       "position": {
         "x": -100,
         "y": -240
       },
       "config": {
         "os": "ubuntu_2204",
-        "ip": "10.10.10.10",
+        "ip": "10.84.30.10",
         "hostname": "web01",
         "cves": [
           "CVE-2017-5638"
         ],
-        "roles": [],
+        "roles": [
+          "shop-config"
+        ],
         "memory_mb": 1536,
         "cpus": 2,
         "credentials": {
           "username": "vagrant",
           "password": "vagrant"
         },
-        "vlan": 10,
-        "gateway": "10.10.10.1"
-      }
-    },
-    {
-      "id": "rtr01",
-      "type": "router",
-      "label": "Core Router",
-      "position": {
-        "x": -100,
-        "y": 240
-      },
-      "config": {
-        "os": "ubuntu_2204",
-        "ip": "10.10.0.2",
-        "hostname": "rtr01",
-        "cves": [],
-        "roles": [
-          "frr"
-        ],
-        "memory_mb": 768,
-        "cpus": 1,
-        "credentials": {
-          "username": "vagrant",
-          "password": "Router!Forge"
-        },
         "vlan": null,
-        "gateway": null
+        "gateway": "10.84.30.1",
+        "packs": [
+          {
+            "id": "range-shop-database"
+          }
+        ]
       }
     },
     {
@@ -124,12 +123,13 @@
       },
       "config": {
         "os": "windows_server_2019",
-        "ip": "10.10.20.10",
+        "ip": "10.84.30.50",
         "hostname": "DC01",
         "cves": [],
         "roles": [
           "AD-Domain-Services",
-          "DNS"
+          "DNS",
+          "project-share"
         ],
         "memory_mb": 4096,
         "cpus": 2,
@@ -137,25 +137,26 @@
           "username": "Administrator",
           "password": "Range!Pass2025"
         },
-        "vlan": 20,
-        "gateway": "10.10.20.1"
+        "vlan": null,
+        "gateway": "10.84.30.1"
       }
     },
     {
       "id": "db01",
       "type": "database",
-      "label": "Internal DB",
+      "label": "Shop database",
       "position": {
         "x": 280,
         "y": 240
       },
       "config": {
         "os": "ubuntu_2204",
-        "ip": "10.10.30.10",
+        "ip": "10.84.30.40",
         "hostname": "db01",
         "cves": [],
         "roles": [
-          "mysql"
+          "mysql",
+          "shop-database"
         ],
         "memory_mb": 1536,
         "cpus": 2,
@@ -163,8 +164,8 @@
           "username": "vagrant",
           "password": "DbForge!2025"
         },
-        "vlan": 30,
-        "gateway": "10.10.30.1"
+        "vlan": null,
+        "gateway": "10.84.30.1"
       }
     },
     {
@@ -177,7 +178,7 @@
       },
       "config": {
         "os": "windows_10",
-        "ip": "10.10.20.20",
+        "ip": "10.84.30.61",
         "hostname": "WKS01",
         "cves": [],
         "roles": [
@@ -189,8 +190,11 @@
           "username": "carol",
           "password": "Spring2025!"
         },
-        "vlan": 20,
-        "gateway": "10.10.20.1"
+        "vlan": null,
+        "gateway": "10.84.30.1",
+        "start_after": [
+          "DC01"
+        ]
       }
     },
     {
@@ -203,7 +207,7 @@
       },
       "config": {
         "os": "windows_10",
-        "ip": "10.10.20.21",
+        "ip": "10.84.30.62",
         "hostname": "WKS02",
         "cves": [],
         "roles": [
@@ -215,8 +219,11 @@
           "username": "dave",
           "password": "QwertyUiop1"
         },
-        "vlan": 20,
-        "gateway": "10.10.20.1"
+        "vlan": null,
+        "gateway": "10.84.30.1",
+        "start_after": [
+          "DC01"
+        ]
       }
     }
   ],
@@ -225,71 +232,81 @@
       "id": "e1",
       "source": "kali01",
       "target": "fw01",
-      "protocol": "tcp",
-      "port": null,
-      "label": "External"
+      "protocol": "http",
+      "port": 80,
+      "label": "Web shop"
     },
     {
       "id": "e2",
       "source": "fw01",
       "target": "web01",
-      "protocol": "https",
-      "port": 443,
-      "label": "DMZ HTTPS"
+      "protocol": "http",
+      "port": 8080,
+      "label": "Published site"
     },
     {
       "id": "e3",
-      "source": "fw01",
-      "target": "rtr01",
-      "protocol": "tcp",
-      "port": null,
-      "label": "Inside"
+      "source": "web01",
+      "target": "db01",
+      "protocol": "mysql",
+      "port": 3306,
+      "label": "Stock"
     },
     {
       "id": "e4",
-      "source": "rtr01",
+      "source": "web01",
       "target": "dc01",
-      "protocol": "ldap",
-      "port": 389,
-      "label": "LDAP"
+      "protocol": "smb",
+      "port": 445,
+      "label": "File share"
     },
     {
       "id": "e5",
-      "source": "rtr01",
-      "target": "db01",
-      "protocol": "tcp",
-      "port": 3306,
-      "label": "MySQL"
+      "source": "dc01",
+      "target": "wks01",
+      "protocol": "custom",
+      "port": null,
+      "label": "Domain",
+      "bidirectional": true
     },
     {
       "id": "e6",
       "source": "dc01",
-      "target": "wks01",
-      "protocol": "smb",
-      "port": 445,
-      "label": "SMB"
+      "target": "wks02",
+      "protocol": "custom",
+      "port": null,
+      "label": "Domain",
+      "bidirectional": true
     },
     {
       "id": "e7",
-      "source": "dc01",
-      "target": "wks02",
+      "source": "fw01",
+      "target": "dc01",
       "protocol": "smb",
       "port": 445,
-      "label": "SMB"
+      "label": "Management"
     },
     {
       "id": "e8",
-      "source": "wks01",
-      "target": "dc01",
-      "protocol": "kerberos",
-      "port": 88,
-      "label": "Kerberos"
+      "source": "fw01",
+      "target": "wks01",
+      "protocol": "smb",
+      "port": 445,
+      "label": "Management"
+    },
+    {
+      "id": "e9",
+      "source": "fw01",
+      "target": "wks02",
+      "protocol": "smb",
+      "port": 445,
+      "label": "Management"
     }
   ],
   "zones": [
     {
       "id": "z-ext",
-      "label": "Untrusted",
+      "label": "Outside",
       "shape": "triangle",
       "position": {
         "x": -980,
@@ -304,7 +321,7 @@
     },
     {
       "id": "z-dmz",
-      "label": "DMZ (VLAN 10)",
+      "label": "Public web",
       "shape": "rectangle",
       "position": {
         "x": -260,
@@ -319,7 +336,7 @@
     },
     {
       "id": "z-corp",
-      "label": "Corp LAN (VLAN 20)",
+      "label": "Office",
       "shape": "rectangle",
       "position": {
         "x": 120,
@@ -334,7 +351,7 @@
     },
     {
       "id": "z-db",
-      "label": "Data Tier (VLAN 30)",
+      "label": "Data",
       "shape": "rectangle",
       "position": {
         "x": 120,
@@ -349,5 +366,6 @@
     }
   ],
   "experimental": true,
-  "experimental_reason": "The Windows machines don't finish setting up reliably yet. Planned for a later version."
+  "experimental_reason": "The Windows machines don't finish setting up reliably yet. Planned for a later version.",
+  "enforce_edges": true
 }

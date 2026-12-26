@@ -1,0 +1,29 @@
+id: range-domain-works
+kind: baseline
+title: The Windows domain works
+description: >
+  Read-only checks for the Red Team Range, run on the firewall, which manages the office: both
+  employees can log in, and the project share holds its file.
+fidelity: real
+check_only: true
+verify:
+  - type: command
+    name: Carol can log in on WKS01
+    command: "timeout 60 smbclient '//WKS01/IPC$' -t 30 -U 'LABFORGE/carol%Spring2025!' -c quit && echo works"
+    expect_regex: '^works$'
+    timeout: 70
+  - type: command
+    name: Dave can log in on WKS02
+    command: "timeout 60 smbclient '//WKS02/IPC$' -t 30 -U 'LABFORGE/dave%QwertyUiop1' -c quit && echo works"
+    expect_regex: '^works$'
+    timeout: 70
+  - type: command
+    name: The project share on DC01 holds its file
+    command: "timeout 60 smbclient //DC01/Projects -t 30 -U 'LABFORGE/carol%Spring2025!' -c ls"
+    expect_regex: 'nightjar\.txt'
+    timeout: 70
+  - type: command
+    name: DC01 refuses a wrong password
+    command: "timeout 60 smbclient //DC01/Projects -t 30 -U 'LABFORGE/carol%wrong' -c ls 2>&1 | grep -o NT_STATUS_LOGON_FAILURE | head -1"
+    expect_regex: '^NT_STATUS_LOGON_FAILURE$'
+    timeout: 70

@@ -104,10 +104,12 @@ class Guest:
             time.sleep(60)
             # Not every guest can write to the shared folder, so ask the guest over SMB as well.
             for name in ("provision.log", "ad-stage2.log", "ad-ready.flag"):
-                got = kali(f"smbclient //{self.ip}/C$ -t 10 -U '{self.login}' -c 'get Labforge/{name} /tmp/{name}' "
-                           f">/dev/null 2>&1 && echo found")
-                if "found" in got.stdout:
-                    sh("docker", "cp", f"{KALI}:/tmp/{name}", str(self.shared / name))
+                # From the runner itself: a lab may keep Kali away from its Windows machines.
+                copy = self.shared.parent / name
+                got = sh("smbclient", f"//{self.ip}/C$", "-t", "10", "-U", self.login,
+                         "-c", f"get Labforge/{name} {copy}")
+                if got.returncode == 0 and copy.exists():
+                    sh("sudo", "mv", str(copy), str(self.shared / name))
             names = ", ".join(sorted(p.name for p in self.shared.iterdir()))
             last = sh("docker", "logs", "--tail", "1", self.name)
             print(f"{time.strftime('%T')} shared: [{names}] {(last.stdout + last.stderr).strip()[:160]}", flush=True)

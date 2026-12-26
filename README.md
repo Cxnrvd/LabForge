@@ -220,7 +220,7 @@ Every other template ships as **experimental**: it may build, but no automatic c
 - `qilin-affiliate-replay` — VPN login, credential theft, share discovery and mass file changes shaped like a Qilin attack, one Wazuh alert per stage, in VMware (~12 GB)
 - `ransomware-intrusion-lab` — Elastic/Kibana SIEM hunt over a synthetic double-extortion intrusion, plus 2 real Windows victims, Docker-only (~10 GB)
 - `ransomware-intrusion-linux-lab` — same hunt, Linux-only fallback with no Windows guests, Docker-only (~3 GB)
-- `red-team-range` — DMZ + AD + firewall, full kill-chain practice (~15 GB)
+- `red-team-range` — firewall, a web shop with a known hole, a database and a Windows domain, with the connections on the canvas enforced, in VMware (~14 GB)
 - `smart-factory` — two OpenPLC controllers, a FUXA control screen, two test cameras, a firewall between the zones and Wazuh, in Docker (~10 GB)
 - `telecom-ad-rts` — AD Red Team Specialist-style telecom range: perimeter FW, IIS, DNS, AD forest + MSSQL (~17 GB)
 - `the-beacon` — C2 beacon detection drill: one VMware victim VM; attacker is your own licensed Kali + Cobalt Strike team server (BYO, LabForge does not touch it). Before deploying the implant, put the victim and attacker VMs on a host-only network with no internet access, and take a snapshot of the clean victim. LabForge automates snapshots for Docker and Vagrant VM labs; snapshot the BYO attacker yourself with `vmrun`.

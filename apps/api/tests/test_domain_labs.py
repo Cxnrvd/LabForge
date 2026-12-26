@@ -106,3 +106,18 @@ def test_checks_and_exercises_of_vmware_labs_use_names():
         text += steps.read_text(encoding="utf-8") if steps.exists() else ""
         for node in template.nodes:
             assert not re.search(re.escape(node.config.ip) + r"(?!\d)", text), (template.id, node.config.hostname)
+
+
+def test_red_team_range_opens_one_way_in():
+    topology = get_template("red-team-range")
+    assert topology.enforce_edges
+    made = generator.generate_artifacts(topology).provisioner_scripts
+    assert "ip daddr 10.84.30.2 tcp dport 80 dnat to 10.84.30.10:8080" in made["provision_fw01.sh"]
+    # The only machine that Kali has a connection to is the firewall.
+    kali = next(n for n in topology.nodes if n.config.hostname == "kali")
+    assert [e.target for e in topology.edges if kali.id in (e.source, e.target)] == ["fw01"]
+    # Everything the exercise relies on is really put there.
+    assert "VALUES ('carol', 'Spring2025!'" in made["provision_db01.sh"]
+    assert "LAB-NIGHTJAR-7741" in made["provision_dc01.ps1"]
+    # The firewall waits for the logins, since Kali cannot reach the domain.
+    assert len(re.findall(r"(?m)^wait_login \S+ \S+ ", made["provision_fw01.sh"])) == 3

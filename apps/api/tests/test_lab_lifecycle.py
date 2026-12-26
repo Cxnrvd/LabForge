@@ -318,7 +318,7 @@ def test_build_log_banners_the_nodes_docker_cannot_run(fake, session, tmp_path):
     topology = get_template("red-team-range").model_copy(update={"provider": Provider.DOCKER})
     _lab, workspace = build_runner.start_build(topology, session, tmp_path)
     log = (workspace / build_runner.BUILD_LOG).read_text(encoding="utf-8")
-    assert "[labforge] NOTE: 7 of 8 nodes will run. 1 cannot run on Docker:" in log
+    assert "[labforge] NOTE: 6 of 7 nodes will run. 1 cannot run on Docker:" in log
     assert "DC01:" in log and "needs a full VM" in log
 
 

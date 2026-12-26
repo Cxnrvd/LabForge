@@ -176,7 +176,7 @@ def test_docker_native_templates_warn_instead_of_silently_doing_nothing_on_vagra
 
 # {template_id: {hostname: expected_role_id}} for every node that should now survive on Docker.
 NOW_CONTAINERIZED = {
-    "red-team-range": {"fw01": "pfsense", "rtr01": "frr"},
+    "red-team-range": {"fw01": "pfsense"},
     "smart-factory": {"fw01": "zone-firewall", "cam01": "test-camera", "cam02": "test-camera", "hmi01": "fuxa-hmi"},
     "telecom-ad-rts": {"fw01": "pfsense"},  # role is 'pfsense-emulator', aliased to pfsense
 }

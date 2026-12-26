@@ -203,6 +203,38 @@ def _win_rule(name: str, action: str, remote: str, proto: L4, port: int | None) 
 WINDOWS_GROUP = "LabForge segmentation"
 
 
+def _other_ports(ports: set[int]) -> list[str]:
+    """Every port that is not in ``ports``, as ranges for a firewall rule."""
+    out, start = [], 0
+    for p in [*sorted(ports), 65536]:
+        if p > start:
+            out.append(str(start) if p - 1 == start else f"{start}-{p - 1}")
+        start = p + 1
+    return out
+
+
+def _win_block_the_rest(rules: list[InboundRule]) -> list[str]:
+    """A machine that is allowed on some ports only. Windows brings rules of its own that open other
+    ports to everyone (a domain controller has dozens), so those are blocked for that machine."""
+    out = []
+    for ip in dict.fromkeys(r.peer_ip for r in rules if r.action == "allow"):
+        mine = [r for r in rules if r.peer_ip == ip and r.action == "allow"]
+        if any(r.proto == "all" for r in mine):
+            continue
+        name = f"LabForge: nothing else from {mine[0].peer_host}"
+        for proto in ("tcp", "udp"):
+            allowed = [r.port for r in mine if r.proto == proto]
+            if None in allowed:
+                continue
+            ports = ", ".join(_ps(p) for p in _other_ports({p for p in allowed if p is not None}))
+            out.append(f"New-NetFirewallRule -DisplayName {_ps(name)} -Group {_ps(WINDOWS_GROUP)} -Direction Inbound "
+                       f"-Action Block -Profile Any -RemoteAddress {_ps(ip)} -Protocol {proto.upper()} "
+                       f"-LocalPort @({ports}) | Out-Null")
+        if not any(r.proto == "icmp" for r in mine):
+            out.append(_win_rule(name, "Block", _ps(ip), "icmp", None))
+    return out
+
+
 def windows_script(topology: LabConfig, node: TopologyNode) -> str:
     """Windows Firewall with the same meaning as the Linux chain.
 
@@ -235,6 +267,7 @@ def windows_script(topology: LabConfig, node: TopologyNode) -> str:
     if blocked:
         out.append(_win_rule("LabForge: block lab machines without an edge", "Block",
                              "@(" + ", ".join(_ps(str(b)) for b in blocked) + ")", "all", None))
+    out += _win_block_the_rest(rules)
     for r in rules:
         name = f"LabForge edge {r.edge_id}: {r.describe()}"
         out.append(_win_rule(name, "Block" if r.action == "deny" else "Allow", _ps(r.peer_ip), r.proto, r.port))

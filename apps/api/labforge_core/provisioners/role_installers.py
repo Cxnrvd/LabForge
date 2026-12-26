@@ -759,7 +759,7 @@ apt-get install -y john wordlists
         "pivot-tools",
         "nmap, sshpass and proxychains, to work through a machine that was broken into",
         _APT_PREAMBLE + r"""
-apt-get install -y nmap sshpass proxychains4 smbclient curl
+apt-get install -y nmap sshpass proxychains4 smbclient curl openssh-server
 printf 'strict_chain\nquiet_mode\ntcp_read_time_out 15000\ntcp_connect_time_out 8000\n[ProxyList]\nsocks5 127.0.0.1 1080\n' \
   > /etc/proxychains-lab.conf
 """,
@@ -772,8 +772,12 @@ printf 'strict_chain\nquiet_mode\ntcp_read_time_out 15000\ntcp_connect_time_out 
 {% set pcs = (topology.nodes | selectattr("type.value", "equalto", "workstation") | list) %}
 # Domain controllers and joined computers restart once more after their own setup has ended. This
 # machine is built last and waits for them, so the lab only counts as running when logins work.
-command -v nxc >/dev/null || { echo 'ERROR: domain-ready needs the crackmapexec role (nxc)'; exit 1; }
+command -v nxc >/dev/null || command -v smbclient >/dev/null || DEBIAN_FRONTEND=noninteractive apt-get install -y smbclient
 domain_login() {  # address, user, password
+  if ! command -v nxc >/dev/null; then
+    timeout 40 smbclient "//$1/IPC$" -t 20 -U "LABFORGE/$2%$3" -c quit >/dev/null 2>&1
+    return
+  fi
   timeout 40 nxc smb "$1" -d labforge.local -u "$2" -p "$3" 2>/dev/null | grep -F '[+]' | grep -qvi guest
 }
 wait_login() {
@@ -839,12 +843,46 @@ systemctl enable --now dnsmasq || true
     ),
     "pfsense": _bash(
         "pfsense",
-        "pfSense stand-in: nftables + dnsmasq (real pfSense has no Vagrant box)",
+        "pfSense stand-in: publishes the web servers it has an HTTP connection to (nftables)",
         _APT_PREAMBLE + r"""
-apt-get install -y nftables dnsmasq iptables-persistent
-sysctl -w net.ipv4.ip_forward=1
-grep -q '^net.ipv4.ip_forward=1' /etc/sysctl.conf || echo 'net.ipv4.ip_forward=1' >> /etc/sysctl.conf
-systemctl enable --now nftables || true
+{% set web = [] %}
+{% for e in topology.edges if e.source == node.id and e.protocol.value in ("http", "https") and e.rule != "deny" %}
+{% for n in topology.nodes if n.id == e.target %}
+{% set _ = web.append((443 if e.protocol.value == "https" else 80, n.config, e.port or (443 if e.protocol.value == "https" else 80))) %}
+{% endfor %}
+{% endfor %}
+apt-get install -y nftables
+# Forwarding is on, but only for what is published below. Everything else is dropped and logged.
+printf 'net.ipv4.ip_forward=1\nnet.ipv4.conf.all.send_redirects=0\nnet.ipv4.conf.default.send_redirects=0\n' > /etc/sysctl.d/98-labforge-firewall.conf
+sysctl -q --system || true
+for f in /proc/sys/net/ipv4/conf/*/send_redirects; do echo 0 > "$f" || true; done
+# No "flush ruleset" here: the lab's own segmentation rules live next to these.
+cat > /etc/nftables.conf <<'NFT'
+#!/usr/sbin/nft -f
+table ip labforge_edge
+delete table ip labforge_edge
+table ip labforge_edge {
+  chain published {
+    type nat hook prerouting priority dstnat; policy accept;
+{% for port, target, inside in web %}
+    ip daddr {{ node.config.ip }} tcp dport {{ port }} dnat to {{ target.ip }}:{{ inside }}
+{% endfor %}
+  }
+  chain answers_come_back {
+    type nat hook postrouting priority srcnat; policy accept;
+    ct status dnat masquerade
+  }
+  chain passing {
+    type filter hook forward priority filter; policy drop;
+    ct state established,related accept
+    ct status dnat log prefix "fw-pass " accept
+    log prefix "fw-drop "
+  }
+}
+NFT
+nft -f /etc/nftables.conf
+systemctl enable nftables
+echo "[+] published: {% for port, target, inside in web %}port {{ port }} -> {{ target.hostname }}:{{ inside }} {% endfor %}"
 """,
     ),
     "opnsense": _bash(
@@ -859,6 +897,48 @@ systemctl enable --now nftables || true
     ),
 
     # ============================================================ Auth / IAM
+    "shop-config": _bash(
+        "shop-config",
+        "The web shop's settings file, with its database login, and a database client",
+        _APT_PREAMBLE + r"""
+{% set db = (topology.nodes | selectattr("type.value", "equalto", "database") | list) %}
+apt-get install -y mysql-client openssh-client
+install -d -m 755 /opt/shop
+cat > /opt/shop/db.properties <<'SHOP'
+# Shop: stock and staff database
+db.host={{ db[0].config.hostname if db else "localhost" }}
+db.name=shop
+db.user=shop
+db.password=Shop-Reader-19
+SHOP
+""",
+    ),
+    "shop-database": _bash(
+        "shop-database",
+        "The web shop's database: stock, and a staff table with passwords in plain text (all made up)",
+        r"""
+{% set pcs = (topology.nodes | selectattr("type.value", "equalto", "workstation") | list) %}
+command -v mysql >/dev/null || { echo 'ERROR: shop-database needs the mysql role'; exit 1; }
+printf '[mysqld]\nbind-address = 0.0.0.0\nmysqlx-bind-address = 127.0.0.1\n' > /etc/mysql/mysql.conf.d/zz-labforge.cnf
+# MySQL ignores a settings file that everyone can write to.
+chmod 644 /etc/mysql/mysql.conf.d/zz-labforge.cnf
+systemctl restart mysql
+export MYSQL_PWD={{ node.config.credentials.password | bash_q }}
+mysql -uroot <<'SQL'
+CREATE DATABASE IF NOT EXISTS shop;
+CREATE USER IF NOT EXISTS 'shop'@'%' IDENTIFIED BY 'Shop-Reader-19';
+GRANT SELECT ON shop.* TO 'shop'@'%';
+USE shop;
+CREATE TABLE IF NOT EXISTS stock (item VARCHAR(64) PRIMARY KEY, amount INT);
+REPLACE INTO stock VALUES ('desk lamp', 41), ('office chair', 12), ('whiteboard', 7);
+CREATE TABLE IF NOT EXISTS staff (login VARCHAR(64) PRIMARY KEY, password VARCHAR(64), note VARCHAR(128));
+{% for pc in pcs %}
+REPLACE INTO staff VALUES ('{{ pc.config.credentials.username }}', '{{ pc.config.credentials.password }}', 'same password as Windows');
+{% endfor %}
+SQL
+unset MYSQL_PWD
+""",
+    ),
     "ssh-victim": _bash(
         "ssh-victim",
         "SSH server with a weak administrator login; stands in for a VPN appliance",
@@ -2362,6 +2442,21 @@ try {
     $missing += "help-desk-accounts"
 }
 {% endif %}
+{% if "project-share" in node.config.roles %}
+
+# project-share: the file this lab is after, in a share that every employee can read.
+try {
+    New-Item -ItemType Directory -Force C:\Shares\Projects | Out-Null
+    "Project Nightjar (made up)`r`nWe buy Harbour Lamps in March. Offer: 2.4 million.`r`nReference: LAB-NIGHTJAR-7741" |
+        Set-Content -Encoding ASCII C:\Shares\Projects\nightjar.txt
+    if (-not (Get-SmbShare -Name Projects -ErrorAction SilentlyContinue)) {
+        New-SmbShare -Name Projects -Path C:\Shares\Projects -ReadAccess "LABFORGE\Domain Users" -ErrorAction Stop | Out-Null
+    }
+} catch {
+    Write-Host ("[!] ad-stage2: project-share failed: " + $_)
+    $missing += "project-share"
+}
+{% endif %}
 {% if "affiliate-accounts" in node.config.roles %}
 
 # affiliate-accounts: the VPN's login has far too many rights, and a script holds a password.
@@ -2489,6 +2584,11 @@ Stop-Transcript | Out-Null
         "help-desk-accounts",
         "Marker (AD-Domain-Services creates two employees, a finance share and the portal's login)",
         '# help-desk-accounts: created by the AD-Domain-Services stage that runs after the restart.' + "\n",
+    ),
+    "project-share": _pwsh(
+        "project-share",
+        "A Projects share on the domain controller with one made-up secret file",
+        '# project-share: created by the AD-Domain-Services stage that runs after the restart.' + "\n",
     ),
     "affiliate-accounts": _pwsh(
         "affiliate-accounts",

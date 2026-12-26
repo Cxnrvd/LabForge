@@ -449,12 +449,14 @@ def _check_segmentation(topology: LabConfig) -> list[ValidationIssue]:
             message="Edge rules are only enforced on VM labs for now; this Docker lab stays one flat network.",
         )]
     out: list[ValidationIssue] = []
+    members = {n.config.hostname for n in topology.nodes
+               if n.type == NodeType.WORKSTATION or "domain-joined" in n.config.roles}
     for node in topology.nodes:
         if node.type in (NodeType.INTERNET, NodeType.ATTACKER):
             continue
         rules = inbound_rules(topology, node)
         if node.type == NodeType.DOMAIN_CONTROLLER and any(
-            r.action == "allow" and r.proto != "all" for r in rules
+            r.action == "allow" and r.proto != "all" and r.peer_host in members for r in rules
         ):
             out.append(ValidationIssue(
                 node_id=node.id, field="enforce_edges", severity="warning",

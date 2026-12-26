@@ -1,0 +1,19 @@
+id: range-shop-database
+kind: baseline
+title: The web shop reaches its database
+description: >
+  Read-only checks for the Red Team Range, run on the web server: the database answers with the
+  login from the shop's settings file, and the web server cannot reach the office computers.
+fidelity: real
+check_only: true
+verify:
+  - type: command
+    name: The shop's database answers
+    command: "MYSQL_PWD=$(sed -n 's/^db.password=//p' /opt/shop/db.properties) mysql -h db01 -u shop --connect-timeout=20 -N -e 'SELECT COUNT(*) FROM shop.staff'"
+    expect_regex: '^2$'
+    timeout: 60
+  - type: command
+    name: The web server cannot reach the office computers
+    command: "n=0; for h in WKS01 WKS02; do timeout 4 bash -c \"</dev/tcp/$h/445\" 2>/dev/null && n=$((n+1)); done; echo \"$n of 2 open\""
+    expect_regex: '^0 of 2 open$'
+    timeout: 60

@@ -200,3 +200,15 @@ def test_rules_endpoint_returns_the_view():
     res = TestClient(app).post("/api/v1/topologies/rules", json=_topo().model_dump(mode="json"))
     assert res.status_code == 200
     assert res.json()["edges"]["e1"] == "web accepts tcp/80 from kali"
+
+
+def test_windows_opens_only_the_allowed_port_to_a_peer():
+    # Windows brings rules that open other ports to everyone, so these need blocking by name.
+    topo = _topo(edges=[{"id": "x", "source": "a", "target": "ws", "protocol": "smb"},
+                        {"id": "y", "source": "w", "target": "ws", "protocol": "custom"}])
+    rest = [line for line in segmentation.windows_script(topo, _by_host(topo, "ws01")).splitlines()
+            if "nothing else from" in line]
+    assert len(rest) == 3 and all("-RemoteAddress '10.9.0.5'" in line for line in rest)
+    assert "-Protocol TCP -LocalPort @('0-444', '446-65535')" in rest[0]
+    assert "-Protocol UDP -LocalPort @('0-65535')" in rest[1]
+    assert "-Protocol ICMPv4" in rest[2]

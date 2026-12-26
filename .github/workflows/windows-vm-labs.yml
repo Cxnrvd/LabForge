@@ -4,7 +4,8 @@ name: windows-vm-labs
 # guests (KVM), then the checks and the exercise from Kali.
 #   domain: the domain controller of basic-ad. Its joined computers need VMware.
 #   dfir:   dfir-lab, with the runner itself as the Splunk server.
-#   the others: the whole lab, with each Ubuntu machine in a virtual machine of its own.
+#   the others: the whole lab, with each Ubuntu machine in a virtual machine of its own
+#           (red-team-range without its two office computers).
 on:
   push:
     branches: [beta]
@@ -25,6 +26,9 @@ on:
       - "scripts/e2e/steps/identity-compromise-help-desk.json"
       - "scripts/e2e/steps/edge-breach-to-ransom.json"
       - "scripts/e2e/steps/qilin-affiliate-replay.json"
+      - "packages/schema/templates/red-team-range.json"
+      - "scripts/e2e/steps/red-team-range.json"
+      - "apps/api/labforge_core/services/segmentation.py"
       - "apps/api/labforge_core/provisioners/assets/wazuh_vm_*.xml"
       - ".github/workflows/windows-vm-labs.yml"
   workflow_dispatch:
@@ -48,6 +52,7 @@ jobs:
           - {test: help-desk, run: vm_lab_test.py identity-compromise-help-desk}
           - {test: edge-breach, run: vm_lab_test.py edge-breach-to-ransom}
           - {test: qilin, run: vm_lab_test.py qilin-affiliate-replay}
+          - {test: red-team-range, run: vm_lab_test.py red-team-range}
     steps:
       - uses: actions/checkout@v4
       - name: Free disk space
@@ -71,5 +76,5 @@ jobs:
         run: |
           sudo chmod 666 /dev/kvm
           sudo apt-get update -qq
-          sudo apt-get install -y -qq qemu-system-x86 qemu-utils cloud-image-utils
+          sudo apt-get install -y -qq qemu-system-x86 qemu-utils cloud-image-utils smbclient
           python -u scripts/ci/${{ matrix.run }}

@@ -363,10 +363,10 @@ def test_required_endpoint_reports_node_coverage_for_docker(client, fake, monkey
     topo = get_template("red-team-range").model_dump(mode="json")
     body = client.post("/api/v1/images/required", json={"topology": topo}).json()
     coverage = body["node_coverage"]
-    assert coverage["total"] == 8
+    assert coverage["total"] == 7
     skipped_ids = {s["node_id"] for s in coverage["skipped"]}
-    assert skipped_ids == {"dc01"}  # fw01/rtr01 now containerized, see compose_generator fix
-    assert coverage["built"] == 7
+    assert skipped_ids == {"dc01"}  # fw01 is containerized, see compose_generator fix
+    assert coverage["built"] == 6
 
     clean = get_template("ransomware-intrusion-linux-lab").model_dump(mode="json")
     body2 = client.post("/api/v1/images/required", json={"topology": clean}).json()
