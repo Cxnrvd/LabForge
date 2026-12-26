@@ -22,6 +22,6 @@ verify:
     name: The API refuses visitors who have not logged in
     command: >-
       python3 -c "import http.client as h; c=h.HTTPConnection('127.0.0.1', 8888, timeout=8);
-      c.request('GET', '/api/v2/health'); print(c.getresponse().status)"
-    expect_regex: '^(401|302)$'
+      c.request('GET', '/api/v2/agents'); print(c.getresponse().status)"
+    expect_regex: '^401$'
     timeout: 20

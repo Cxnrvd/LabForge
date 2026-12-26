@@ -92,9 +92,9 @@
       {
         "index": 2,
         "title": "The generated password logs in",
-        "narrative": "Caldera makes random red and blue passwords at first boot and keeps them in conf/local.yml. Read the red one, post it to /enter, then ask the API for its status with that session. The API refuses visitors without a session, so an answer proves the login worked.",
+        "narrative": "Caldera makes random red and blue passwords at first boot and keeps them in conf/local.yml. Read the red one, post it to /enter, then ask the API for its agents with that session. The API refuses visitors without a session, so an answer proves the login worked.",
         "techniques": [],
-        "detect_hint": "A 401 from /api/v2/health means that the session cookie was not accepted, so the login failed.",
+        "detect_hint": "A 401 from /api/v2/agents means that the session cookie was not accepted, so the login failed.",
         "expect": [
           "The API answers 200 with the session cookie"
         ],
@@ -114,7 +114,7 @@
           {
             "title": "Log in and use the session",
             "body": "Log in as red, then call the API with the session cookie.",
-            "command": "curl -s -o /dev/null -c /tmp/caldera.cookies --data-urlencode username=red --data-urlencode \"password=$(cat /tmp/caldera-red.pw)\" http://127.0.0.1:8888/enter; curl -s -b /tmp/caldera.cookies -w '\\nhttp=%{http_code}\\n' http://127.0.0.1:8888/api/v2/health | tee /tmp/caldera-login.out",
+            "command": "curl -s -o /dev/null -c /tmp/caldera.cookies --data-urlencode username=red --data-urlencode \"password=$(cat /tmp/caldera-red.pw)\" http://127.0.0.1:8888/enter; curl -s -b /tmp/caldera.cookies -w '\\nhttp=%{http_code}\\n' http://127.0.0.1:8888/api/v2/agents | tee /tmp/caldera-login.out",
             "on_node": "caldera",
             "verify": {
               "kind": "exec",

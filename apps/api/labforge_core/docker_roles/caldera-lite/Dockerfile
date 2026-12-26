@@ -27,7 +27,9 @@ RUN git clone --depth 1 --branch ${CALDERA_REF} https://github.com/mitre/caldera
     && git submodule update --init --depth 1 --recommend-shallow
 
 WORKDIR /opt/caldera
-RUN pip install --no-cache-dir -r requirements.txt
+# Caldera pins aiohttp 3.9.3 but not yarl, which aiohttp uses for addresses. Newer yarl refuses
+# any host with a port in it, and then every page answers 500. 1.9.4 is from the same time.
+RUN pip install --no-cache-dir -r requirements.txt yarl==1.9.4
 
 # Caldera 5.x serves its UI from plugins/magma/dist, which only exists after a
 # vite build of the magma Vue frontend. The source clone does not contain it,
