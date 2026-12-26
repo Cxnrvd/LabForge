@@ -24,6 +24,12 @@ RUN apt-get update \
        ca-certificates \
        curl \
        iproute2 \
+       libcap2-bin \
     && rm -rf /var/lib/apt/lists/*
+
+# Kali's nmap is marked with the NET_ADMIN file capability. A container without that right cannot
+# start it at all ("Operation not permitted"). Root does not need the mark.
+RUN setcap -r /usr/lib/nmap/nmap || true
+RUN nmap --version
 
 CMD ["sleep", "infinity"]
