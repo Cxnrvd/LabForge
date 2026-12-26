@@ -1,0 +1,24 @@
+# Windows test 3: replaces the rest of test 1 and all of test 2
+
+Commit to test: `cbf5379`
+
+Test 1 stopped because the test script took Task Manager for one of its own programs. That was a
+fault in the script (Windows reuses parent process numbers). It is fixed in this commit, so the stop of
+test 1 is settled and this test can start. account-compromise-chain passed in test 1 and is not
+repeated.
+
+Update the test folder to this commit as usual (install, web build), then run from the repository
+folder:
+
+```powershell
+node scripts/e2e/run_labs.js --stop-on-fail --run-dir <reports folder>\batch3 linux-kill-chain-phantom beast-ransomware-walkthrough malware-triage-lab cve-lab-log4shell honeypot-demo-lab solarwinds-walkthrough-lab ransomware-intrusion-linux-lab k8s-attack-range frr-smoke-lab network-standin-smoke-lab caldera-lite-smoke-lab wan-sim splunk-walkthrough-lab llm-red-team-range
+```
+
+- Run it as one background command. It takes several hours.
+- Each lab gets two rounds with its exercise and one round with a deliberate break. The script
+  destroys each lab itself and checks that nothing of that lab is left.
+- `--stop-on-fail` stops the list at the first failure. Leave the option out only if the owner has
+  said that the list should carry on after a failure.
+- llm-red-team-range needs about 9 GB of free memory.
+- Report `summary.txt` at the end, and the Docker Engine version (`docker version`). For a FAIL, add the last
+  20 lines of that run's `driver.log`.
