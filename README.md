@@ -66,12 +66,32 @@ pnpm install
 pnpm desktop
 ```
 
-The first start builds the web interface (a minute or two). The window opens on
-free ports, carries its own API, and shuts both down when you close it. Pick a
-supported template (`account-compromise-chain`, `beast-ransomware-walkthrough`
-or `linux-kill-chain-phantom`) and hit **Generate Lab**. Everything else in the
-gallery still shows an "Experimental" badge until the Docker-whole-lab CI job
-gives it two clean passes; see [TEMPLATES.md](TEMPLATES.md).
+The first start builds the web interface (a minute or two). The window opens
+on free ports, carries its own API, and shuts both down when you close it.
+From the window:
+
+1. In the left sidebar, click **Templates**. The gallery loads 26 templates.
+2. Pick one of the three supported Docker labs: **Account Compromise Chain
+   (Docker)**, **Beast Ransomware Walkthrough**, or **Linux Kill Chain &mdash;
+   Phantom Dropper (Docker)**. Every other card shows an amber
+   **Experimental** badge; the one you picked does not.
+3. On the lab's card, click **Use template**. The canvas opens with the
+   topology loaded.
+4. Top right of the canvas, click **Generate lab**. The window switches to
+   **Monitor** and runs the build. Each machine turns green as it comes up;
+   when the lab is ready the header shows **Running** and the machine health
+   card shows "N of N ready".
+5. Scroll to the **Prove this lab** card and click **Run the checks**. It
+   reads every machine and reports back a verdict (**Proven**, **Partly
+   proven** or **Not proven**).
+6. When you're done, click **Stop** in the header, then the **&hellip;**
+   button next to Stop (its tooltip is "More lab actions") and choose
+   **Delete lab**. The workspace folder, the lab's containers and its
+   Docker networks and volumes all go in one step.
+
+Every other card in the gallery ships with an amber **Experimental** badge.
+It builds, but no automatic test yet confirms it works as intended on a
+clean machine. See [TEMPLATES.md](TEMPLATES.md) for the live table.
 
 > On Windows, Docker Desktop (WSL2) is the main path. Install Node 20, pnpm 9,
 > Python 3.12, `uv`, and Docker Desktop; VM labs also need Vagrant plus
@@ -171,13 +191,13 @@ from the API.
 
 Loaded from `packages/schema/templates/`.
 
-**Supported** templates have passed BUILDS twice + Prove it (verdict `proven`) + clean delete on one commit in the Docker-whole-lab CI job. See [TEMPLATES.md](TEMPLATES.md) for the live table.
+**Supported** templates are the ones that built twice in a row on a clean machine, passed Prove it both times and deleted with nothing left behind. See [TEMPLATES.md](TEMPLATES.md) for the live table.
 
 - `account-compromise-chain` — Wazuh SIEM watching an SSH victim with Atomic Red Team coverage (~6 GB, Docker-only)
 - `beast-ransomware-walkthrough` — Wazuh SIEM watching a Beast-shaped ransomware path (~8 GB, Docker-only)
 - `linux-kill-chain-phantom` — Wazuh SIEM watching a Linux kill-chain replay (~6 GB, Docker-only)
 
-Every other template ships as **experimental**: it may build, but it hasn't earned PROVEN yet. The gallery shows an "Experimental" badge on each; building isn't blocked, but a failed or partial result is a finding, not a regression.
+Every other template ships as **experimental**: it may build, but no automatic check yet confirms it works as intended on a clean machine. The gallery shows an "Experimental" badge on each; building isn't blocked, but a failed or partial result is a finding, not a regression.
 
 - `account-compromise-chain` — SSH victim + Wazuh SIEM; end-to-end account compromise detection with Atomic Red Team coverage (~6 GB, Docker-only)
 - `edge-breach-to-ransom` — Kali -> weak VPN appliance -> AD DC -> ESXi-style file server, Wazuh SIEM watching the full chain; 2026 edge-first ransomware ingress pattern (~10 GB, Docker-only)

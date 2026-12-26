@@ -446,5 +446,5 @@
     }
   ],
   "experimental": true,
-  "experimental_reason": "Windows on vmware_desktop: vagrant-vmware-desktop plugin's dhcplease lookup flaps on valid leases (observed on 1cf59c6) and the rename reboot inside a provisioner returns Windows exit 267014 that Vagrant treats as a failed command (observed on f35e2cd, S49). S48 NAT pinning gets DC01 to provisioner-complete but WKS01/WKS02 fail. Requires manual host steps to run; not supported in v1."
+  "experimental_reason": "The Windows machines don't finish setting up reliably yet. Planned for a later version."
 }

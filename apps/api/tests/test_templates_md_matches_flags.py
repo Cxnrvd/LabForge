@@ -76,6 +76,55 @@ def test_every_experimental_template_has_a_reason():
             )
 
 
+def test_experimental_reasons_are_written_for_users_not_engineers():
+    """The reason text shows in the gallery preview. Keep it in plain English:
+    no S-numbers (``S48``), commit hashes (``1cf59c6``, ``f04541f``), Vagrant
+    or Windows exit codes (``267014``, ``VERR_NEM_VM_CREATE_FAILED``), plugin
+    or error names (``vagrant-vmware-desktop``, ``dhcplease``). The technical
+    detail belongs in TEMPLATES.md, not in the reason text.
+    """
+    import re
+
+    # Each entry: (regex, label). Case-sensitive except where noted.
+    forbidden = [
+        (re.compile(r"\bS\d+\b"), "S-number (e.g. S48)"),
+        # 7+ hex chars in a row: git short-sha and up.
+        (re.compile(r"\b[0-9a-f]{7,40}\b"), "commit hash"),
+        (re.compile(r"\bVERR_[A-Z_]+"), "VirtualBox error code (VERR_...)"),
+        # Standalone 5-6 digit exit codes (267014 and the like). A year or a
+        # byte count in the hundreds is allowed; the 5-6 digit window hits
+        # Vagrant / Windows exit codes without false positives on anything
+        # in these reasons today.
+        (re.compile(r"\bexit(?:\s+code)?\s+\d{5,6}\b", re.IGNORECASE),
+         "exit code (exit NNNNN)"),
+        (re.compile(r"\b\d{5,6}\b"), "5-6 digit number (likely an exit code)"),
+        (re.compile(r"vagrant-vmware-desktop", re.IGNORECASE),
+         "plugin name (vagrant-vmware-desktop)"),
+        (re.compile(r"\bdhcplease\b", re.IGNORECASE), "plugin-internal term (dhcplease)"),
+        (re.compile(r"\bprovisioner-complete\b", re.IGNORECASE),
+         "internal state name (provisioner-complete)"),
+        (re.compile(r"NAT pinning", re.IGNORECASE),
+         "internal workaround name (NAT pinning)"),
+    ]
+
+    problems: list[str] = []
+    for p in sorted(TEMPLATES_DIR.glob("*.json")):
+        if p.name.startswith("._"):
+            continue
+        data = json.loads(p.read_text(encoding="utf-8"))
+        reason = data.get("experimental_reason") or ""
+        if not reason:
+            continue
+        for rx, label in forbidden:
+            hit = rx.search(reason)
+            if hit:
+                problems.append(f"{p.stem}: reason contains {label}: {hit.group(0)!r}")
+    assert not problems, (
+        "experimental_reason text must be written for users; the technical "
+        "detail belongs in TEMPLATES.md. Problems:\n  " + "\n  ".join(problems)
+    )
+
+
 # --- README supported-list agreement ---
 
 README = REPO_ROOT / "README.md"
@@ -91,7 +140,7 @@ def _readme_supported_block() -> list[str]:
     import re
     text = README.read_text(encoding="utf-8")
     m = re.search(
-        r"\*\*Supported\*\*.*?\n(.*?)\nEvery other template",
+        r"\*\*Supported\*\* templates are.*?\n(.*?)\nEvery other template",
         text,
         flags=re.DOTALL,
     )
