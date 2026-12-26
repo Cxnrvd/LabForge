@@ -334,15 +334,30 @@ async function main() {
     );
   }
 
+  // Linux CI has no display. Playwright's _electron.launch spawns the given
+  // executablePath directly and expects it to print the devtools endpoint,
+  // so we can't wrap it with xvfb-run. Start Xvfb ourselves and pass DISPLAY.
+  let xvfb = null;
   const env = {
     ...process.env,
     LABFORGE_REPO: repo,
     LABFORGE_DESKTOP_DEBUG: "1",
   };
-
-  // Linux CI has no display. Launch under xvfb-run when DISPLAY is unset.
-  const needsXvfb =
-    process.platform === "linux" && !process.env.DISPLAY && !process.env.WAYLAND_DISPLAY;
+  if (
+    process.platform === "linux" &&
+    !process.env.DISPLAY &&
+    !process.env.WAYLAND_DISPLAY
+  ) {
+    const display = ":99";
+    xvfb = spawn("Xvfb", [display, "-screen", "0", "1440x900x24"], {
+      stdio: ["ignore", "ignore", "pipe"],
+      detached: true,
+    });
+    xvfb.unref();
+    // Give Xvfb a moment to bind the socket before Electron tries to connect.
+    await new Promise((r) => setTimeout(r, 1_000));
+    env.DISPLAY = display;
+  }
 
   const launchOpts = {
     executablePath: electronBin,
@@ -354,20 +369,6 @@ async function main() {
     env,
     timeout: 180_000,
   };
-
-  if (needsXvfb) {
-    // playwright-core's _electron.launch does not accept a wrapper, so we
-    // export DISPLAY ourselves via xvfb-run -a. _electron.launch spawns the
-    // given executablePath directly, so we point it at xvfb-run and put the
-    // real electron binary in args[0].
-    launchOpts.executablePath = "xvfb-run";
-    launchOpts.args = [
-      "-a",
-      electronBin,
-      desktopDir,
-      "--no-sandbox",
-    ];
-  }
 
   // Record LabForge-shaped processes that existed BEFORE we start the app, so
   // we can tell ours apart from a pre-existing dev server and only kill ours.
@@ -427,6 +428,17 @@ async function main() {
         await app.close();
       } catch {
         // ignore
+      }
+    }
+    if (xvfb && xvfb.pid) {
+      try {
+        process.kill(-xvfb.pid, "SIGTERM");
+      } catch {
+        try {
+          process.kill(xvfb.pid, "SIGTERM");
+        } catch {
+          // already gone
+        }
       }
     }
   }
