@@ -1,0 +1,18 @@
+id: orion-standin-ready
+kind: baseline
+title: Orion stand-in loads plugins and can reach the C2
+description: >
+  Read-only checks for the SolarWinds walkthrough: the plugin server runs with its own plugin, and the harmless C2 container answers it.
+fidelity: real
+check_only: true
+telemetry:
+  - '/var/log/c2.log on benign-c2: every request the C2 receives'
+verify:
+  - type: command
+    name: The plugin server lists its own plugin
+    command: 'curl -s -m 5 http://127.0.0.1:17778/plugins'
+    expect_regex: 'plugin_01_inventory'
+  - type: command
+    name: The C2 container answers
+    command: 'curl -s -m 5 -o /dev/null -w ''%{http_code}'' "http://${C2_HOST:-benign-c2}/healthz"'
+    expect_regex: '^200$'

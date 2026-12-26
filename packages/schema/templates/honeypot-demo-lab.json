@@ -3,7 +3,7 @@
   "difficulty": "beginner",
   "id": "honeypot-demo-lab",
   "name": "Honeypot demo (SSH and malware-catcher)",
-  "description": "A two-honeypot lab for teaching deception: Cowrie catches brute-force SSH logins and records every command, while Dionaea binds the usual exposure-magnet ports and captures whatever gets uploaded. The attacker container is a Kali with hydra + nmap. Walkthrough runs a brute force, inspects Cowrie's TTY recordings, then drops a payload at Dionaea and finds it in the capture directory.",
+  "description": "A two-honeypot lab for teaching deception: Cowrie accepts weak SSH logins and records every command, while Dionaea binds the usual exposure-magnet ports and captures whatever gets uploaded. The attacker container is a Kali with nmap, sshpass and smbclient. Walkthrough logs in with a weak password, inspects Cowrie's TTY recordings, then drops a payload at Dionaea and finds it in the capture directory.",
   "network_cidr": "10.93.0.0/24",
   "provider": "docker",
   "version": "1.0",
@@ -82,7 +82,12 @@
           "password": "LabForge!2026"
         },
         "vlan": null,
-        "gateway": "10.93.0.1"
+        "gateway": "10.93.0.1",
+        "packs": [
+          {
+            "id": "honeypots-answer"
+          }
+        ]
       }
     }
   ],
@@ -154,11 +159,11 @@
           {
             "title": "sshpass one shot",
             "body": "Log in once with sshpass + ssh (the Kali image has both after 112a7ae017b1), run `id` and `exit`. No password lists, no brute-force; Cowrie's default userdb denies root/root but accepts root/toor. The command ends with a marker touch so the walkthrough verify tells 'step ran' apart from 'the lab is capable of running this step'.",
-            "command": "sshpass -p toor ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -p 2222 root@cowrie 'id; uname -a; exit' && touch /tmp/.honey-s2",
+            "command": "sshpass -p toor ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -p 2222 root@cowrie 'id; uname -a; exit' | tee /tmp/honey-ssh.out",
             "on_node": "attacker",
             "verify": {
               "kind": "exec",
-              "command": "test -f /tmp/.honey-s2",
+              "command": "grep -q 'uid=0(root)' /tmp/honey-ssh.out",
               "on_node": "attacker"
             },
             "hint": "If this errors with 'Connection refused', cowrie is still starting (first boot is ~90 s). Retry after a minute. Cowrie's userdb.txt lists which (user, password) pairs succeed. Open /cowrie/cowrie-git/var/log/cowrie/cowrie.json on the cowrie container to see the login event your step produced."
@@ -185,16 +190,16 @@
         ],
         "steps": [
           {
-            "title": "smbclient probe",
+            "title": "Probe SMB, then upload a file over FTP",
             "body": "Open an SMB session against Dionaea with smbclient (kali has it after smbclient was added to the apt layer). Dial by IP so NetBIOS name resolution does not fail. Dionaea answers as though SMB is open and logs the connection to dionaea.log. The step writes a marker on the attacker so verify tells 'step ran' apart from 'the honeypot is up'.",
-            "command": "smbclient -N -L //10.93.0.20 -I 10.93.0.20 --option='client min protocol=NT1' 2>&1 | head -20; touch /tmp/.honey-s3",
+            "command": "smbclient -N -L //dionaea --option='client min protocol=NT1' 2>&1 | head -20; echo 'labforge harmless payload' > /tmp/payload.bin; curl -sS -T /tmp/payload.bin ftp://dionaea/payload.bin --user anonymous:guest",
             "on_node": "attacker",
             "verify": {
               "kind": "exec",
-              "command": "test -f /tmp/.honey-s3",
-              "on_node": "attacker"
+              "command": "grep -q 'labforge harmless payload' /opt/dionaea/var/lib/dionaea/ftp/root/payload.bin",
+              "on_node": "dionaea"
             },
-            "hint": "After the step runs, open /opt/dionaea/var/log/dionaea/dionaea.log on the dionaea container and grep for the attacker IP (10.93.0.100) to see the connection record."
+            "hint": "On the dionaea machine, the uploaded file is in /opt/dionaea/var/lib/dionaea/ftp/root. The recorded connections are in /opt/dionaea/var/lib/dionaea/bistreams; each file name holds the service and the attacker's address."
           }
         ],
         "artefacts": [

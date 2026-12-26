@@ -1,0 +1,17 @@
+{
+  "steps": [
+    {
+      "title": "Remove the static route again",
+      "on_node": "rtr",
+      "command": "vtysh -c 'configure terminal' -c 'no ip route 10.70.99.0/24 10.70.0.1' -c 'end' -c 'write memory'",
+      "verify": {
+        "kind": "exec",
+        "command": "test -z \"$(ip route show 10.70.99.0/24)\"",
+        "on_node": "rtr"
+      }
+    }
+  ],
+  "break": {
+    "stop": "rtr"
+  }
+}

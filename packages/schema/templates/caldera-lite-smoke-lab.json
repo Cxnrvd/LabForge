@@ -3,7 +3,7 @@
   "difficulty": "beginner",
   "id": "caldera-lite-smoke-lab",
   "name": "Caldera-lite smoke test (Docker)",
-  "description": "A one-node sanity lab for the caldera-lite role. Confirms the trimmed-plugin Caldera server (access + sandcat only, no stockpile/atomic/training) actually boots, serves the Web UI on 8888, and that the admin password printed to the container log can log in. Adversary profiles start empty on purpose; this template does not pretend otherwise.",
+  "description": "A one-node sanity lab for the caldera-lite role. Confirms the trimmed-plugin Caldera server (access + sandcat only, no stockpile/atomic/training) actually boots, serves the Web UI on 8888, and that the random password made at first boot opens a real session. Adversary profiles start empty on purpose; this template does not pretend otherwise.",
   "network_cidr": "10.72.0.0/24",
   "provider": "docker",
   "version": "1.0",
@@ -31,7 +31,12 @@
           "password": "LabForge!2026"
         },
         "vlan": null,
-        "gateway": "10.72.0.1"
+        "gateway": "10.72.0.1",
+        "packs": [
+          {
+            "id": "caldera-lite-login"
+          }
+        ]
       }
     }
   ],
@@ -86,44 +91,44 @@
       },
       {
         "index": 2,
-        "title": "Password from the container log logs in via the REST API",
-        "narrative": "Caldera prints the random red and blue passwords at first boot. Grep them out of the container log, then post to /enter as red and confirm the session cookie is issued. This proves the shipped credentials actually work, not just that port :8888 answers.",
+        "title": "The generated password logs in",
+        "narrative": "Caldera makes random red and blue passwords at first boot and keeps them in conf/local.yml. Read the red one, post it to /enter, then ask the API for its status with that session. The API refuses visitors without a session, so an answer proves the login worked.",
         "techniques": [],
-        "detect_hint": "A login that returns the login page HTML again (never the 302) means Caldera accepted the request but rejected the credentials.",
+        "detect_hint": "A 401 from /api/v2/health means that the session cookie was not accepted, so the login failed.",
         "expect": [
-          "POST /enter returns a sess cookie or a 302 to /campaigns"
+          "The API answers 200 with the session cookie"
         ],
         "steps": [
           {
-            "title": "Pull the red password from the log",
-            "body": "Caldera prints the random red operator password at boot. Grep it out of the server log and save it.",
-            "command": "grep -E 'User: red' /opt/caldera/server.log 2>/dev/null | tail -1 | awk '{print $NF}' | tee /tmp/caldera-red.pw",
+            "title": "Read the red password",
+            "body": "Caldera keeps the password that it made at first boot in conf/local.yml. Save the red one.",
+            "command": "cd /opt/caldera && python3 -c \"import yaml; print(yaml.safe_load(open('conf/local.yml'))['users']['red']['red'])\" | tee /tmp/caldera-red.pw",
             "on_node": "caldera",
             "verify": {
               "kind": "exec",
-              "command": "test -s /tmp/caldera-red.pw",
+              "command": "test -s /tmp/caldera-red.pw && ! grep -qx admin /tmp/caldera-red.pw",
               "on_node": "caldera"
             },
-            "hint": "If server.log is empty, server.py logs to stdout only. Grab the password from `docker logs caldera 2>&1 | grep 'User: red'` and echo it into /tmp/caldera-red.pw by hand."
+            "hint": "If conf/local.yml is missing, Caldera is still in its first boot."
           },
           {
-            "title": "POST /enter with the red credentials",
-            "body": "Log in through the REST API and capture the Set-Cookie header. A sess cookie or a 302 Location to the UI is the proof.",
-            "command": "pw=$(cat /tmp/caldera-red.pw); curl -s -i -c /tmp/caldera.cookies -d \"username=red&password=${pw}\" http://127.0.0.1:8888/enter | head -20 | tee /tmp/caldera-login.out",
+            "title": "Log in and use the session",
+            "body": "Log in as red, then call the API with the session cookie.",
+            "command": "curl -s -o /dev/null -c /tmp/caldera.cookies --data-urlencode username=red --data-urlencode \"password=$(cat /tmp/caldera-red.pw)\" http://127.0.0.1:8888/enter; curl -s -b /tmp/caldera.cookies -w '\\nhttp=%{http_code}\\n' http://127.0.0.1:8888/api/v2/health | tee /tmp/caldera-login.out",
             "on_node": "caldera",
             "verify": {
               "kind": "exec",
-              "command": "grep -qE 'Set-Cookie|HTTP/1.1 302' /tmp/caldera-login.out",
+              "command": "grep -q '^http=200' /tmp/caldera-login.out",
               "on_node": "caldera"
             },
-            "hint": "A 200 with the login form in the body means the password was wrong (or the grep in S2/0 took the wrong line). Re-grep the log."
+            "hint": "If the API answers 401, read the password again."
           }
         ],
         "artefacts": [
           {
             "path": "/tmp/caldera-login.out",
             "on_node": "caldera",
-            "description": "Login response headers"
+            "description": "API answer with the session cookie"
           },
           {
             "path": "/tmp/caldera.cookies",

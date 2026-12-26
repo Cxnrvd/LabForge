@@ -1,0 +1,23 @@
+id: honeypots-answer
+kind: baseline
+title: Both honeypots answer the attacker
+description: >
+  Read-only checks from the attacker machine. Cowrie has no shell of its own, so both honeypots are checked over the network, the way an attacker sees them.
+fidelity: real
+check_only: true
+telemetry:
+  - 'Cowrie: /cowrie/cowrie-git/var/log/cowrie/cowrie.json'
+  - 'Dionaea: /opt/dionaea/var/lib/dionaea (bistreams and ftp/root)'
+verify:
+  - type: command
+    name: Cowrie shows an SSH banner
+    command: 'timeout 8 bash -c "exec 3<>/dev/tcp/cowrie/2222; head -n 1 <&3"'
+    expect_regex: '^SSH-2\.0'
+  - type: command
+    name: Dionaea shows its fake FTP server
+    command: 'timeout 8 bash -c "exec 3<>/dev/tcp/dionaea/21; head -n 1 <&3"'
+    expect_regex: '^220 .*FTP'
+  - type: command
+    name: Dionaea serves its fake web site
+    command: 'curl -s -m 8 -o /dev/null -w ''%{http_code}'' http://dionaea/'
+    expect_regex: '^200$'

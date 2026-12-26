@@ -1,0 +1,22 @@
+id: frr-routing-ready
+kind: baseline
+title: FRRouting runs with its routing services
+description: >
+  Read-only checks for the frr role: vtysh opens, and the zebra and staticd services run.
+fidelity: real
+check_only: true
+telemetry:
+  - 'vtysh -c "show ip route"'
+verify:
+  - type: command
+    name: vtysh opens and reports FRRouting
+    command: 'vtysh -c ''show version'''
+    expect_regex: 'FRRouting'
+  - type: command
+    name: zebra manages the routing table
+    command: 'vtysh -c ''show ip route'''
+    expect_regex: 'C>\* '
+  - type: command
+    name: staticd runs
+    command: 'ps | grep -v grep | grep staticd'
+    expect_regex: 'staticd'

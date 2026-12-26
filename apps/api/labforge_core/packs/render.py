@@ -475,8 +475,6 @@ def _bash_check(check: VerifyCheck, ctx: Mapping[str, Any], pack_id: str, index:
 
 def check_names(node: TopologyNode, topology: LabConfig, use: PackUse) -> list[str]:
     """The names of this pack's checks on this node, as the verify script reports them."""
-    if use.satisfied_by_role:
-        return []
     out: list[str] = []
     windows = is_windows_node(node)
     for i, (check, extra) in enumerate(_expand_checks(use)):
@@ -492,8 +490,6 @@ def check_names(node: TopologyNode, topology: LabConfig, use: PackUse) -> list[s
 def check_levels(node: TopologyNode, topology: LabConfig, use: PackUse) -> dict[str, str]:
     """{check name -> proof level} for this pack on this node (C-b), keyed the
     same way check_names reports them, so proof can grade each result."""
-    if use.satisfied_by_role:
-        return {}
     out: dict[str, str] = {}
     windows = is_windows_node(node)
     for i, (check, extra) in enumerate(_expand_checks(use)):
@@ -615,8 +611,6 @@ def verify_script(node: TopologyNode, topology: LabConfig, uses: list[PackUse]) 
         return None
     lines: list[str] = []
     for use in uses:
-        if use.satisfied_by_role:
-            continue
         for i, (check, extra) in enumerate(_expand_checks(use)):
             ctx = {**base_context(node, topology, use.pack, use.params), **extra}
             lines.append(_bash_check(check, ctx, use.pack.id, i))

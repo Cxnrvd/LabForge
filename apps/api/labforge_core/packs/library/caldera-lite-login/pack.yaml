@@ -1,0 +1,27 @@
+id: caldera-lite-login
+kind: baseline
+title: Caldera-lite is up and asks for a login
+description: >
+  Read-only checks for the caldera-lite role: the web page opens, and the API refuses a visitor who has not logged in.
+fidelity: real
+check_only: true
+telemetry:
+  - 'docker compose logs caldera'
+verify:
+  - type: command
+    name: The web page opens
+    command: 'python3 -c "import urllib.request as u; print(u.urlopen(''http://127.0.0.1:8888/'', timeout=8).status)"'
+    expect_regex: '^200$'
+    timeout: 20
+  - type: command
+    name: The page is Caldera
+    command: 'python3 -c "import urllib.request as u; print(u.urlopen(''http://127.0.0.1:8888/'', timeout=8).read(4000).decode(''utf-8'',''replace''))"'
+    expect_regex: '(?i)caldera'
+    timeout: 20
+  - type: command
+    name: The API refuses visitors who have not logged in
+    command: >-
+      python3 -c "import http.client as h; c=h.HTTPConnection('127.0.0.1', 8888, timeout=8);
+      c.request('GET', '/api/v2/health'); print(c.getresponse().status)"
+    expect_regex: '^(401|302)$'
+    timeout: 20

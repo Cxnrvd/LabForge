@@ -1,0 +1,20 @@
+id: k3s-goat-running
+kind: baseline
+title: The cluster is ready and Kubernetes Goat runs
+description: >
+  Read-only checks for the k3s role: the node is ready and the Kubernetes Goat web apps are available.
+fidelity: real
+check_only: true
+telemetry:
+  - 'kubectl get events -A'
+verify:
+  - type: command
+    name: The cluster node is ready
+    command: 'kubectl get nodes --no-headers'
+    expect_regex: ' Ready '
+    timeout: 20
+  - type: command
+    name: Kubernetes Goat apps are available
+    command: 'kubectl get deployments -A --no-headers'
+    expect_regex: 'build-code-deployment +1/1'
+    timeout: 20

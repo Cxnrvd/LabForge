@@ -1,0 +1,25 @@
+{
+  "steps": [
+    {
+      "title": "A failed login reaches Splunk",
+      "on_node": "attacker",
+      "command": "for p in wrong1 wrong2 wrong3; do sshpass -p $p ssh -o StrictHostKeyChecking=no -o PubkeyAuthentication=no svcuser@victim true; done; true",
+      "verify": {
+        "kind": "exec",
+        "command": "curl -sk -u \"admin:$SPLUNK_PASSWORD\" -d 'search=search index=main sourcetype=linux_secure \"Failed password\" | head 1' -d output_mode=raw https://127.0.0.1:8089/services/search/jobs/export | grep -q 'svcuser'",
+        "on_node": "splunk"
+      }
+    },
+    {
+      "title": "The successful login reached Splunk",
+      "verify": {
+        "kind": "exec",
+        "on_node": "splunk",
+        "command": "curl -sk -u \"admin:$SPLUNK_PASSWORD\" -d 'search=search index=main sourcetype=linux_secure \"Accepted password\" | head 1' -d output_mode=raw https://127.0.0.1:8089/services/search/jobs/export | grep -q 'svcuser'"
+      }
+    }
+  ],
+  "break": {
+    "stop": "victim-shipper"
+  }
+}

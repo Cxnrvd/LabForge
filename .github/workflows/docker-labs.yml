@@ -15,6 +15,8 @@ on:
       - "apps/api/labforge_core/**"
       - "apps/api/tests/test_docker_role_smoke.py"
       - "scripts/ci/docker_lab_run.py"
+      - "scripts/e2e/play_steps.js"
+      - "scripts/e2e/steps/**"
       - ".github/workflows/docker-labs.yml"
   workflow_dispatch:
 

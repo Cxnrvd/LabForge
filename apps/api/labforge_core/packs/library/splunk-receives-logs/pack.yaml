@@ -1,0 +1,25 @@
+id: splunk-receives-logs
+kind: baseline
+title: Splunk is up and receives the victim logs
+description: >
+  Read-only checks for the splunk-enterprise role: the server and its event receiver answer, and log lines from the lab victim can be searched.
+fidelity: real
+check_only: true
+telemetry:
+  - 'index=main sourcetype=linux_secure: auth.log of the victim'
+verify:
+  - type: command
+    name: Splunk answers with its version
+    command: 'curl -sk -m 20 -u "admin:$SPLUNK_PASSWORD" ''https://127.0.0.1:8089/services/server/info?output_mode=json'''
+    expect_regex: '"version":"9\.'
+    timeout: 30
+  - type: command
+    name: The event receiver is healthy
+    command: 'curl -sk -m 10 https://127.0.0.1:8088/services/collector/health'
+    expect_regex: 'HEC is healthy'
+    timeout: 20
+  - type: command
+    name: Log lines from the victim can be searched
+    command: 'curl -sk -m 20 -u "admin:$SPLUNK_PASSWORD" -d ''search=search index=main sourcetype=linux_secure | head 1 | stats count'' -d output_mode=csv https://127.0.0.1:8089/services/search/jobs/export | tail -n 1'
+    expect_regex: '^"?1"?$'
+    timeout: 30

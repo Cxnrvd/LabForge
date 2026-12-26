@@ -1,0 +1,26 @@
+id: ransomware-hunt-loaded
+kind: baseline
+title: The ransomware hunt is loaded and searchable
+description: >
+  Read-only checks for the hunt data set: every event is in Elasticsearch, Kibana is available, and all the saved searches exist.
+fidelity: real
+check_only: true
+telemetry:
+  - 'Elasticsearch index labforge-ransomware'
+  - 'Kibana data view Harborline telemetry'
+verify:
+  - type: command
+    name: Elasticsearch holds the whole event set
+    command: 'curl -s -m 10 "$ES_URL/labforge-ransomware/_count"'
+    expect_regex: '"count":2[0-9]{4}\b'
+    timeout: 20
+  - type: command
+    name: Kibana is available
+    command: 'curl -s -m 15 "$KIBANA_URL/api/status"'
+    expect_regex: '"level":"available"'
+    timeout: 20
+  - type: command
+    name: All 17 saved searches exist
+    command: 'curl -s -m 15 "$KIBANA_URL/api/saved_objects/_find?type=search&per_page=1"'
+    expect_regex: '"total":17\b'
+    timeout: 20

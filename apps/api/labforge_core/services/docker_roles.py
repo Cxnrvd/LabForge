@@ -669,8 +669,8 @@ _ROLES: tuple[DockerRole, ...] = (
             interval=10, retries=120, start=180,
         ),
         note="Source-built Caldera with only the access and sandcat plugins. Open "
-             "http://<host>:8888; credentials print to the container log at first boot "
-             "(docker logs <container> | grep -iE 'red|blue'). Lighter than the mitre/"
+             "http://<host>:8888; the random passwords are made at first boot and kept in "
+             "/opt/caldera/conf/local.yml under users. Lighter than the mitre/"
              "caldera:latest image because stockpile, atomic and training are never "
              "pulled, so the adversary profiles and ability library start empty.",
     ),

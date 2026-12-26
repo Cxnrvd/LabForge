@@ -31,7 +31,12 @@
           "password": "LabForge!2026"
         },
         "vlan": null,
-        "gateway": "10.70.0.1"
+        "gateway": "10.70.0.1",
+        "packs": [
+          {
+            "id": "frr-routing-ready"
+          }
+        ]
       }
     }
   ],

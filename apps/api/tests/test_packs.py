@@ -19,6 +19,8 @@ from labforge_core.packs import render as pack_render
 from labforge_core.packs.params import resolve_params
 from labforge_core.packs.registry import PackRegistry
 from labforge_core.packs.render import (
+    check_levels,
+    check_names,
     docker_service,
     install_block,
     parse_verify_output,
@@ -208,6 +210,15 @@ def test_a_role_that_provides_the_state_satisfies_the_pack():
     (use,) = plan_node(topo.nodes[0], topo).uses
     assert use.satisfied_by_role == "log4shell-target"
     assert use.artifact_names == ()
+
+
+def test_checks_still_run_when_a_role_provides_the_state():
+    topo = _topology("docker", cves=["CVE-2021-44228"], roles=["log4shell-target"])
+    (use,) = plan_node(topo.nodes[0], topo).uses
+    script = verify_script(topo.nodes[0], topo, [use])
+    names = check_names(topo.nodes[0], topo, use)
+    assert script and names
+    assert set(check_levels(topo.nodes[0], topo, use)) == set(names)
 
 
 # ------------------------------------------------------------------ rendering

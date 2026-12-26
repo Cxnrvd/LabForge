@@ -1,0 +1,26 @@
+{
+  "steps": [
+    {
+      "title": "Cowrie recorded the login and the typed commands",
+      "verify": {
+        "on_node": "cowrie",
+        "argv": [
+          "python3",
+          "-c",
+          "import sys;d=open('/cowrie/cowrie-git/var/log/cowrie/cowrie.json').read();sys.exit(0 if 'cowrie.login.success' in d and 'uname -a' in d else 1)"
+        ]
+      }
+    },
+    {
+      "title": "Dionaea recorded the attacker's connections",
+      "verify": {
+        "kind": "exec",
+        "on_node": "dionaea",
+        "command": "find /opt/dionaea/var/lib/dionaea/bistreams -name 'ftpd-*' | grep -q ."
+      }
+    }
+  ],
+  "break": {
+    "stop": "dionaea"
+  }
+}

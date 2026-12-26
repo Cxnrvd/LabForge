@@ -1,0 +1,18 @@
+{
+  "steps": [
+    {
+      "title": "List what runs in the cluster",
+      "on_node": "k3s",
+      "command": "kubectl get deployments,pods -A",
+      "verify": {
+        "kind": "exec",
+        "on_node": "k3s",
+        "command": "kubectl get pods -A --no-headers | grep -q Running"
+      }
+    }
+  ],
+  "break": {
+    "on_node": "k3s",
+    "command": "kubectl scale deployment build-code-deployment --replicas=0 && sleep 8"
+  }
+}

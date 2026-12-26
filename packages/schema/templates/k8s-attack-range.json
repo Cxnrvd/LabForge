@@ -31,7 +31,12 @@
           "password": "LabForge!2026"
         },
         "vlan": null,
-        "gateway": "10.82.30.1"
+        "gateway": "10.82.30.1",
+        "packs": [
+          {
+            "id": "k3s-goat-running"
+          }
+        ]
       },
       "attack_tags": [
         {

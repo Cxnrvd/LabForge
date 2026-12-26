@@ -1,0 +1,14 @@
+id: router-standin-dns
+kind: baseline
+title: The router stand-in answers DNS for the client
+description: >
+  Read-only check from the client. It asks the router for its DNS server version, so a pass means that the router itself answered.
+fidelity: real
+check_only: true
+telemetry:
+  - 'docker compose logs fw'
+verify:
+  - type: command
+    name: The router answers DNS as dnsmasq
+    command: 'dig @fw version.bind chaos txt +short +time=3 +tries=2'
+    expect_regex: 'dnsmasq'

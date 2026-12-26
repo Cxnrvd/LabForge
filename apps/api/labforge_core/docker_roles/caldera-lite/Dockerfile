@@ -9,7 +9,7 @@ FROM python:3.12-slim-bookworm
 ARG CALDERA_REF=5.0.0
 
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends git golang-go ca-certificates build-essential \
+    && apt-get install -y --no-install-recommends git curl golang-go ca-certificates build-essential \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /opt
@@ -55,4 +55,6 @@ RUN apt-get update \
 RUN python3 -c "import yaml, pathlib; p=pathlib.Path('conf/default.yml'); d=yaml.safe_load(p.read_text()); d['plugins']=['access','sandcat','manx']; p.write_text(yaml.safe_dump(d))"
 
 EXPOSE 8888
-CMD ["python3", "server.py", "--insecure", "--fresh"]
+# No --insecure: that flag uses conf/default.yml, where the passwords are admin/admin and the
+# API keys are public. Without it, first boot writes conf/local.yml with random ones.
+CMD ["python3", "server.py", "--fresh"]

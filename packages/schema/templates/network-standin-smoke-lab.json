@@ -31,7 +31,12 @@
           "password": "LabForge!2026"
         },
         "vlan": null,
-        "gateway": null
+        "gateway": null,
+        "packs": [
+          {
+            "id": "router-standin-forwarding"
+          }
+        ]
       }
     },
     {
@@ -57,7 +62,12 @@
           "password": "LabForge!2026"
         },
         "vlan": null,
-        "gateway": "10.71.0.2"
+        "gateway": "10.71.0.2",
+        "packs": [
+          {
+            "id": "router-standin-dns"
+          }
+        ]
       }
     }
   ],

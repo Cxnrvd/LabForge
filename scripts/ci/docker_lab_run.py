@@ -212,6 +212,47 @@ def _safe_delete(lab_id: int, report: dict) -> list[str]:
     return _docker_leftovers(lab_id)
 
 
+STEPS_DIR = Path(__file__).resolve().parents[1] / "e2e" / "steps"
+PLAYER = STEPS_DIR.parent / "play_steps.js"
+
+
+def _play(slug: str, workspace: str, *extra: str) -> dict:
+    """Run the lab's exercise (or, with --break, its break-it step) on the running lab."""
+    out = Path(f"steps-{slug}.json")
+    out.unlink(missing_ok=True)
+    proc = subprocess.run(
+        ["node", str(PLAYER), "--slug", slug, "--workspace", workspace, "--out", str(out), *extra],
+        capture_output=True, text=True, check=False, timeout=30 * 60,
+    )
+    print(proc.stdout + proc.stderr, flush=True)
+    steps = json.loads(out.read_text()) if out.exists() else []
+    return {"ok": proc.returncode == 0 and bool(steps), "steps": steps, "stderr": proc.stderr[-600:]}
+
+
+def _exercise_and_break(slug: str, lab_id: int, attempt: int, report: dict) -> None:
+    """Labs with a steps file must be Proven, pass their exercise, and notice being broken."""
+    if not (STEPS_DIR / f"{slug}.json").exists():
+        return
+    problems: list[str] = []
+    if report["verdict"] != "proven":
+        problems.append(f"verdict {report['verdict']!r}: {report['proof'].get('summary')}")
+    workspace = _call("GET", f"/labs/{lab_id}").get("workspace_path")
+    report["exercise"] = _play(slug, workspace)
+    if not report["exercise"]["ok"]:
+        problems.append("exercise failed: " + ", ".join(
+            x["title"] for x in report["exercise"]["steps"] if not x["ok"]) + report["exercise"]["stderr"])
+    if attempt == 2:
+        report["break"] = _play(slug, workspace, "--break")
+        after = _call("POST", f"/labs/{lab_id}/proof", body={}, timeout=600)
+        report["verdict_when_broken"] = after.get("verdict")
+        report["summary_when_broken"] = after.get("summary")
+        if not report["break"]["ok"] or after.get("verdict") not in ("partly", "not_proven"):
+            problems.append(f"break-it: verdict {after.get('verdict')!r} after the break")
+    report["lab_problems"] = problems
+    if problems:
+        _collect_failure_logs(lab_id, report)
+
+
 def _run_once(slug: str, attempt: int) -> dict:
     report: dict = {"attempt": attempt, "slug": slug}
     print(f"=== attempt {attempt}: POST /labs/build with {slug} ===", flush=True)
@@ -255,6 +296,7 @@ def _run_once(slug: str, attempt: int) -> dict:
     # PROVEN lab). On the success path we keep them for a few files only.
     if down_after_hold:
         _collect_failure_logs(lab_id, report)
+    _exercise_and_break(slug, lab_id, attempt, report)
     print("    DELETE /labs/{id}", flush=True)
     leftover = _safe_delete(lab_id, report)
     report["docker_leftovers"] = leftover
@@ -308,6 +350,8 @@ def main() -> int:
         if not report.get("builds_ok", False):
             builds_ok_overall = False
             break
+        if report.get("lab_problems"):
+            print("LAB PROBLEMS: " + " | ".join(report["lab_problems"]), flush=True)
 
     out = {
         "slug": args.slug,
@@ -316,7 +360,8 @@ def main() -> int:
         "verdicts": [r.get("verdict") for r in runs],
     }
     args.out.write_text(json.dumps(out, indent=2, default=str))
-    return 0 if builds_ok_overall else 1
+    lab_ok = not any(r.get("lab_problems") for r in runs)
+    return 0 if builds_ok_overall and lab_ok else 1
 
 
 if __name__ == "__main__":

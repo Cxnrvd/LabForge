@@ -1,0 +1,15 @@
+{
+  "steps": [
+    {
+      "title": "The old default password does not work",
+      "verify": {
+        "kind": "exec",
+        "on_node": "caldera",
+        "command": "rm -f /tmp/bad.cookies; curl -s -o /dev/null -c /tmp/bad.cookies -d 'username=red&password=admin' http://127.0.0.1:8888/enter; [ \"$(curl -s -o /dev/null -b /tmp/bad.cookies -w '%{http_code}' http://127.0.0.1:8888/api/v2/health)\" != 200 ]"
+      }
+    }
+  ],
+  "break": {
+    "stop": "caldera"
+  }
+}

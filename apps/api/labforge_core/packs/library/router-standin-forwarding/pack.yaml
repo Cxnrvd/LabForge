@@ -1,0 +1,18 @@
+id: router-standin-forwarding
+kind: baseline
+title: The router stand-in forwards traffic
+description: >
+  Read-only checks on the router stand-in: IPv4 forwarding is on and the nftables table is loaded.
+fidelity: real
+check_only: true
+telemetry:
+  - 'nft list ruleset'
+verify:
+  - type: command
+    name: IPv4 forwarding is on
+    command: 'cat /proc/sys/net/ipv4/ip_forward'
+    expect_regex: '^1$'
+  - type: command
+    name: The nftables table is loaded
+    command: 'nft list tables'
+    expect_regex: 'table inet filter'
