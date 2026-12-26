@@ -1,0 +1,55 @@
+{
+  "steps": [
+    {
+      "title": "Trace the path from west to east",
+      "on_node": "wks-west",
+      "command": "traceroute -n -q 1 -w 2 -m 6 srv-east",
+      "verify": {
+        "kind": "exec",
+        "on_node": "wks-west",
+        "command": "[ $(traceroute -n -q 1 -w 2 -m 6 srv-east | grep -c '^ *[0-9]') -eq 4 ]"
+      }
+    },
+    {
+      "title": "Copy a file to the east share",
+      "on_node": "wks-west",
+      "command": "echo from-west > /tmp/note.txt; smbclient //srv-east/branchshare -U vagrant%vagrant -c 'put /tmp/note.txt note.txt'",
+      "verify": {
+        "kind": "exec",
+        "on_node": "srv-east",
+        "command": "grep -q from-west /srv/branchshare/note.txt"
+      }
+    },
+    {
+      "title": "Cut the link between headquarters and east",
+      "on_node": "rtr-hq",
+      "command": "dev=$(ip -o route get $(getent hosts rtr-east | cut -d' ' -f1) | grep -o 'dev [^ ]*' | cut -d' ' -f2); echo $dev > /tmp/cut-link; ip link set $dev down",
+      "verify": {
+        "kind": "exec",
+        "on_node": "wks-west",
+        "command": "! ping -c 1 -W 2 srv-east"
+      }
+    },
+    {
+      "title": "West has lost the route to east",
+      "verify": {
+        "kind": "exec",
+        "on_node": "rtr-west",
+        "command": "! vtysh -c 'show ip route ospf' | grep -qF $(getent hosts srv-east | cut -d. -f1-3).0/24"
+      }
+    },
+    {
+      "title": "Restore the link",
+      "on_node": "rtr-hq",
+      "command": "ip link set $(cat /tmp/cut-link) up",
+      "verify": {
+        "kind": "exec",
+        "on_node": "wks-west",
+        "command": "smbclient //srv-east/branchshare -U vagrant%vagrant -c ls | grep -q note.txt"
+      }
+    }
+  ],
+  "break": {
+    "stop": "rtr-hq"
+  }
+}

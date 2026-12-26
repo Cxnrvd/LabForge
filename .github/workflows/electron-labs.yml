@@ -44,6 +44,7 @@ jobs:
           - ransomware-intrusion-linux-lab
           - k8s-attack-range
           - frr-smoke-lab
+          - wan-sim
           - network-standin-smoke-lab
           - caldera-lite-smoke-lab
     steps:

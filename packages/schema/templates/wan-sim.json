@@ -3,9 +3,9 @@
   "difficulty": "beginner",
   "id": "wan-sim",
   "name": "WAN Simulation",
-  "description": "A multi-subnet WAN simulation with three branch routers and an inter-branch backbone. Useful for practicing routing-table inspection, traceroute analysis, and pivot mapping across realistic enterprise topologies.",
-  "network_cidr": "172.20.0.0/16",
-  "provider": "virtualbox",
+  "description": "Three branch offices, each on its own network, joined by three routers that swap routes over OSPF. The west workstation reaches the east file server only through its own router, headquarters and the east router. Use it to practise reading routing tables, traceroute, and finding and fixing a cut link.",
+  "network_cidr": "10.120.0.0/16",
+  "provider": "docker",
   "version": "1.0",
   "nodes": [
     {
@@ -18,21 +18,25 @@
       },
       "config": {
         "os": "ubuntu_2204",
-        "ip": "172.20.1.1",
+        "ip": "10.120.1.1",
         "hostname": "rtr-hq",
         "cves": [],
         "roles": [
-          "frr",
-          "openwrt"
+          "wan-router"
         ],
-        "memory_mb": 768,
+        "memory_mb": 256,
         "cpus": 1,
         "credentials": {
           "username": "vagrant",
           "password": "Wan!2025HQ"
         },
         "vlan": null,
-        "gateway": null
+        "gateway": null,
+        "packs": [
+          {
+            "id": "wan-router-ospf"
+          }
+        ]
       }
     },
     {
@@ -45,21 +49,25 @@
       },
       "config": {
         "os": "ubuntu_2204",
-        "ip": "172.20.2.1",
+        "ip": "10.120.2.1",
         "hostname": "rtr-east",
         "cves": [],
         "roles": [
-          "frr",
-          "openwrt"
+          "wan-router"
         ],
-        "memory_mb": 768,
+        "memory_mb": 256,
         "cpus": 1,
         "credentials": {
           "username": "vagrant",
           "password": "Wan!2025East"
         },
         "vlan": null,
-        "gateway": null
+        "gateway": null,
+        "packs": [
+          {
+            "id": "wan-router-ospf"
+          }
+        ]
       }
     },
     {
@@ -72,21 +80,25 @@
       },
       "config": {
         "os": "ubuntu_2204",
-        "ip": "172.20.3.1",
+        "ip": "10.120.3.1",
         "hostname": "rtr-west",
         "cves": [],
         "roles": [
-          "frr",
-          "openwrt"
+          "wan-router"
         ],
-        "memory_mb": 768,
+        "memory_mb": 256,
         "cpus": 1,
         "credentials": {
           "username": "vagrant",
           "password": "Wan!2025West"
         },
         "vlan": null,
-        "gateway": null
+        "gateway": null,
+        "packs": [
+          {
+            "id": "wan-router-ospf"
+          }
+        ]
       }
     },
     {
@@ -99,20 +111,20 @@
       },
       "config": {
         "os": "ubuntu_2204",
-        "ip": "172.20.2.10",
+        "ip": "10.120.2.10",
         "hostname": "srv-east",
         "cves": [],
         "roles": [
-          "samba"
+          "branch-fileserver"
         ],
-        "memory_mb": 1536,
+        "memory_mb": 256,
         "cpus": 2,
         "credentials": {
           "username": "vagrant",
           "password": "vagrant"
         },
         "vlan": null,
-        "gateway": "172.20.2.1"
+        "gateway": "10.120.2.1"
       }
     },
     {
@@ -125,18 +137,25 @@
       },
       "config": {
         "os": "ubuntu_2204",
-        "ip": "172.20.3.10",
+        "ip": "10.120.3.10",
         "hostname": "wks-west",
         "cves": [],
-        "roles": [],
-        "memory_mb": 1536,
+        "roles": [
+          "branch-workstation"
+        ],
+        "memory_mb": 256,
         "cpus": 2,
         "credentials": {
           "username": "vagrant",
           "password": "vagrant"
         },
         "vlan": null,
-        "gateway": "172.20.3.1"
+        "gateway": "10.120.3.1",
+        "packs": [
+          {
+            "id": "wan-branch-crossing"
+          }
+        ]
       }
     }
   ],
@@ -175,5 +194,5 @@
     }
   ],
   "experimental": true,
-  "experimental_reason": "VirtualBox routing simulation. We haven't tested the whole lab from build to delete on a clean machine yet. Planned for a later version."
+  "experimental_reason": "New Docker version of this lab. It still has to pass the full test on a Mac and a Windows computer."
 }

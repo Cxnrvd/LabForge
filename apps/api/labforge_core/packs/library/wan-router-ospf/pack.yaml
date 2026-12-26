@@ -1,0 +1,20 @@
+id: wan-router-ospf
+kind: baseline
+title: WAN router has neighbours and learned routes
+description: >
+  Read-only checks for the wan-router role: OSPF has a full neighbour and has put routes to other branches in the routing table.
+fidelity: real
+check_only: true
+telemetry:
+  - 'vtysh -c "show ip ospf neighbor"'
+verify:
+  - type: command
+    name: OSPF has a full neighbour
+    command: 'vtysh -c ''show ip ospf neighbor'''
+    expect_regex: 'Full/'
+    timeout: 25
+  - type: command
+    name: Routes to other networks were learned over OSPF
+    command: 'vtysh -c ''show ip route ospf'''
+    expect_regex: '^O>\* '
+    timeout: 25

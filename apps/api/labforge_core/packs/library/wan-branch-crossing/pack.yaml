@@ -1,0 +1,25 @@
+id: wan-branch-crossing
+kind: baseline
+title: West branch reaches the east file share through three routers
+description: >
+  Read-only checks for the WAN simulation, run on the west workstation: it uses its own router, the path to the east server crosses three routers, and the file share there opens.
+fidelity: real
+check_only: true
+telemetry:
+  - 'traceroute and tcpdump on any machine'
+verify:
+  - type: command
+    name: Workstation uses its branch router
+    command: '[ "$(ip route show default | cut -d" " -f3)" = "$LABFORGE_GATEWAY" ] && echo "gateway is the branch router $LABFORGE_GATEWAY"'
+    expect_regex: '^gateway is the branch router [0-9]'
+    timeout: 25
+  - type: command
+    name: Path to the east server crosses three routers
+    command: 'hops=$(traceroute -n -q 1 -w 2 -m 6 srv-east | awk ''NR>1{print $2}''); set -- $hops; [ $# -eq 4 ] && [ "$1" = "$LABFORGE_GATEWAY" ] && [ "$4" = "$(getent hosts srv-east | cut -d" " -f1)" ] && echo "three routers, then srv-east:" $hops'
+    expect_regex: '^three routers, then srv-east: '
+    timeout: 25
+  - type: command
+    name: East file share opens from the west branch
+    command: 'smbclient //srv-east/branchshare -U vagrant%vagrant -c ls'
+    expect_regex: 'welcome\.txt'
+    timeout: 25

@@ -43,6 +43,7 @@ jobs:
           - caldera-lite-smoke-lab
           - cve-lab-log4shell
           - frr-smoke-lab
+          - wan-sim
           - honeypot-demo-lab
           - k8s-attack-range
           - linux-kill-chain-phantom

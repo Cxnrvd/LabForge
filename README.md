@@ -224,7 +224,7 @@ Every other template ships as **experimental**: it may build, but no automatic c
 - `smart-factory` — OpenPLC + HMI + IP cameras + Wazuh, all Linux (~12 GB); experimental: the HMI node has no unattended installer, so it does not come up end-to-end yet
 - `telecom-ad-rts` — AD Red Team Specialist-style telecom range: perimeter FW, IIS, DNS, AD forest + MSSQL (~17 GB)
 - `the-beacon` — C2 beacon detection drill: one VMware victim VM; attacker is your own licensed Kali + Cobalt Strike team server (BYO, LabForge does not touch it). Before deploying the implant, put the victim and attacker VMs on a host-only network with no internet access, and take a snapshot of the clean victim. LabForge automates snapshots for Docker and Vagrant VM labs; snapshot the BYO attacker yourself with `vmrun`.
-- `wan-sim` — 3-branch multi-subnet routing simulation (~5 GB)
+- `wan-sim` — three branch offices joined by real OSPF routers, in Docker (~1.3 GB)
 - `wifi-lab` — real `hostapd` AP on passed-through hardware; switch live between open/WEP/WPA2/WPA3/WPS/hidden-SSID/MAC-filter/Enterprise scenarios from the dashboard, with a Wazuh SIEM watching (~11 GB, VMware)
 
 Each template is just a JSON file; drop your own next to them.

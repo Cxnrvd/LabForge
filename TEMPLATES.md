@@ -40,7 +40,7 @@ Needs column lists the hard prerequisites (RAM, provider, OS, extra hardware or 
 | splunk-walkthrough-lab | docker | 5.6 GB RAM | PASS (6f3eeb1) | PASS (6f3eeb1) | `nothing_to_check` | clean | experimental (needs PROVEN check in step 3) |
 | telecom-ad-rts | vagrant+virtualbox | Windows, 17.4 GB RAM | not tested (blocked by basic-ad path) | not tested | not tested | not tested | experimental |
 | the-beacon | vagrant+vmware | 2 GB RAM, vmware_desktop | not tested | not tested | not tested | not tested | experimental |
-| wan-sim | vagrant+virtualbox | 5.4 GB RAM | not tested | not tested | not tested | not tested | experimental |
+| wan-sim | docker | 1.3 GB RAM | not tested | not tested | not tested | not tested | experimental |
 | wifi-lab | vagrant+vmware | 13.3 GB RAM, USB 2.0 wifi dongle, VirtualBox Extension Pack | not tested | not tested | not tested | not tested | experimental |
 
 **Windows VMware retest campaign (basic-ad, hard limit reached):** two attempts used. S48 fixed the NAT WinRM lookup race and got DC01 to `LabForge provisioner complete`; S49 tried to drive the rename reboot from inside the provisioner and returned exit 267014. The Windows rename now uses Vagrant's own `reboot: true` provisioner option (S51) — the same pattern the Linux kernel-upgrade step uses — but no Windows run has exercised it. basic-ad / red-team-range / telecom-ad-rts / dfir-lab stay experimental until that one allowed run lands.

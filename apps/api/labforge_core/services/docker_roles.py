@@ -709,6 +709,35 @@ _ROLES: tuple[DockerRole, ...] = (
              "and run 'vtysh' to configure. 'vtysh -c \"show version\"' and "
              "'vtysh -c \"show ip route\"' both work on first boot.",
     ),
+    # The same FRR with OSPF on. Two or more of them in a lab also switch on real branch and
+    # link networks (services/branch_networks.py).
+    DockerRole(
+        "wan-router",
+        build_dir="wan-router",
+        cap_add=("NET_ADMIN", "SYS_ADMIN", "NET_RAW"),
+        sysctls=("net.ipv4.ip_forward=1",),
+        healthcheck=_hc("vtysh -c 'show ip ospf' | grep -q 'OSPF Routing Process'", start=5),
+        note="FRRouting with OSPF on. Two or more in one lab give every branch its own network. "
+             "Exec in and run 'vtysh': 'show ip ospf neighbor' and 'show ip route'.",
+    ),
+    DockerRole(
+        "branch-workstation",
+        build_dir="branch-host",
+        cap_add=("NET_ADMIN", "NET_RAW"),
+        note="Linux machine that uses its branch router as gateway. Has traceroute, ping, "
+             "smbclient, nmap and tcpdump.",
+    ),
+    DockerRole(
+        "branch-fileserver",
+        build_dir="branch-host",
+        environment={"BRANCH_SHARE": "yes"},
+        cap_add=("NET_ADMIN", "NET_RAW"),
+        ports=(445,),
+        publish_to_host=False,
+        healthcheck=_hc("bash -c 'exec 3<>/dev/tcp/127.0.0.1/445'", start=5),
+        note="Samba file server behind a branch router. Share 'branchshare', login is the "
+             "node's credentials.",
+    ),
     # VyOS has no official Docker image (vyos/vyos on Docker Hub tops out at 1.3-epa2
     # mirrors from a community org, and the real build path is from an ISO via the vyos-
     # build repo). Keep VyOS as a VM-only role: VYOS_1_4 OsType points at the vyos/current

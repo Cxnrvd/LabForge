@@ -32,6 +32,8 @@ DOCKER_ONLY_ROLES = {
     "k3s", "falco", "kubernetes-goat",
     # Caldera is a docker-only server role (image-based).
     "caldera", "caldera-lite",
+    # WAN lab: routers and branch machines depend on the separate networks only Docker labs get.
+    "wan-router", "branch-workstation", "branch-fileserver",
     # Splunk and Zeek are container-only roles (images); no curated Vagrant installer.
     "splunk-enterprise", "splunk-forwarder", "zeek",
     # Elastic Agent sidecar: Docker image only.
@@ -175,7 +177,6 @@ NOW_CONTAINERIZED = {
     "smart-factory": {"fw01": "pfsense", "cam01": "mediamtx", "cam02": "mediamtx"},
     "telecom-ad-rts": {"fw01": "pfsense"},  # role is 'pfsense-emulator', aliased to pfsense
     "llm-red-team-range": {"fw01": "pfsense"},  # role is 'opnsense', aliased to pfsense
-    "wan-sim": {"rtr-hq": "frr", "rtr-east": "frr", "rtr-west": "frr"},
 }
 
 # Still correctly VM-only: no Docker role exists for these node types at all.

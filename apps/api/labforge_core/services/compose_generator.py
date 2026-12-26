@@ -43,7 +43,14 @@ from labforge_schema import LabConfig, NodeType, Provider, TopologyNode
 from labforge_core.packs import PackError
 from labforge_core.packs.artifacts import load_lock
 from labforge_core.packs.render import NodePlan, docker_service, plan_topology, verify_script
-from labforge_core.services import hostenv, lab_dns, lab_gateway, windows_oem, windows_report
+from labforge_core.services import (
+    branch_networks,
+    hostenv,
+    lab_dns,
+    lab_gateway,
+    windows_oem,
+    windows_report,
+)
 from labforge_core.services.docker_roles import (
     DOCKER_ROLES,
     OS_FALLBACK_BUILD,
@@ -222,6 +229,8 @@ def _env_text(node: TopologyNode, role_env: dict[str, str], roles_label: str, si
     # that enrolment and the operator is expected to run a shipper sidecar.
     if siem:
         lines.append(f"LABFORGE_SIEM={siem}")
+    if node.config.gateway:
+        lines.append(f"LABFORGE_GATEWAY={node.config.gateway}")
     lines.extend(f"{key}={value}" for key, value in role_env.items())
     return "\n".join(lines) + "\n"
 
@@ -712,7 +721,7 @@ def render(
             "labforge.node": node.id,
         }
 
-        if node.config.ip == gateway:
+        if node.config.ip == gateway and not branch_networks.applies(topology):
             warnings.append(
                 f"{host} uses {gateway}, which Docker reserves as the network gateway; pick another address"
             )
@@ -906,7 +915,15 @@ def render(
         if "image" in service and "build" not in service:
             service.setdefault("pull_policy", "missing")
 
-    document: dict[str, object] = {"name": proj, "services": services, "networks": {"labforge": network}}
+    networks: dict[str, object] = {"labforge": network}
+    if branch_networks.applies(topology):
+        branch_nets, branch_warnings = branch_networks.split(
+            topology, services, {"labforge.managed": "true", "labforge.project": proj}
+        )
+        networks = dict(branch_nets)
+        warnings.extend(branch_warnings)
+
+    document: dict[str, object] = {"name": proj, "services": services, "networks": networks}
     if named_volumes:
         document["volumes"] = {name: {} for name in sorted(named_volumes)}
     if config_docs:
