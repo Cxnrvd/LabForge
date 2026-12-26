@@ -65,7 +65,7 @@ def main() -> int:
         return 1
 
     def prove(show: bool = True) -> list[str]:
-        checks = parse_verify_output(on("splunk01", made.verify_scripts["splunk01"]).stdout)
+        checks = [c for host, script in made.verify_scripts.items() for c in parse_verify_output(on(host, script).stdout)]
         for c in checks if show else []:
             print(c["status"], c["check"], c["detail"])
         return [c["check"] for c in checks if c["status"] != "ok"] if checks else ["no checks ran"]

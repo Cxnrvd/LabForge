@@ -74,7 +74,7 @@ def main() -> int:
         return 1
 
     # Checks and steps that need only the domain controller.
-    computers = [n.config.ip for n in get_template(SLUG).nodes if "domain-joined" in n.config.roles]
+    computers = [n.config.hostname for n in get_template(SLUG).nodes if "domain-joined" in n.config.roles]
     checks = parse_verify_output(kali(verify.replace(lab_ip, ip)).stdout)
     for c in checks:
         if c["check"].startswith("WKS"):

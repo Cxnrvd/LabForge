@@ -478,6 +478,7 @@ def _render_node(
         install_blocks.append(segmentation.install_block(topology, node))
     contents = env.get_template(template_name).render(
         node=node,
+        topology=topology,
         is_dc=node.type == NodeType.DOMAIN_CONTROLLER,
         prefix_len=topology.network_cidr.split("/")[-1],
         cve_blocks=cve_blocks,

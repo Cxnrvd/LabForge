@@ -25,6 +25,11 @@
           "impacket",
           "crackmapexec"
         ],
+        "packs": [
+          {
+            "id": "endpoint-login-works"
+          }
+        ],
         "memory_mb": 2048,
         "cpus": 2,
         "credentials": {

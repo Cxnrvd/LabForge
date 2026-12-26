@@ -10,16 +10,16 @@ telemetry:
 verify:
   - type: command
     name: The domain accepts an employee
-    command: "timeout 50 nxc smb 10.83.30.21 -d labforge.local -u liam.cho -p 'Winter-Coat-41' | grep -F '[+]'"
+    command: "timeout 50 nxc smb lab-dc -d labforge.local -u liam.cho -p 'Winter-Coat-41' | grep -F '[+]'"
     expect_regex: 'labforge\.local.liam\.cho'
     timeout: 60
   - type: command
     name: The staff portal accepts the same password
-    command: "curl -s -m 30 http://10.83.30.20:8080/realms/labforge/protocol/openid-connect/token -d grant_type=password -d client_id=portal -d username=liam.cho --data-urlencode 'password=Winter-Coat-41' | cut -c1-15"
+    command: "curl -s -m 30 http://idp:8080/realms/labforge/protocol/openid-connect/token -d grant_type=password -d client_id=portal -d username=liam.cho --data-urlencode 'password=Winter-Coat-41' | cut -c1-15"
     expect_regex: 'access_token'
     timeout: 60
   - type: command
     name: The staff portal refuses a wrong password
-    command: "curl -s -m 30 http://10.83.30.20:8080/realms/labforge/protocol/openid-connect/token -d grant_type=password -d client_id=portal -d username=liam.cho --data-urlencode 'password=wrong'"
+    command: "curl -s -m 30 http://idp:8080/realms/labforge/protocol/openid-connect/token -d grant_type=password -d client_id=portal -d username=liam.cho --data-urlencode 'password=wrong'"
     expect_regex: 'invalid_grant'
     timeout: 60

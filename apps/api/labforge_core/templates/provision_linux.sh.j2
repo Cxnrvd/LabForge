@@ -35,6 +35,19 @@ if ! ip -4 -o addr show | grep -qF " {{ node.config.ip }}/" && systemctl is-acti
     fi
 fi
 
+{% if topology is defined %}
+# The other machines of the lab, by name. Their addresses can differ from the ones in the template
+# when the lab was moved to a network that this computer already has.
+{% set in_domain = topology.nodes | selectattr("type.value", "equalto", "domain_controller") | list %}
+HOSTS_KEEP=$(grep -v '# labforge-lab$' /etc/hosts)
+printf '%s\n' "$HOSTS_KEEP" > /etc/hosts
+cat >> /etc/hosts <<'LABHOSTS'
+{% for other in topology.nodes if other.id != node.id and other.type.value != "internet" %}
+{{ other.config.ip }} {{ other.config.hostname }}{% if in_domain and ("domain-joined" in other.config.roles or "AD-Domain-Services" in other.config.roles) %} {{ other.config.hostname | lower }}.labforge.local{% endif %} # labforge-lab
+{% endfor %}
+LABHOSTS
+{% endif %}
+
 {% if install_blocks %}
 echo "[+] Applying {{ install_blocks | length }} role install block(s)..."
 {% for block in install_blocks %}

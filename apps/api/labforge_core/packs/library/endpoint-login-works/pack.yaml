@@ -1,0 +1,14 @@
+id: endpoint-login-works
+kind: baseline
+title: The Windows computer accepts a remote login
+description: >
+  Read-only check for the DFIR lab, run on Kali: a command can be run on the Windows computer
+  through Windows remote management, with the lab's own account.
+fidelity: real
+check_only: true
+verify:
+  - type: command
+    name: A command from Kali runs on ENDPOINT01
+    command: "timeout 90 nxc winrm --http-timeout 40 ENDPOINT01 --local-auth -u user -p 'Forensics!2025' -x hostname | grep -i 'Pwn3d'"
+    expect_regex: 'Pwn3d'
+    timeout: 100

@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 from labforge_core.services import generator, startup_order
-from labforge_core.services.template_loader import get_template
+from labforge_core.services.template_loader import get_template, list_templates
 
 REPO = Path(__file__).resolve().parents[3]
 
@@ -87,3 +87,22 @@ def test_wazuh_server_gets_the_rules_the_exercises_look_for():
     assert wanted and all(f'<rule id="{i}"' in rules for i in wanted)
     ids = re.findall(r'<rule id="(\d+)"', rules)
     assert len(ids) == len(set(ids))
+
+
+def test_linux_machines_know_the_other_machines_by_name():
+    made = generator.generate_artifacts(get_template("basic-ad")).provisioner_scripts
+    assert "192.168.56.10 DC01 dc01.labforge.local # labforge-lab\n" in made["provision_kali.sh"]
+
+
+def test_checks_and_exercises_of_vmware_labs_use_names():
+    # LabForge moves a VMware lab to a network that the computer already has, so a fixed address
+    # in a check or an exercise would point at nothing.
+    for template in list_templates():
+        if template.provider.value != "vmware":
+            continue
+        made = generator.generate_artifacts(template)
+        text = "".join(made.verify_scripts.values())
+        steps = REPO / "scripts" / "e2e" / "steps" / f"{template.id}.json"
+        text += steps.read_text(encoding="utf-8") if steps.exists() else ""
+        for node in template.nodes:
+            assert not re.search(re.escape(node.config.ip) + r"(?!\d)", text), (template.id, node.config.hostname)

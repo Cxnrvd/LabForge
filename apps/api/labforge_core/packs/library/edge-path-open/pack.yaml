@@ -10,26 +10,26 @@ telemetry:
 verify:
   - type: command
     name: The VPN machine accepts its weak login
-    command: "sshpass -p admin ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o ConnectTimeout=20 admin@10.81.30.5 'id -un; hostname'"
+    command: "sshpass -p admin ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o ConnectTimeout=20 admin@vpn-edge 'id -un; hostname'"
     expect_regex: '^vpn-edge$'
     timeout: 60
   - type: command
     name: The domain controller can be reached from the VPN machine
-    command: "sshpass -p admin ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o ConnectTimeout=20 admin@10.81.30.5 'timeout 8 bash -c \"</dev/tcp/10.81.30.20/445\" && echo reached'"
+    command: "sshpass -p admin ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o ConnectTimeout=20 admin@vpn-edge 'timeout 8 bash -c \"</dev/tcp/lab-dc/445\" && echo reached'"
     expect_regex: '^reached$'
     timeout: 60
   - type: command
     name: The file server can be reached from the VPN machine
-    command: "sshpass -p admin ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o ConnectTimeout=20 admin@10.81.30.5 'timeout 8 bash -c \"</dev/tcp/10.81.30.30/445\" && echo reached'"
+    command: "sshpass -p admin ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o ConnectTimeout=20 admin@vpn-edge 'timeout 8 bash -c \"</dev/tcp/files/445\" && echo reached'"
     expect_regex: '^reached$'
     timeout: 60
   - type: command
     name: The login stored on the VPN machine opens the domain controller
-    command: "timeout 50 nxc smb 10.81.30.20 -d labforge.local -u svc-vpn -p 'VpnBind!2024' | grep -F '[+]'"
+    command: "timeout 50 nxc smb lab-dc -d labforge.local -u svc-vpn -p 'VpnBind!2024' | grep -F '[+]'"
     expect_regex: 'Pwn3d'
     timeout: 60
   - type: command
     name: The file server accepts the backup login
-    command: "smbclient -t 30 //10.81.30.30/finance -U 'svc-backup%ChangeMeOnce!' -c ls"
+    command: "smbclient -t 30 //files/finance -U 'svc-backup%ChangeMeOnce!' -c ls"
     expect_regex: 'finance-1\.txt'
     timeout: 60

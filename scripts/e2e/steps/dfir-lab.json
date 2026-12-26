@@ -3,7 +3,7 @@
     {
       "title": "Log in to the Windows computer from Kali and look around",
       "on_node": "kali",
-      "command": "nxc winrm 192.168.58.20 --local-auth -u user -p 'Forensics!2025' -x 'whoami /priv' | tee /tmp/look.txt",
+      "command": "nxc winrm --http-timeout 40 ENDPOINT01 --local-auth -u user -p 'Forensics!2025' -x 'whoami /priv' | tee /tmp/look.txt",
       "verify": {
         "kind": "exec",
         "on_node": "kali",
@@ -23,13 +23,13 @@
       "verify": {
         "kind": "exec",
         "on_node": "splunk01",
-        "command": "curl -sk -m 40 -u 'admin:ChangeMe!Splunk' https://127.0.0.1:8089/services/search/jobs/export -d output_mode=csv -d preview=0 --data-urlencode 'search=search index=* host=ENDPOINT01 source=\"WinEventLog:Security\" EventCode=4624 \"192.168.58.100\" earliest=-15m | stats count' | tail -1 | grep -qE '^[1-9]'"
+        "command": "curl -sk -m 40 -u 'admin:ChangeMe!Splunk' https://127.0.0.1:8089/services/search/jobs/export -d output_mode=csv -d preview=0 --data-urlencode 'search=search index=* host=ENDPOINT01 source=\"WinEventLog:Security\" EventCode=4624 \"'\"$(getent hosts kali | awk '{print $1}')\"'\" earliest=-15m | stats count' | tail -1 | grep -qE '^[1-9]'"
       }
     },
     {
       "title": "Leave a scheduled task behind",
       "on_node": "kali",
-      "command": "nxc winrm 192.168.58.20 --local-auth -u user -p 'Forensics!2025' -x 'schtasks /create /f /sc daily /st 03:00 /tn LabTrace /tr notepad.exe'",
+      "command": "nxc winrm --http-timeout 40 ENDPOINT01 --local-auth -u user -p 'Forensics!2025' -x 'schtasks /create /f /sc daily /st 03:00 /tn LabTrace /tr notepad.exe'",
       "verify": {
         "kind": "exec",
         "on_node": "splunk01",
@@ -39,7 +39,7 @@
     {
       "title": "Run a PowerShell command and find its text in the PowerShell log",
       "on_node": "kali",
-      "command": "nxc winrm 192.168.58.20 --local-auth -u user -p 'Forensics!2025' -x 'powershell -NoProfile -Command Write-Output labforge-trace-4104'",
+      "command": "nxc winrm --http-timeout 40 ENDPOINT01 --local-auth -u user -p 'Forensics!2025' -x 'powershell -NoProfile -Command Write-Output labforge-trace-4104'",
       "verify": {
         "kind": "exec",
         "on_node": "splunk01",
@@ -49,6 +49,6 @@
   ],
   "break": {
     "on_node": "kali",
-    "command": "nxc winrm 192.168.58.20 --local-auth -u user -p 'Forensics!2025' -x 'net stop SplunkForwarder' | grep -qi stopped && sleep 110"
+    "command": "nxc winrm --http-timeout 40 ENDPOINT01 --local-auth -u user -p 'Forensics!2025' -x 'net stop SplunkForwarder' | grep -qi stopped && sleep 110"
   }
 }

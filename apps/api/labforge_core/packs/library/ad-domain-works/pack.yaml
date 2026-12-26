@@ -11,36 +11,36 @@ telemetry:
 verify:
   - type: command
     name: The domain accepts a normal user
-    command: "timeout 40 nxc smb 192.168.56.10 -d labforge.local -u alice -p 'Summer2025!' | grep -F '[+]'"
+    command: "timeout 40 nxc smb DC01 -d labforge.local -u alice -p 'Summer2025!' | grep -F '[+]'"
     expect_regex: 'labforge\.local.alice'
     timeout: 50
   - type: command
     name: WKS01 is in the domain and alice can log in
-    command: "timeout 40 nxc smb 192.168.56.20 -d labforge.local -u alice -p 'Summer2025!' | grep -F '[+]'"
+    command: "timeout 40 nxc smb WKS01 -d labforge.local -u alice -p 'Summer2025!' | grep -F '[+]'"
     expect_regex: 'labforge\.local.alice'
     timeout: 50
   - type: command
     name: WKS01 also accepts bob, so it asks the domain
-    command: "timeout 40 nxc smb 192.168.56.20 -d labforge.local -u bob -p 'Hockey99' | grep -F '[+]'"
+    command: "timeout 40 nxc smb WKS01 -d labforge.local -u bob -p 'Hockey99' | grep -F '[+]'"
     expect_regex: 'labforge\.local.bob'
     timeout: 50
   - type: command
     name: WKS02 is in the domain and bob can log in
-    command: "timeout 40 nxc smb 192.168.56.21 -d labforge.local -u bob -p 'Hockey99' | grep -F '[+]'"
+    command: "timeout 40 nxc smb WKS02 -d labforge.local -u bob -p 'Hockey99' | grep -F '[+]'"
     expect_regex: 'labforge\.local.bob'
     timeout: 50
   - type: command
     name: WKS02 also accepts alice, so it asks the domain
-    command: "timeout 40 nxc smb 192.168.56.21 -d labforge.local -u alice -p 'Summer2025!' | grep -F '[+]'"
+    command: "timeout 40 nxc smb WKS02 -d labforge.local -u alice -p 'Summer2025!' | grep -F '[+]'"
     expect_regex: 'labforge\.local.alice'
     timeout: 50
   - type: command
     name: svc-sql is a service account with a name to ask tickets for
-    command: "timeout 40 impacket-GetUserSPNs -dc-ip 192.168.56.10 'labforge.local/alice:Summer2025!'"
+    command: "timeout 40 impacket-GetUserSPNs -dc-ip $(getent hosts DC01 | awk '{print $1}') 'labforge.local/alice:Summer2025!'"
     expect_regex: 'MSSQLSvc/db01'
     timeout: 50
   - type: command
     name: svc-scan needs no Kerberos pre-authentication
-    command: "timeout 40 impacket-GetNPUsers -dc-ip 192.168.56.10 -no-pass labforge.local/svc-scan"
+    command: "timeout 40 impacket-GetNPUsers -dc-ip $(getent hosts DC01 | awk '{print $1}') -no-pass labforge.local/svc-scan"
     expect_regex: '^\$krb5asrep'
     timeout: 50
