@@ -774,7 +774,11 @@ def build_status(
             detail={"detail": f"Lab {lab_id} not found", "code": "not_found"},
         )
     workspace = _resolve_workspace(lab)
-    from labforge_core.services.build_runner import reconcile_if_dead
+    from labforge_core.services.build_runner import (
+        _live_lab_status,
+        reconcile_if_dead,
+        runtime_of,
+    )
 
     # If the lab says it is building but the shim has died without writing an exit
     # sentinel, synthesize one here so the status moves off 'building' instead of sitting
@@ -791,12 +795,31 @@ def build_status(
     #   failed    → failed        (build exited non-zero AND no VMs alive)
     #   aborted   → failed        (treated as a hard stop for the lab row)
     new_status: str | None = None
-    if snap["phase"] == "succeeded" and lab.status == "building":
-        new_status = "running"
-    elif snap["phase"] == "succeeded" and lab.status in ("partial", "failed"):
-        # Every machine came up healthy after the build had already reported a problem
-        # (a slow database passing its health check, say): the lab is simply running.
-        new_status = "running"
+    if snap["phase"] == "succeeded" and lab.status in ("building", "partial", "failed"):
+        # The build sentinel said succeeded. Don't take that as "running"
+        # on its own: a container can exit at once and leave the build
+        # happy. Ask the real runtime.
+        #   Docker: `docker compose ps` reads in milliseconds.
+        #   VM:     the heartbeat is the only cheap source; promote only
+        #           when its latest payload agrees. Without a heartbeat
+        #           yet, leave the status where it is.
+        if runtime_of(workspace) == "docker":
+            live = _live_lab_status(workspace)
+            new_status = live if live else None
+        else:
+            hb = session.exec(
+                select(LabHeartbeat)
+                .where(LabHeartbeat.lab_id == lab.id)
+                .order_by(LabHeartbeat.captured_at.desc())
+            ).first()
+            if hb is not None:
+                hb_status = json.loads(hb.payload_json).get("lab_status")
+                if hb_status == "running":
+                    new_status = "running"
+        if new_status is None and lab.status == "building":
+            # No live answer yet: a succeeded build still has to move off
+            # "building", or /labs sits on it forever.
+            new_status = "partial"
     elif snap["phase"] == "partial" and lab.status in ("building", "failed"):
         # Allow promotion FROM failed too — a prior status poll may have
         # written `failed` before all VMs finished hand-shake.

@@ -90,8 +90,9 @@ From the window:
    Docker networks and volumes all go in one step.
 
 Every other card in the gallery ships with an amber **Experimental** badge.
-It builds, but no automatic test yet confirms it works as intended on a
-clean machine. See [TEMPLATES.md](TEMPLATES.md) for the live table.
+The reason it ships that way is written on the card itself — some build
+but have no automatic check yet, others don't finish building on their
+own. See [TEMPLATES.md](TEMPLATES.md) for the live table.
 
 > On Windows, Docker Desktop (WSL2) is the main path. Install Node 20, pnpm 9,
 > Python 3.12, `uv`, and Docker Desktop; VM labs also need Vagrant plus

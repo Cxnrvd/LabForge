@@ -430,6 +430,97 @@ exit_path = os.path.join(ws, ".build.exit")
 # docker pull prints one progress line per layer every few hundred ms, which buries the
 # useful lines in tens of KB of noise. Keep one of them every 10 seconds.
 progress = re.compile(r"^[ \t]*[0-9a-f]{12}[ \t]+(Downloading|Extracting|Pulling fs layer|Waiting|Download complete|Verifying Checksum)")
+
+def _compose_project(av):
+    # docker compose -p <project> up ...
+    if not av or av[0] != "docker":
+        return None
+    up_ix = None
+    for i, a in enumerate(av):
+        if a == "up":
+            up_ix = i
+            break
+    if up_ix is None:
+        return None
+    for i, a in enumerate(av):
+        if a == "-p" and i + 1 < len(av):
+            return av[i + 1]
+    return None
+
+def _post_up_check_once(project, workspace):
+    try:
+        chk = subprocess.run(
+            ["docker", "compose", "-p", project, "ps", "-a", "--format", "json"],
+            cwd=workspace, capture_output=True, text=True,
+            encoding="utf-8", errors="replace", timeout=30,
+        )
+    except Exception as exc:
+        return None, f"could not run docker compose ps: {exc}"
+    if chk.returncode != 0:
+        return None, f"docker compose ps exit {chk.returncode}"
+    rows = []
+    text = chk.stdout.strip()
+    if text.startswith("["):
+        try: rows = json.loads(text)
+        except Exception: rows = []
+    else:
+        for line in text.splitlines():
+            try: rows.append(json.loads(line))
+            except Exception: continue
+    bad = []
+    containers = []
+    for row in rows:
+        st = (row.get("State") or "").lower()
+        svc = row.get("Service") or row.get("Name", "?")
+        name = row.get("Name", "")
+        if name:
+            containers.append(name)
+        if st in ("exited", "dead", "restarting", "created"):
+            bad.append(f"{svc}={st}")
+    # A healthy container that silently restarted since boot is still
+    # unstable. RestartCount > 0 in docker inspect catches
+    # restart: on-failure:3 loops that end up back in "running" between
+    # exits, which plain ps -a misses.
+    if not bad and containers:
+        try:
+            ins = subprocess.run(
+                ["docker", "inspect", "--format",
+                 "{{.Name}} {{.RestartCount}} {{.State.Status}}", *containers],
+                capture_output=True, text=True, encoding="utf-8",
+                errors="replace", timeout=30,
+            )
+            if ins.returncode == 0:
+                for line in ins.stdout.splitlines():
+                    parts = line.strip().split()
+                    if len(parts) >= 3:
+                        nm, rc_s, st = parts[0].lstrip("/"), parts[1], parts[2]
+                        try:
+                            if int(rc_s) > 0:
+                                bad.append(f"{nm}=restarted-{rc_s}x")
+                        except ValueError:
+                            pass
+        except Exception:
+            pass
+    return bad, None
+
+def _post_up_verify(project, workspace):
+    # "docker compose up --wait" counts a container as up when its first
+    # process starts. A container can start and then exit at once (missing
+    # required env var), or exit a few seconds in and ride restart:on-
+    # failure until its retries run out. Sample twice (10 s and 25 s after
+    # --wait returned) and also check docker inspect's RestartCount, so
+    # neither a fast exit nor a mid-restart loop is missed.
+    for delay in (15, 15):
+        time.sleep(delay)
+        bad, err = _post_up_check_once(project, workspace)
+        if err is not None:
+            print(f"[labforge] post-up check: {err}", flush=True)
+            return False
+        if bad:
+            print(f"[labforge] post-up check: {len(bad)} service(s) not running: " + ", ".join(bad), flush=True)
+            return False
+    return True
+
 try:
     proc = subprocess.Popen(argv, cwd=ws, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                             text=True, encoding="utf-8", errors="replace", bufsize=1)
@@ -443,6 +534,10 @@ try:
         sys.stdout.write(line)
         sys.stdout.flush()
     rc = proc.wait()
+    if rc == 0:
+        project = _compose_project(argv)
+        if project and not _post_up_verify(project, ws):
+            rc = 1
 except FileNotFoundError:
     rc = 127
 except Exception as exc:
