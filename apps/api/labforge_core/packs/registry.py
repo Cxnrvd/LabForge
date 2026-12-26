@@ -68,6 +68,10 @@ class Pack:
         return False
 
     def supports(self, os: OsType, provider: Provider) -> bool:
+        # A check_only pack has no platform of its own; it attaches to a role's
+        # container and runs its verify checks via `docker compose exec`.
+        if self.spec.check_only:
+            return True
         if provider is Provider.DOCKER:
             # A Windows guest runs as the dockur/windows service, not a pack image, so a pack with a
             # Windows platform attaches to it for its oem content and win_fact checks even when it

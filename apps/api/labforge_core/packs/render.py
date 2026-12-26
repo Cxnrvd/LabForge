@@ -272,6 +272,13 @@ def install_block(use: PackUse, node: TopologyNode, topology: LabConfig,
     spec = use.pack.spec
     label = use.pack.id + (f" ({use.cve})" if use.cve else "")
     description = f"{spec.title} [{spec.fidelity}]"
+    if spec.check_only:
+        # Check-only packs don't install anything; the verify checks run
+        # inside the role's container via compose exec. Keep an entry so
+        # the pack shows up in the install log.
+        msg = f"{use.pack.id}: check-only; nothing to install (checks run inside the role's container)."
+        body = f"Write-Host {ps_q(msg)}\n" if windows else f"echo {bash_q(msg)}\n"
+        return {"label": label, "version": spec.version, "description": description, "body": body}
     if use.satisfied_by_role:
         msg = f"{use.pack.id}: provided by role '{use.satisfied_by_role}' on this machine; nothing to do."
         body = f"Write-Host {ps_q(msg)}\n" if windows else f"echo {bash_q(msg)}\n"

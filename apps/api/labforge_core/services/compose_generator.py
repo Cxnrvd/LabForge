@@ -917,7 +917,9 @@ def render(
         plan = plans.get(node.id)
         if plan is None or node.config.hostname not in services:
             continue
-        uses = [u for u in plan.uses if u.pack.supports_docker()]
+        # check_only packs don't bring an image; their checks still run inside
+        # the role's container via compose exec, so keep them here.
+        uses = [u for u in plan.uses if u.pack.supports_docker() or u.pack.spec.check_only]
         script = verify_script(node, topology, uses)
         if script:
             verify_scripts[node.config.hostname] = script

@@ -48,6 +48,10 @@ def _targets(pack: Pack) -> Iterator[tuple[Provider, OsType]]:
         yield Provider.VIRTUALBOX, (p.linux.os[0] if p.linux.os else OsType.UBUNTU_2204)
     if p.windows:
         yield Provider.VIRTUALBOX, (p.windows.os[0] if p.windows.os else OsType.WINDOWS_SERVER_2019)
+    if pack.spec.check_only and not (p.docker or p.linux or p.windows):
+        # Exercised as a Docker attach in a selftest topology; the lab provider
+        # at build time is still the template's own.
+        yield Provider.DOCKER, OsType.UBUNTU_2204
 
 
 def _param_variants(pack: Pack) -> list[dict[str, Any]]:
@@ -64,7 +68,9 @@ def _param_variants(pack: Pack) -> list[dict[str, Any]]:
 def check_pack(pack: Pack) -> list[str]:
     problems: list[str] = []
     lock = load_lock()
-    if not any(_targets(pack)):
+    # check_only packs have no platform on purpose; their verify checks run
+    # inside a role's container via compose exec.
+    if not any(_targets(pack)) and not pack.spec.check_only:
         problems.append(f"{pack.id}: no platform (docker, linux or windows) declared")
     for provider, os in _targets(pack):
         for params in _param_variants(pack):
@@ -77,7 +83,12 @@ def check_pack(pack: Pack) -> list[str]:
                     if name not in lock:
                         problems.append(f"{pack.id}: artifact {name!r} is not in artifacts.lock.json")
                 try:
-                    if provider is Provider.DOCKER:
+                    if use.pack.spec.check_only:
+                        # No side-car container, no install: render the install
+                        # body (so the message path is covered) and the verify
+                        # script, which is the whole point.
+                        install_block(use, node, topo, {}, lock)
+                    elif provider is Provider.DOCKER:
                         docker_service(use, node, topo, lock)
                     else:
                         install_block(use, node, topo, {}, lock)

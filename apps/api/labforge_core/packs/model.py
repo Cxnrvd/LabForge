@@ -219,9 +219,31 @@ class PackSpec(_Strict):
     telemetry: list[str] = Field(default_factory=list)
     platforms: Platforms = Field(default_factory=Platforms)
     verify: list[VerifyCheck] = Field(default_factory=list)
+    # A checks-only pack: no install step, no side-car container, no platform
+    # declaration. The pack rides on top of a role or service another part of
+    # the lab already brought up; its verify checks run inside that service's
+    # container via `docker compose exec`. Used for PROVEN checks on labs
+    # whose work happens inside a role-built container (frr, splunk ...).
+    check_only: bool = False
     # Shown in the README and the UI: how to use the machine once it's up.
     notes: str = ""
     tags: list[str] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def _check_only_consistency(self) -> PackSpec:
+        if not self.check_only:
+            return self
+        if not self.verify:
+            raise ValueError(
+                "check_only pack has no verify checks; it would prove nothing"
+            )
+        plats = self.platforms
+        if plats.docker is not None or plats.linux is not None or plats.windows is not None:
+            raise ValueError(
+                "check_only pack cannot declare platforms.docker / .linux / .windows; "
+                "it rides on top of a role's container"
+            )
+        return self
 
     @field_validator("cves")
     @classmethod
