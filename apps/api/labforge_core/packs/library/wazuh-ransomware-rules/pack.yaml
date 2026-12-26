@@ -1,0 +1,23 @@
+id: wazuh-ransomware-rules
+kind: baseline
+title: Wazuh has the ransomware rules loaded
+description: >
+  Read-only checks for the wazuh-manager role. Wazuh's own config test accepts the rules, and the
+  rules for mass renaming, the ransom note and wiped backups are in the live rules folder.
+fidelity: real
+check_only: true
+attack_tags:
+  - {tactic: impact, technique: T1486, note: detection}
+  - {tactic: impact, technique: T1490, note: detection}
+telemetry:
+  - "Wazuh rules 100220 to 100224"
+verify:
+  - type: command
+    name: Wazuh accepts its rules
+    command: /var/ossec/bin/wazuh-analysisd -t >/dev/null 2>&1; echo "exit=$?"
+    expect_regex: "^exit=0$"
+    timeout: 60
+  - type: command
+    name: Ransomware rules are in the live rules folder
+    command: grep -cE 'rule id="10022[0-4]"' /var/ossec/etc/rules/labforge_rules.xml
+    expect_regex: "^5$"

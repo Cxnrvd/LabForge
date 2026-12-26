@@ -11,4 +11,50 @@
     </mitre>
     <group>process_masquerade,</group>
   </rule>
+
+  <!-- Ransomware: renamed files, the note, and wiped backups. 553 is Wazuh's rule for a deleted
+       file and 554 the one for a new file. -->
+  <rule id="100220" level="7">
+    <if_sid>554</if_sid>
+    <field name="file" type="pcre2">\.beastgroup$</field>
+    <description>A file with the ransomware extension .beastgroup appeared: $(file)</description>
+    <mitre>
+      <id>T1486</id>
+    </mitre>
+    <group>ransomware,</group>
+  </rule>
+  <rule id="100221" level="13" frequency="5" timeframe="60" ignore="60">
+    <if_matched_sid>100220</if_matched_sid>
+    <description>Mass file encryption: many .beastgroup files in under a minute.</description>
+    <mitre>
+      <id>T1486</id>
+    </mitre>
+    <group>ransomware,</group>
+  </rule>
+  <rule id="100222" level="10">
+    <if_sid>554</if_sid>
+    <field name="file" type="pcre2">^/home/[^/]+/README\.txt$</field>
+    <description>Possible ransom note: README.txt appeared in a home folder.</description>
+    <mitre>
+      <id>T1486</id>
+    </mitre>
+    <group>ransomware,</group>
+  </rule>
+  <rule id="100223" level="7">
+    <if_sid>553</if_sid>
+    <field name="file" type="pcre2">^/srv/backups/</field>
+    <description>A backup file was deleted: $(file)</description>
+    <mitre>
+      <id>T1490</id>
+    </mitre>
+    <group>ransomware,</group>
+  </rule>
+  <rule id="100224" level="12" frequency="8" timeframe="60" ignore="60">
+    <if_matched_sid>100223</if_matched_sid>
+    <description>Backups wiped: many backup files deleted in under a minute.</description>
+    <mitre>
+      <id>T1490</id>
+    </mitre>
+    <group>ransomware,</group>
+  </rule>
 </group>

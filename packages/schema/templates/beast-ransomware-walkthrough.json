@@ -3,7 +3,7 @@
   "difficulty": "advanced",
   "id": "beast-ransomware-walkthrough",
   "name": "Beast ransomware walkthrough",
-  "description": "A hands-on run of the publicly reported Beast affiliate playbook: exposed service, shared-account foothold, credential theft, lateral movement, backup destruction, mass encryption with the .beastgroup extension. Walkthrough mode: every step is a shell command on a named node, with Wazuh picking up each stage.",
+  "description": "A hands-on run of the publicly reported Beast affiliate playbook: exposed service, shared-account foothold, credential theft, lateral movement, backup destruction, mass encryption with the .beastgroup extension. Walkthrough mode: every step is a shell command on a named node, and Wazuh raises alerts for the logins, the new files, the wiped backups and the mass renaming.",
   "network_cidr": "10.88.0.0/24",
   "provider": "docker",
   "version": "1.0",
@@ -57,7 +57,12 @@
           "password": "LabForge!2026"
         },
         "vlan": null,
-        "gateway": "10.88.0.1"
+        "gateway": "10.88.0.1",
+        "packs": [
+          {
+            "id": "wazuh-ransomware-rules"
+          }
+        ]
       }
     },
     {
@@ -161,7 +166,12 @@
           "password": "LabWeak!2026"
         },
         "vlan": null,
-        "gateway": "10.88.0.1"
+        "gateway": "10.88.0.1",
+        "packs": [
+          {
+            "id": "ssh-victim-file-watch"
+          }
+        ]
       }
     },
     {
@@ -187,7 +197,12 @@
           "password": "LabWeak!2026"
         },
         "vlan": null,
-        "gateway": "10.88.0.1"
+        "gateway": "10.88.0.1",
+        "packs": [
+          {
+            "id": "ssh-victim-file-watch"
+          }
+        ]
       }
     },
     {
@@ -213,7 +228,12 @@
           "password": "LabForge-DC!2026"
         },
         "vlan": null,
-        "gateway": "10.88.0.1"
+        "gateway": "10.88.0.1",
+        "packs": [
+          {
+            "id": "ssh-victim-file-watch"
+          }
+        ]
       }
     },
     {
@@ -282,14 +302,14 @@
           "T1595",
           "T1133"
         ],
-        "detect_hint": "Wazuh's sshd decoder logs every failed and successful login; an IPS would log the brute-force pattern.",
+        "detect_hint": "Wazuh does not see the scan itself. It reads each server's auth.log, so it sees the logins that follow.",
         "expect": [
           "Open SSH on exposed-app"
         ],
         "steps": [
           {
             "title": "Scan from the attacker",
-            "body": "Confirm exposed-app has SSH open. On a real engagement the IPS would log the scan; here, Wazuh will pick up the matching SSH events.",
+            "body": "Confirm exposed-app has SSH open. A network sensor would log the scan; this lab has none, so Wazuh first sees the attacker at the login.",
             "command": "nmap -Pn -p 22 exposed-app",
             "on_node": "attacker",
             "verify": {
@@ -326,6 +346,18 @@
               "on_node": "attacker"
             },
             "hint": "If this is refused, the ssh-victim role has not finished its first boot. Give it 30 s and retry."
+          },
+          {
+            "title": "See the login in Wazuh",
+            "body": "Wazuh rule 5715 records each successful SSH login, with the address it came from.",
+            "command": "grep '\"id\":\"5715\"' /var/ossec/logs/alerts/alerts.json | grep '\"name\":\"exposed-app\"' | tail -n 1",
+            "on_node": "wazuh-manager",
+            "verify": {
+              "kind": "exec",
+              "command": "grep '\"id\":\"5715\"' /var/ossec/logs/alerts/alerts.json | grep '\"name\":\"exposed-app\"' | grep -q 'svcuser'",
+              "on_node": "wazuh-manager"
+            },
+            "hint": "Alerts can take about half a minute."
           }
         ],
         "artefacts": []
@@ -338,7 +370,7 @@
           "T1219",
           "T1543.003"
         ],
-        "detect_hint": "Wazuh FIM on /home/*/Downloads and /tmp catches a new binary in a user profile. A rule on 'new file written then immediately executed' is the sharper signal.",
+        "detect_hint": "Wazuh watches /home in real time. Rule 554 reports the new file within seconds.",
         "expect": [
           "/home/svcuser/remote-tool.bin on exposed-app"
         ],
@@ -354,6 +386,18 @@
               "on_node": "exposed-app"
             },
             "hint": ""
+          },
+          {
+            "title": "See the new binary in Wazuh",
+            "body": "Wazuh rule 554 reports a file that was not there before.",
+            "command": "grep '\"id\":\"554\"' /var/ossec/logs/alerts/alerts.json | grep '\"name\":\"exposed-app\"' | tail -n 1",
+            "on_node": "wazuh-manager",
+            "verify": {
+              "kind": "exec",
+              "command": "grep '\"id\":\"554\"' /var/ossec/logs/alerts/alerts.json | grep '\"name\":\"exposed-app\"' | grep -q '/home/svcuser/remote-tool.bin'",
+              "on_node": "wazuh-manager"
+            },
+            "hint": "Alerts can take about half a minute."
           }
         ],
         "artefacts": [
@@ -373,7 +417,7 @@
           "T1046",
           "T1018"
         ],
-        "detect_hint": "A Wazuh rule on cat / less of /etc/shadow or /root/.ssh is a quick win. A rule on nmap-style port scans from an internal host (many SYNs, many distinct dstports in a minute) catches internal network mapping.",
+        "detect_hint": "This stage raises no alert in this lab: nothing here logs file reads or internal scans. That is the gap to discuss. Audit rules on /etc/shadow and a network sensor would close it.",
         "expect": [
           "/tmp/loot.txt on exposed-app listing other hosts"
         ],
@@ -408,7 +452,7 @@
           "T1021.004",
           "T1570"
         ],
-        "detect_hint": "Wazuh correlates sshd-session-opened events across hosts. A rule on the same account landing on three distinct hosts within a short window is the alert.",
+        "detect_hint": "Rule 5715 fires on each server. The same account on several servers in a few minutes is the pattern to hunt for.",
         "expect": [
           "hostname output from both virt-host and dc-stand-in"
         ],
@@ -436,6 +480,18 @@
               "on_node": "attacker"
             },
             "hint": ""
+          },
+          {
+            "title": "Follow the account across servers",
+            "body": "List the servers that accepted a login.",
+            "command": "grep '\"id\":\"5715\"' /var/ossec/logs/alerts/alerts.json | grep -o '\"agent\":{[^}]*}' | sort | uniq -c",
+            "on_node": "wazuh-manager",
+            "verify": {
+              "kind": "exec",
+              "command": "for h in exposed-app virt-host dc-stand-in; do grep '\"id\":\"5715\"' /var/ossec/logs/alerts/alerts.json | grep -q \"\\\"name\\\":\\\"$h\\\"\" || exit 1; done",
+              "on_node": "wazuh-manager"
+            },
+            "hint": ""
           }
         ],
         "artefacts": []
@@ -443,33 +499,56 @@
       {
         "index": 6,
         "title": "Phase 5: impact prep (shadow copy and backup deletion)",
-        "narrative": "Right before encryption, the operator makes recovery as expensive as possible: shadow copies deleted, backup catalogs cleared, event logs cleared. On the lab's Linux stand-in the equivalent is deleting the /tmp/backup tree and clearing /var/log. Wazuh sees a storm of file deletions and a journald rotation outside the normal schedule.",
+        "narrative": "Right before encryption, the operator makes recovery as expensive as possible: shadow copies deleted, backup catalogs cleared, event logs cleared. On the lab's Linux stand-in the equivalent is deleting the files in /srv/backups. Wazuh watches that folder and sees a burst of deletions.",
         "techniques": [
-          "T1490",
-          "T1070.001",
-          "T1562.001"
+          "T1490"
         ],
-        "detect_hint": "A rule on 'more than 50 deletes under /backup in one minute' is the quickest signal. Journald rotation outside the normal cadence is the second.",
+        "detect_hint": "Rule 100223 reports each deleted backup. Rule 100224 fires when many go in under a minute.",
         "expect": [
-          "/tmp/backup empty on virt-host"
+          "/srv/backups empty on virt-host",
+          "Wazuh rule 100224"
         ],
         "steps": [
           {
-            "title": "Stage a backup tree and then wipe it",
-            "body": "Fill /tmp/backup on virt-host with 20 marker files so the delete leaves a clear signal, then wipe every file in /tmp/backup. On a real host this step is vssadmin + wbadmin + wevtutil cl.",
-            "command": "sshpass -p 'LabWeak!2026' ssh -o StrictHostKeyChecking=no svcuser@virt-host 'mkdir -p /tmp/backup && touch /tmp/backup/vm{1..20}.vhdx && ls /tmp/backup | wc -l; rm -rf /tmp/backup/*; ls /tmp/backup | wc -l'",
+            "title": "Fill the backup folder",
+            "body": "Put 20 stand-in disk images in /srv/backups on virt-host.",
+            "command": "sshpass -p 'LabWeak!2026' ssh -o StrictHostKeyChecking=no svcuser@virt-host 'for i in $(seq 1 20); do echo vm > /srv/backups/vm$i.vhdx; done; ls /srv/backups | wc -l'",
             "on_node": "attacker",
             "verify": {
               "kind": "exec",
-              "command": "test -d /tmp/backup && [ $(ls /tmp/backup 2>/dev/null | wc -l) -eq 0 ]",
+              "command": "grep '\"id\":\"554\"' /var/ossec/logs/alerts/alerts.json | grep '\"name\":\"virt-host\"' | grep -q '/srv/backups/vm20.vhdx'",
+              "on_node": "wazuh-manager"
+            },
+            "hint": "The check waits until Wazuh has seen the files, so that their deletion counts."
+          },
+          {
+            "title": "Wipe the backups",
+            "body": "Delete every backup. On a real host this step is vssadmin + wbadmin + wevtutil cl.",
+            "command": "sshpass -p 'LabWeak!2026' ssh -o StrictHostKeyChecking=no svcuser@virt-host 'rm -f /srv/backups/*; ls /srv/backups | wc -l'",
+            "on_node": "attacker",
+            "verify": {
+              "kind": "exec",
+              "command": "[ -d /srv/backups ] && [ -z \"$(ls -A /srv/backups)\" ]",
               "on_node": "virt-host"
             },
-            "hint": "verify only passes when /tmp/backup exists AND is empty: tree was staged and then wiped."
+            "hint": ""
+          },
+          {
+            "title": "See the wiped backups in Wazuh",
+            "body": "Rule 100224 fires on the burst of deletions.",
+            "command": "grep '\"id\":\"100224\"' /var/ossec/logs/alerts/alerts.json | grep '\"name\":\"virt-host\"' | tail -n 1",
+            "on_node": "wazuh-manager",
+            "verify": {
+              "kind": "exec",
+              "command": "grep '\"id\":\"100224\"' /var/ossec/logs/alerts/alerts.json | grep '\"name\":\"virt-host\"' | grep -q .",
+              "on_node": "wazuh-manager"
+            },
+            "hint": "Alerts can take about half a minute."
           }
         ],
         "artefacts": [
           {
-            "path": "/tmp/backup",
+            "path": "/srv/backups",
             "on_node": "virt-host",
             "description": "The staged-then-wiped backup tree; the deletion storm is the IOC"
           }
@@ -483,7 +562,7 @@
           "T1486",
           "T1657"
         ],
-        "detect_hint": "Wazuh FIM counts renames per minute. A rule on 'more than 100 renames in one minute where the new name ends .beastgroup' is the gold signal. The dropped README.txt in every directory is the second.",
+        "detect_hint": "Rule 100220 reports each .beastgroup file, rule 100221 the burst, and rule 100222 the README.txt note.",
         "expect": [
           ".beastgroup files on virt-host"
         ],
@@ -491,7 +570,7 @@
           {
             "title": "Seed some operator documents",
             "body": "Put a handful of files under /home/svcuser on virt-host so the rename loop has something to touch.",
-            "command": "sshpass -p 'LabWeak!2026' ssh -o StrictHostKeyChecking=no svcuser@virt-host 'for i in 1 2 3 4 5 6 7 8 9 10; do echo doc $i > /home/svcuser/doc$i.txt; done; ls /home/svcuser/*.txt | wc -l'",
+            "command": "sshpass -p 'LabWeak!2026' ssh -o StrictHostKeyChecking=no svcuser@virt-host 'for i in 1 2 3 4 5 6 7 8 9 10; do echo \"doc $i\" > /home/svcuser/doc$i.txt; done; ls /home/svcuser/*.txt | wc -l'",
             "on_node": "attacker",
             "verify": {
               "kind": "exec",
@@ -502,7 +581,7 @@
           },
           {
             "title": "Run the encryption loop",
-            "body": "Rename every .txt with a Beast-style two-part hex extension. The two blocks stand for the per-victim id and the per-run id. On a real engagement the file content is also AES-CBC rewritten; here the rename alone exercises the FIM rule.",
+            "body": "Rename every .txt with a Beast-style two-part hex extension. The two blocks stand for the per-victim id and the per-run id. On a real engagement the file content is also AES-CBC rewritten; here the files are only renamed, and that is what Wazuh detects.",
             "command": "sshpass -p 'LabWeak!2026' ssh -o StrictHostKeyChecking=no svcuser@virt-host 'for f in /home/svcuser/*.txt; do mv \"$f\" \"$f.[00000000-11111111].beastgroup\"; done; ls /home/svcuser/*.beastgroup | head'",
             "on_node": "attacker",
             "verify": {
@@ -523,6 +602,18 @@
               "on_node": "virt-host"
             },
             "hint": ""
+          },
+          {
+            "title": "See the encryption in Wazuh",
+            "body": "Rule 100221 is the mass renaming, rule 100222 the ransom note.",
+            "command": "grep -E '\"id\":\"10022[12]\"' /var/ossec/logs/alerts/alerts.json | grep -o '\"description\":\"[^\"]*\"' | sort | uniq -c",
+            "on_node": "wazuh-manager",
+            "verify": {
+              "kind": "exec",
+              "command": "for r in 100221 100222; do grep \"\\\"id\\\":\\\"$r\\\"\" /var/ossec/logs/alerts/alerts.json | grep -q '\"name\":\"virt-host\"' || exit 1; done",
+              "on_node": "wazuh-manager"
+            },
+            "hint": "Alerts can take about half a minute."
           }
         ],
         "artefacts": [
@@ -547,20 +638,32 @@
           "T1071.001",
           "T1070.001"
         ],
-        "detect_hint": "A Wazuh rule on 'any login as any account on a host whose last file write was a .beastgroup rename' is the clearest post-encryption signal.",
+        "detect_hint": "No single rule joins the two. Compare the time of the rule 100221 alert with the rule 5715 login that comes after it.",
         "expect": [
           "A login event on virt-host after the rename storm"
         ],
         "steps": [
           {
             "title": "Return visit after encryption",
-            "body": "Log back in and touch a marker file, then log out. The SIEM should surface this as an unusual session on a host that just finished encryption.",
+            "body": "Log back in and touch a marker file, then log out. Wazuh records the login; finding it after the encryption alert is the exercise.",
             "command": "sshpass -p 'LabWeak!2026' ssh -o StrictHostKeyChecking=no svcuser@virt-host 'touch /tmp/post-impact.marker; date'",
             "on_node": "attacker",
             "verify": {
               "kind": "file",
               "path": "/tmp/post-impact.marker",
               "on_node": "virt-host"
+            },
+            "hint": ""
+          },
+          {
+            "title": "Find the login after the encryption",
+            "body": "List the encryption alert and the logins on virt-host in order.",
+            "command": "grep '\"name\":\"virt-host\"' /var/ossec/logs/alerts/alerts.json | grep -E '\"id\":\"(5715|100221)\"' | grep -o '\"id\":\"\\(5715\\|100221\\)\"'",
+            "on_node": "wazuh-manager",
+            "verify": {
+              "kind": "exec",
+              "command": "sed -n '/\"id\":\"100221\"/,$p' /var/ossec/logs/alerts/alerts.json | grep '\"id\":\"5715\"' | grep -q '\"name\":\"virt-host\"'",
+              "on_node": "wazuh-manager"
             },
             "hint": ""
           }

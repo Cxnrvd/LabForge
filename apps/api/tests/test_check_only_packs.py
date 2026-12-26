@@ -17,7 +17,7 @@ import pytest
 from labforge_schema import Provider
 
 from labforge_core.packs.model import PackSpec
-from labforge_core.packs.registry import PackRegistry
+from labforge_core.packs.registry import PackRegistry, get_registry
 from labforge_core.packs.render import plan_node, verify_script
 from labforge_core.packs.selftest import check_pack
 from labforge_core.services import compose_generator
@@ -218,3 +218,10 @@ def test_proof_not_proven_when_check_only_pack_fails() -> None:
     assert out["verdict"] in ("partly", "not_proven"), out
     bad = next(m for m in out["machines"] if m["hostname"] == "rtr")
     assert bad["failed"] and bad["failed"][0]["check"] == "vtysh version"
+
+
+def test_pack_patterns_only_use_what_grep_understands() -> None:
+    # Checks on Linux machines run through `grep -E`, which has no (?i), (?s) or lookaheads.
+    for pack in get_registry().all():
+        for check in pack.spec.verify:
+            assert "(?" not in (check.expect_regex or ""), f"{pack.id}: {check.name}"

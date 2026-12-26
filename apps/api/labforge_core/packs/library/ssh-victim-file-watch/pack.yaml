@@ -1,0 +1,26 @@
+id: ssh-victim-file-watch
+kind: baseline
+title: Server is watched by Wazuh, with home folders and backups
+description: >
+  Read-only checks for the ssh-victim role. They confirm that the Wazuh agent is connected, that it
+  reads the login log, and that it watches home folders and the backup folder in real time.
+fidelity: real
+check_only: true
+telemetry:
+  - "Wazuh rules 5715 and 5760 for SSH logins"
+  - "Wazuh rules 550, 553 and 554 for files in /home and /srv/backups"
+verify:
+  - type: command
+    name: Wazuh agent is connected to the manager
+    command: grep '^status=' /var/ossec/var/run/wazuh-agentd.state
+    expect_regex: "^status='connected'"
+  - type: command
+    name: Agent reads the login log
+    command: grep -c '<location>/var/log/auth.log</location>' /var/ossec/etc/ossec.conf
+    expect_regex: "^1$"
+  - type: command
+    name: Agent watches home folders and backups in real time
+    command: >-
+      grep -q '/home,/srv/backups</directories>' /var/ossec/etc/ossec.conf
+      && grep -c 'Real-time file integrity monitoring started' /var/ossec/logs/ossec.log
+    expect_regex: "^[1-9]"

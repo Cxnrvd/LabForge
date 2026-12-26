@@ -44,10 +44,13 @@ usermod -aG sudo "$SSH_USER"
 if [ -n "$WAZUH_MANAGER_IP" ]; then
     sed -i "s/<address>.*<\/address>/<address>${WAZUH_MANAGER_IP}<\/address>/" /var/ossec/etc/ossec.conf
 
-    # File Integrity Monitoring on the two paths the privilege-escalation step touches (new user /
+    # A place for backups that the login account can write to, as on a real shared server.
+    install -d -o "$SSH_USER" /srv/backups
+
+    # File Integrity Monitoring on home folders, backups and the two paths the privilege-escalation step touches (new user /
     # sudoers edit), in realtime so that step also lights up in the dashboard instead of being a
     # pure "the SIEM didn't catch everything" gap.
-    sed -i 's#</syscheck>#  <directories realtime="yes" check_all="yes">/etc/passwd,/etc/sudoers</directories>\n  </syscheck>#' \
+    sed -i 's#</syscheck>#  <directories realtime="yes" check_all="yes">/etc/passwd,/etc/sudoers,/home,/srv/backups</directories>\n  </syscheck>#' \
         /var/ossec/etc/ossec.conf
 
     # The agent package only reads dpkg.log and its own logs. Without this it never sees the SSH,

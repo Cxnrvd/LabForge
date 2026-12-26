@@ -78,6 +78,11 @@ function makeLab(workspace) {
   return { container, inside, run, check };
 }
 
+function show(r) {
+  process.stdout.write(`${r.ok ? "ok  " : "FAIL"} ${r.title} (${r.seconds || 0}s)\n`);
+  if (!r.ok) process.stdout.write(`     ${r.error || r.check_output || ""}\n     output: ${r.output || ""}\n`);
+}
+
 function play(slug, workspace) {
   const lab = makeLab(workspace);
   return loadSteps(slug).steps.map((step) => {
@@ -106,6 +111,7 @@ function play(slug, workspace) {
       out.error = String(err.message || err);
     }
     out.seconds = Math.round((Date.now() - started) / 1000);
+    show(out);
     return out;
   });
 }
@@ -117,7 +123,9 @@ function breakLab(slug, workspace) {
   const r = breakIt.stop
     ? docker(["stop", "-t", "5", lab.container(breakIt.stop)])
     : lab.inside(breakIt.on_node, breakIt.command);
-  return [{ title: `break: ${breakIt.stop || breakIt.command}`, ok: r.status === 0, output: tail(r) }];
+  const out = { title: `break: ${breakIt.stop || breakIt.command}`, ok: r.status === 0, output: tail(r) };
+  show(out);
+  return [out];
 }
 
 function main() {
@@ -132,10 +140,6 @@ function main() {
     process.exit(2);
   }
   const results = (args.break ? breakLab : play)(args.slug, args.workspace);
-  for (const r of results) {
-    process.stdout.write(`${r.ok ? "ok  " : "FAIL"} ${r.title} (${r.seconds || 0}s)\n`);
-    if (!r.ok) process.stdout.write(`     ${r.error || r.check_output || ""}\n     output: ${r.output || ""}\n`);
-  }
   if (args.out) fs.writeFileSync(args.out, JSON.stringify(results, null, 2));
   process.exit(results.every((r) => r.ok) ? 0 : 1);
 }

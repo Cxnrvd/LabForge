@@ -16,7 +16,7 @@ verify:
   - type: command
     name: The page is Caldera
     command: 'python3 -c "import urllib.request as u; print(u.urlopen(''http://127.0.0.1:8888/'', timeout=8).read(4000).decode(''utf-8'',''replace''))"'
-    expect_regex: '(?i)caldera'
+    expect_regex: '[Cc]aldera|CALDERA'
     timeout: 20
   - type: command
     name: The API refuses visitors who have not logged in
