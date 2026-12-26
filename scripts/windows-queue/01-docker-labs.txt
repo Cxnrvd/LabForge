@@ -1,0 +1,21 @@
+# Windows test 1: twelve Docker labs, one command
+
+Commit to test: `902f99e`
+
+Set up the test folder and its environment variables as usual, check out the commit, then install
+the test's own dependency (`npm install --no-save` in `scripts/e2e`).
+
+From the repository folder, in the same PowerShell window:
+
+```powershell
+node scripts/e2e/run_labs.js --stop-on-fail --run-dir <reports folder>\batch1 account-compromise-chain linux-kill-chain-phantom beast-ransomware-walkthrough malware-triage-lab cve-lab-log4shell honeypot-demo-lab solarwinds-walkthrough-lab ransomware-intrusion-linux-lab k8s-attack-range frr-smoke-lab network-standin-smoke-lab caldera-lite-smoke-lab
+```
+
+- Run it as one background command. It takes several hours. There is no need to watch it.
+- Each lab gets two rounds with its exercise and one round with a deliberate break. The script
+  destroys each lab itself and checks that nothing of that lab is left.
+- `--stop-on-fail` stops the list at the first failure and leaves what is there. Leave the option
+  out only if the owner has said that the list should carry on after a failure.
+- When it ends, report `summary.txt` from the run folder. For a FAIL, add the last 20 lines of
+  that run's `driver.log`.
+- Splunk is not in this list on purpose.
