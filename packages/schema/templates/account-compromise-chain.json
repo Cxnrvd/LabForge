@@ -161,7 +161,12 @@
           "password": "password123"
         },
         "vlan": null,
-        "gateway": "10.70.20.1"
+        "gateway": "10.70.20.1",
+        "packs": [
+          {
+            "id": "ssh-victim-weak-admin"
+          }
+        ]
       },
       "attack_tags": [
         {

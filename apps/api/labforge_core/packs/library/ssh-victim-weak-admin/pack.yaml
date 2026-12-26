@@ -1,0 +1,33 @@
+id: ssh-victim-weak-admin
+kind: baseline
+title: ssh-victim is set up for the account-compromise attack
+description: >
+  Four read-only checks that the Account Compromise Chain lab is ready for its
+  own attack: jdoe exists in the sudo group, /etc/shadow still holds the weak
+  default password hash (verified by recomputing the hash with Python's crypt,
+  so no login is attempted and no Wazuh alerts are raised), sshd allows
+  password logins, and ossec.conf still watches /etc with a passwd / sudoers
+  restrict filter, plus /var/log/auth.log.
+fidelity: real
+check_only: true
+verify:
+  - type: command
+    name: jdoe exists and is in the sudo group
+    command: 'id jdoe >/dev/null 2>&1 && groups jdoe | tr " " "\n" | grep -qxF sudo && echo OK'
+    expect_regex: ^OK$
+  - type: command
+    name: /etc/shadow still holds the weak default password hash
+    # Ubuntu 22.04's chpasswd defaults to yescrypt ($y$...), not SHA-512
+    # ($6$...); openssl can't recompute yescrypt, so verify through
+    # Python's crypt(3) binding, which honors every $alg$ prefix glibc
+    # supports. No login is attempted, so Wazuh sees nothing.
+    command: 'python3 -c "import crypt, spwd, sys; h = spwd.getspnam(\"jdoe\").sp_pwdp; sys.stdout.write(\"OK\" if (h and crypt.crypt(\"password123\", h) == h) else \"MISMATCH\")"'
+    expect_regex: ^OK$
+  - type: command
+    name: sshd allows password logins
+    command: 'sshd -T 2>/dev/null | awk "tolower(\$1)==\"passwordauthentication\" && tolower(\$2)==\"yes\" {print \"OK\"}"'
+    expect_regex: ^OK$
+  - type: command
+    name: Wazuh agent watches /etc (restrict passwd|sudoers) and /var/log/auth.log
+    command: '[ -f /var/ossec/etc/ossec.conf ] && grep -qE ''restrict="passwd\$\|sudoers\$">/etc'' /var/ossec/etc/ossec.conf && grep -q "/var/log/auth.log" /var/ossec/etc/ossec.conf && echo OK'
+    expect_regex: ^OK$

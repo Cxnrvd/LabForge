@@ -56,7 +56,14 @@ function parseArgs(argv) {
     else if (a === "--rounds") out.rounds = Number(next());
     else if (a === "--out") out.out = next();
     else if (a === "--screenshots") out.screenshots = next();
-    else if (a === "--break") out.break = next();
+    else if (a === "--break") {
+      out.break = next();
+      // Every break-it mode (stop-container, stop-victim, stop-agent) is
+      // defined by the lab's spec as "Prove it must not say Proven after
+      // we break this part". Enforce that automatically so a run that
+      // reports Proven while something is broken fails the test.
+      out.requireNotProven = true;
+    }
     else if (a === "--require-not-proven") out.requireNotProven = true;
     else if (a === "--open-close-only") out.openCloseOnly = true;
     else if (a === "--leak") out.leak = next();
@@ -81,6 +88,13 @@ function parseArgs(argv) {
   }
   if (out.leak !== null && !["before-destroy", "after-destroy"].includes(out.leak)) {
     process.stderr.write(`--leak must be before-destroy or after-destroy\n`);
+    process.exit(2);
+  }
+  const breakModes = [null, "stop-container", "stop-victim", "stop-agent"];
+  if (!breakModes.includes(out.break)) {
+    process.stderr.write(
+      `--break must be one of ${breakModes.filter(Boolean).join(", ")}\n`,
+    );
     process.exit(2);
   }
   return out;
@@ -528,6 +542,20 @@ function leakLabelledVolume(project, when) {
   return name;
 }
 
+const exerciseRegistry = require("./exercises/index.js");
+
+// Driver log sink: stdout plus a run-folder file when one is set (so a
+// finished run keeps its own narrative next to run.json and the
+// screenshots, instead of losing it when the test's pipe is torn down).
+let DRIVER_LOG_FILE = null;
+function setDriverLogFile(p) { DRIVER_LOG_FILE = p; }
+function stdoutLog(line) {
+  process.stdout.write(line + "\n");
+  if (DRIVER_LOG_FILE) {
+    try { fs.appendFileSync(DRIVER_LOG_FILE, line + "\n"); } catch { /* best effort */ }
+  }
+}
+
 async function runOnce(app, args, screensDir, round, repo) {
   const page = await waitForFirstReal(app, 240);
   await take(page, screensDir, `r${round}-01-start`);
@@ -551,9 +579,44 @@ async function runOnce(app, args, screensDir, round, repo) {
   const wsRoot = process.env.LABFORGE_WORKSPACE_ROOT || "/tmp/labforge-workspaces";
   const { project, workspace: workspaceDir } = readLabProject(labId, wsRoot);
 
+  const exercise = exerciseRegistry.get(args.slug);
+
   let breakStopped = null;
   if (args.break === "stop-container" && round === 1) {
     breakStopped = await breakOneContainer(project);
+  }
+  if (args.break === "stop-victim" && round === 1 && exercise?.stopVictim) {
+    const r = exercise.stopVictim({ labId, project, log: stdoutLog });
+    breakStopped = r.stopped;
+  }
+
+  // Exercise runs BEFORE Prove it when we have a slug-specific hook and
+  // we're not in a break-it mode that would compromise the lab. Attack
+  // alerts are ours to check; the pack's own read-only checks run under
+  // Prove it, below.
+  let exerciseReport = null;
+  if (exercise && !args.break) {
+    exerciseReport = await runExerciseAndAssert({
+      labId,
+      project,
+      round,
+      exercise,
+      args,
+      screensDir,
+    });
+  }
+  if (args.break === "stop-agent" && round === 1 && exercise?.stopAgent) {
+    const stop = exercise.stopAgent({ labId, project, log: stdoutLog });
+    breakStopped = stop.stopped + " (agent only)";
+    exerciseReport = await runExerciseAndAssert({
+      labId,
+      project,
+      round,
+      exercise,
+      args,
+      screensDir,
+      expectNoAlerts: true,
+    });
   }
 
   const verdict = await runChecks(page, args.proveSeconds);
@@ -598,7 +661,81 @@ async function runOnce(app, args, screensDir, round, repo) {
     leftovers,
     workspace_present_after_delete: workspaceExists,
     workspace_hits: workspaceExists ? [workspaceDir] : [],
+    exercise: exerciseReport,
   };
+}
+
+// Attack + reset + re-attack + assertion for a lab that has a slug-specific
+// exercise module. The module decides what the attack looks like and what
+// alert set the indexer must show. Resetting the attack and running it a
+// second time proves the FIM watches still fire after userdel and sed -i
+// replace /etc/passwd and /etc/sudoers.
+async function runExerciseAndAssert({
+  labId,
+  project,
+  round,
+  exercise,
+  args,
+  screensDir,
+  expectNoAlerts = false,
+}) {
+  const steps = [];
+  try {
+    const first = await exercise.runExercise({ labId, project, log: stdoutLog });
+    await take(null, screensDir, `r${round}-ex1-attacked`);
+    const alerts1 = await exercise.readAlerts({
+      labId,
+      project,
+      attackStart: first.attackStart,
+      log: stdoutLog,
+    });
+    const summary1 = exercise.summarizeAlerts(alerts1);
+    steps.push({ step: "pass1", attack_start: first.attackStart, attack_end: first.attackEnd, summary: summary1 });
+    if (expectNoAlerts) {
+      if (summary1.missing.length === 0) {
+        throw new Error(
+          "break-it stop-agent: every required alert still arrived, which means stopping the Wazuh agent did not actually stop its telemetry.",
+        );
+      }
+      return { pass: "expected no alerts; missing ok", steps };
+    }
+    if (summary1.missing.length > 0) {
+      throw new Error(
+        `pass 1 missing required alerts: ${summary1.missing.join(", ")}. Found: ${Object.keys(summary1.found).join(", ")}`,
+      );
+    }
+    if (exercise.runReset) {
+      await exercise.runReset({ labId, project, log: stdoutLog });
+      await take(null, screensDir, `r${round}-ex2-reset`);
+    }
+    const second = await exercise.runExercise({ labId, project, log: stdoutLog });
+    await take(null, screensDir, `r${round}-ex3-attacked-again`);
+    const alerts2 = await exercise.readAlerts({
+      labId,
+      project,
+      attackStart: second.attackStart,
+      log: stdoutLog,
+    });
+    const summary2 = exercise.summarizeAlerts(alerts2);
+    steps.push({ step: "pass2_after_reset", attack_start: second.attackStart, attack_end: second.attackEnd, summary: summary2 });
+    const fimRequired = [
+      "FIM /etc/passwd modified",
+      "FIM /etc/sudoers modified",
+    ];
+    const fimMissing = fimRequired.filter((r) => summary2.missing.includes(r));
+    if (fimMissing.length > 0) {
+      throw new Error(
+        `pass 2 (after reset) missing FIM alerts: ${fimMissing.join(", ")}`,
+      );
+    }
+    return { pass: "ok", steps };
+  } finally {
+    try {
+      exercise.stopAttacker();
+    } catch {
+      // ignore
+    }
+  }
 }
 
 async function main() {
@@ -618,6 +755,7 @@ async function main() {
     const breakPart = args.break ? `-break-${args.break}` : "";
     runFolder = path.resolve(args.runDir, `${now}-${slugPart}${leakPart}${breakPart}`);
     mkdirp(runFolder);
+    setDriverLogFile(path.join(runFolder, "driver.log"));
     args.out = path.join(runFolder, "run.json");
     args.screenshots = path.join(runFolder, "screens");
   }

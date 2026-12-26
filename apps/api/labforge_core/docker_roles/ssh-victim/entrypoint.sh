@@ -47,10 +47,15 @@ if [ -n "$WAZUH_MANAGER_IP" ]; then
     # A place for backups that the login account can write to, as on a real shared server.
     install -d -o "$SSH_USER" /srv/backups
 
-    # File Integrity Monitoring on home folders, backups and the two paths the privilege-escalation step touches (new user /
-    # sudoers edit), in realtime so that step also lights up in the dashboard instead of being a
-    # pure "the SIEM didn't catch everything" gap.
-    sed -i 's#</syscheck>#  <directories realtime="yes" check_all="yes">/etc/passwd,/etc/sudoers,/home,/srv/backups</directories>\n  </syscheck>#' \
+    # File Integrity Monitoring. Two separate watches so each uses the right pattern:
+    #   /etc  — restrict to passwd / sudoers only. Wazuh's realtime option watches inotify on a
+    #           directory; a bare file watch on /etc/passwd is fragile because useradd's atomic
+    #           rename replaces the inode and the kernel then stops notifying the old watch, so
+    #           rule 550 fires inconsistently. The /etc watch with a restrict filter, as
+    #           phantom-victim does, catches both files reliably.
+    #   /home, /srv/backups — Beast's wiped-backups and mass-rename stages need full-folder
+    #           watches, so no restrict filter; rules fire on any file in either tree.
+    sed -i 's#</syscheck>#  <directories realtime="yes" check_all="yes" restrict="passwd$|sudoers$">/etc</directories>\n  <directories realtime="yes" check_all="yes">/home,/srv/backups</directories>\n  </syscheck>#' \
         /var/ossec/etc/ossec.conf
 
     # The agent package only reads dpkg.log and its own logs. Without this it never sees the SSH,
