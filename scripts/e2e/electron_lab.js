@@ -127,8 +127,8 @@ function sh(cmd, args) {
 // to identify a process across PID reuse. Throws if the list can't be read.
 function listProcesses() {
   if (process.platform === "win32") {
-    // CreationDate is a CIM DateTime string, unique per process; Parent is
-    // ParentProcessId. Null-safe for kernel-protected rows.
+    // Started is the start time in milliseconds, which tells a process from a later one with the
+    // same number. It is 0 for system rows without a start time.
     const r = spawnSync(
       "powershell",
       [
@@ -136,7 +136,8 @@ function listProcesses() {
         "-NonInteractive",
         "-Command",
         "Get-CimInstance Win32_Process | " +
-          "Select-Object ProcessId,ParentProcessId,CreationDate,CommandLine | " +
+          "Select-Object ProcessId,ParentProcessId,CommandLine,@{n='Started';e={" +
+          "if ($_.CreationDate) { ([DateTimeOffset]$_.CreationDate).ToUnixTimeMilliseconds() } else { 0 }}} | " +
           "ConvertTo-Json -Compress",
       ],
       { encoding: "utf8" },
@@ -162,7 +163,8 @@ function listProcesses() {
       .map((o) => ({
         pid: o.ProcessId,
         ppid: typeof o.ParentProcessId === "number" ? o.ParentProcessId : 0,
-        start: String(o.CreationDate || ""),
+        start: String(o.Started),
+        startedMs: Number(o.Started),
         cmd: String(o.CommandLine || ""),
       }));
   }
@@ -193,31 +195,6 @@ function listProcesses() {
       };
     })
     .filter(Boolean);
-}
-
-// All processes whose ancestry (walking .ppid) reaches rootPid. Returns a
-// Map<pid, {ppid, start, cmd}> keyed by PID. Includes rootPid itself when
-// it is in procs. Uses only pid + ppid from the snapshot we were given, so
-// it tells us about the state at the time of that snapshot.
-function descendantsOf(procs, rootPid) {
-  const byParent = new Map();
-  for (const p of procs) {
-    if (!byParent.has(p.ppid)) byParent.set(p.ppid, []);
-    byParent.get(p.ppid).push(p);
-  }
-  const out = new Map();
-  const queue = [rootPid];
-  const own = (procs.find((p) => p.pid === rootPid) || null);
-  if (own) out.set(rootPid, { ppid: own.ppid, start: own.start, cmd: own.cmd });
-  while (queue.length) {
-    const parent = queue.shift();
-    for (const kid of byParent.get(parent) || []) {
-      if (out.has(kid.pid)) continue;
-      out.set(kid.pid, { ppid: kid.ppid, start: kid.start, cmd: kid.cmd });
-      queue.push(kid.pid);
-    }
-  }
-  return out;
 }
 
 // The Electron app's PID (Playwright gives us its ChildProcess). Every API
@@ -546,6 +523,7 @@ function leakLabelledVolume(project, when) {
 
 const exerciseRegistry = require("./exercises/index.js");
 const { loadSteps } = require("./play_steps.js");
+const { descendantsOf } = require("./process_tree.js");
 
 // Driver log sink: stdout plus a run-folder file when one is set (so a
 // finished run keeps its own narrative next to run.json and the
