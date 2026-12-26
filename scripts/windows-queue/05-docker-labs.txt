@@ -1,0 +1,29 @@
+# Windows test 5: replaces the rest of test 3, and test 4
+
+Commit to test: `f7a2fd7`
+
+Test 3 stopped at k8s-attack-range. The report was right: on that commit the lab said Running before
+its apps were up. That is fixed since `7c12da7`, which is part of this commit, so the stop of test 3 is
+settled and this test can start. The seven labs that passed in test 3 are not repeated.
+
+Update the test folder to this commit as usual (install, web build), then run from the repository
+folder, one after the other:
+
+```powershell
+node scripts/e2e/run_labs.js --stop-on-fail --run-dir <reports folder>\batch5 k8s-attack-range frr-smoke-lab network-standin-smoke-lab caldera-lite-smoke-lab wan-sim smart-factory splunk-walkthrough-lab llm-red-team-range
+node scripts/e2e/run_labs.js --stop-on-fail --build-seconds 14400 --run-dir <reports folder>\batch5-windows ransomware-intrusion-lab
+```
+
+- Run each as one background command. Start the second one when the first has ended without a failure.
+- Each lab gets two rounds with its exercise and one round with a deliberate break. The script
+  destroys each lab itself and checks that nothing of that lab is left.
+- `--stop-on-fail` stops the list at the first failure. Leave the option out only if the owner has
+  said that the list should carry on after a failure.
+- smart-factory builds several images the first time. llm-red-team-range needs about 9 GB of free
+  memory.
+- ransomware-intrusion-lab has two real Windows 10 computers inside Docker. Each round installs
+  Windows again, so this lab alone can take several hours. It needs about 11 GB of memory for Docker
+  and about 60 GB of free disk space. If Docker has less memory than that, do not change the setting:
+  report `docker info` and stop at that lab.
+- Report both `summary.txt` files. For a FAIL, add the last 20 lines of that run's `driver.log`, and
+  for ransomware-intrusion-lab the last 20 lines of `docker logs` of each Windows container.
