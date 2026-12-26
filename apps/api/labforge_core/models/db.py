@@ -6,8 +6,10 @@ import json
 from collections.abc import Iterator
 from datetime import UTC, datetime
 from functools import lru_cache
+from pathlib import Path
 
 from sqlalchemy import JSON, Column, Text
+from sqlalchemy.engine import make_url
 from sqlmodel import Field, Session, SQLModel, create_engine
 
 from labforge_core.settings import get_settings
@@ -129,8 +131,18 @@ def get_engine():
     pool_kwargs = {"pool_size": 20, "max_overflow": 20} if is_sqlite else {}
     engine = create_engine(settings.database_url, echo=False, connect_args=connect_args, **pool_kwargs)
     if is_sqlite:
+        _make_sqlite_folder(settings.database_url)
         _tune_sqlite(engine)
     return engine
+
+
+def _make_sqlite_folder(url: str) -> None:
+    """SQLite creates its file but not the folder around it. Without this, a database path in a
+    folder that does not exist yet stops the API at startup with 'unable to open database file'."""
+    database = make_url(url).database
+    if not database or database == ":memory:" or database.startswith("file:"):
+        return
+    Path(database).parent.mkdir(parents=True, exist_ok=True)
 
 
 def _tune_sqlite(engine) -> None:
