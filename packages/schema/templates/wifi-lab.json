@@ -192,5 +192,5 @@
   "category": "WiFi",
   "difficulty": "intermediate",
   "experimental": true,
-  "experimental_reason": "Needs USB 2.0 wifi dongle on the host and VirtualBox Extension Pack; not validated for v1."
+  "experimental_reason": "Needs a USB 2.0 Wi-Fi dongle on the host and the VirtualBox Extension Pack. We haven't tested the whole lab from build to delete on a clean machine yet. Planned for a later version."
 }

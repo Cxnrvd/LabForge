@@ -435,5 +435,5 @@
     }
   ],
   "experimental": true,
-  "experimental_reason": "ICS Monitoring lab shipped as a stand-in; no two-in-a-row test pass for v1."
+  "experimental_reason": "Ships as a stand-in for an ICS monitoring lab. Not a real factory to attack. Planned for a later version."
 }
