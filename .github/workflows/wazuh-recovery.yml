@@ -25,8 +25,13 @@ concurrency:
 
 jobs:
   recovery:
+    name: ${{ matrix.mode }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [pause, crash]
     steps:
       - uses: actions/checkout@v4
 
@@ -66,10 +71,10 @@ jobs:
           done
           echo "API did not start in 30s"; cat /tmp/api.log; exit 1
 
-      - name: Run the recovery scenario
+      - name: Run the recovery scenario (${{ matrix.mode }})
         env:
           LABFORGE_API_URL: http://127.0.0.1:8000/api/v1
-        run: python scripts/ci/wazuh_recovery_scenario.py
+        run: python scripts/ci/wazuh_recovery_scenario.py --mode ${{ matrix.mode }}
 
       - name: Save logs on failure
         if: ${{ failure() || cancelled() }}
@@ -85,7 +90,7 @@ jobs:
         if: ${{ always() }}
         uses: actions/upload-artifact@v4
         with:
-          name: wazuh-recovery
+          name: wazuh-recovery-${{ matrix.mode }}
           path: ci-logs/**
           if-no-files-found: ignore
           retention-days: 7

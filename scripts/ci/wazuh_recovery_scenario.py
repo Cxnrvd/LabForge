@@ -23,6 +23,7 @@ This script reproduces the stall by pausing the wazuh-indexer container for
 
 from __future__ import annotations
 
+import argparse
 import json
 import os
 import subprocess
@@ -38,6 +39,8 @@ BUILD_WALL_SECONDS = 40 * 60
 POST_BUILD_HOLD_SECONDS = 30
 RECOVERY_MARKER = "[labforge] the first start left"
 TRIGGER_MARKER = "Creating index .kibana_1"
+CRASH_RESTART_MARKER = "[labforge] the dashboard stopped with exit code"
+NODE_START_HINT = "http server running"
 
 
 def _api(method: str, path: str, body: dict | None = None, timeout: int = 60) -> dict:
@@ -129,6 +132,63 @@ def _pause_on_trigger(lab_id: int, stop_event: threading.Event) -> dict:
     return result
 
 
+def _kill_node_on_first_start(lab_id: int, stop_event: threading.Event) -> dict:
+    """Watch the dashboard logs; on first sign of the node HTTP server, kill it once."""
+    result = {"killed": False, "dashboard_name": None, "err": None}
+    deadline = time.monotonic() + BUILD_WALL_SECONDS
+    while time.monotonic() < deadline and not stop_event.is_set():
+        dash = _find_container(lab_id, "wazuh-dashboard")
+        if dash:
+            result["dashboard_name"] = dash
+            break
+        time.sleep(2)
+    else:
+        result["err"] = "wazuh-dashboard container never appeared"
+        return result
+
+    proc = subprocess.Popen(
+        ["docker", "logs", "-f", "--tail", "0", result["dashboard_name"]],
+        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+    )
+    try:
+        assert proc.stdout is not None
+        while not stop_event.is_set():
+            line = proc.stdout.readline()
+            if not line:
+                if proc.poll() is not None:
+                    break
+                continue
+            if NODE_START_HINT in line.lower() or '"listening' in line.lower():
+                subprocess.run(
+                    ["docker", "exec", result["dashboard_name"],
+                     "sh", "-c", "pkill -KILL -f opensearch-dashboards || pkill -KILL node"],
+                    timeout=15,
+                )
+                result["killed"] = True
+                print(f"[test] killed node in {result['dashboard_name']}", flush=True)
+                break
+    finally:
+        try:
+            proc.terminate()
+        except Exception:
+            pass
+    return result
+
+
+def _dashboard_restart_count(lab_id: int) -> int | None:
+    name = _find_container(lab_id, "wazuh-dashboard")
+    if not name:
+        return None
+    out = subprocess.run(
+        ["docker", "inspect", "--format", "{{.RestartCount}}", name],
+        capture_output=True, text=True, timeout=10,
+    )
+    try:
+        return int(out.stdout.strip())
+    except ValueError:
+        return None
+
+
 def _wait_terminal(lab_id: int) -> dict:
     deadline = time.monotonic() + BUILD_WALL_SECONDS
     snap: dict = {}
@@ -152,13 +212,13 @@ def _dashboard_logs(lab_id: int) -> str:
     return (out.stdout or "") + (out.stderr or "")
 
 
-def main() -> int:
+def _run_case(mode: str) -> int:
     tpl = _template()
     body = {"topology": tpl["topology"] if "topology" in tpl else tpl}
     body["topology"] = dict(body["topology"])
-    body["topology"]["name"] = "wazuh-recovery-ci"
+    body["topology"]["name"] = f"wazuh-{mode}-ci"
 
-    print(f"[test] starting build of {TEMPLATE_SLUG}", flush=True)
+    print(f"[test] mode={mode}: starting build of {TEMPLATE_SLUG}", flush=True)
     r = _api("POST", "/labs/build", body)
     if "lab_id" not in r:
         print(f"[test] /labs/build failed: {r}", flush=True)
@@ -170,7 +230,10 @@ def main() -> int:
     watcher_result: dict = {}
 
     def watcher() -> None:
-        watcher_result.update(_pause_on_trigger(lab_id, stop))
+        if mode == "pause":
+            watcher_result.update(_pause_on_trigger(lab_id, stop))
+        else:
+            watcher_result.update(_kill_node_on_first_start(lab_id, stop))
 
     t = threading.Thread(target=watcher, daemon=True)
     t.start()
@@ -193,30 +256,64 @@ def main() -> int:
             time.sleep(2)
 
         logs = _dashboard_logs(lab_id)
-        recovery_fired = RECOVERY_MARKER in logs
-        trigger_seen = watcher_result.get("triggered", False)
         last_status = lab_statuses[-1] if lab_statuses else None
+        restart_count = _dashboard_restart_count(lab_id)
 
-        verdict = {
-            "lab_id": lab_id,
-            "build_phase": snap.get("phase"),
-            "last_status": last_status,
-            "statuses_seen": lab_statuses,
-            "trigger_seen_by_watcher": trigger_seen,
-            "recovery_line_in_dashboard_log": recovery_fired,
-            "dashboard": watcher_result.get("dashboard_name"),
-            "indexer": watcher_result.get("indexer_name"),
-        }
-        print("[test] verdict=" + json.dumps(verdict), flush=True)
-
-        ok = (
-            snap.get("phase") == "succeeded"
-            and last_status == "running"
-            and recovery_fired
-        )
+        if mode == "pause":
+            recovery_fired = RECOVERY_MARKER in logs
+            trigger_seen = watcher_result.get("triggered", False)
+            verdict = {
+                "mode": mode, "lab_id": lab_id,
+                "build_phase": snap.get("phase"),
+                "last_status": last_status,
+                "statuses_seen": lab_statuses,
+                "trigger_seen_by_watcher": trigger_seen,
+                "recovery_line_in_dashboard_log": recovery_fired,
+            }
+            print("[test] verdict=" + json.dumps(verdict), flush=True)
+            ok = (
+                snap.get("phase") == "succeeded"
+                and last_status == "running"
+                and recovery_fired
+            )
+        else:  # crash mode
+            restart_line_seen = CRASH_RESTART_MARKER in logs
+            killed = watcher_result.get("killed", False)
+            verdict = {
+                "mode": mode, "lab_id": lab_id,
+                "build_phase": snap.get("phase"),
+                "last_status": last_status,
+                "statuses_seen": lab_statuses,
+                "node_killed_by_test": killed,
+                "restart_line_in_dashboard_log": restart_line_seen,
+                "container_RestartCount": restart_count,
+            }
+            print("[test] verdict=" + json.dumps(verdict), flush=True)
+            # RestartCount must be 0: the fix starts the dashboard inside the
+            # container, not via Docker's restart policy. Without the kill
+            # firing, this would pass by luck; require the restart-line too.
+            ok = (
+                snap.get("phase") == "succeeded"
+                and last_status == "running"
+                and restart_line_seen
+                and restart_count == 0
+            )
         return 0 if ok else 1
     finally:
         _api("DELETE", f"/labs/{lab_id}", timeout=180)
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--mode", choices=("pause", "crash", "both"), default="both")
+    args = ap.parse_args()
+
+    rc = 0
+    if args.mode in ("pause", "both"):
+        rc |= _run_case("pause")
+    if args.mode in ("crash", "both"):
+        rc |= _run_case("crash")
+    return rc
 
 
 if __name__ == "__main__":

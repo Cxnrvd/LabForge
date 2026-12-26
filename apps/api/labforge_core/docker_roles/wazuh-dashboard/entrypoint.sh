@@ -21,6 +21,7 @@ set -m   # the dashboard gets its own process group, so it can be stopped as a w
 child=0
 trap 'kill -TERM -- "-$child" 2>/dev/null; wait "$child"; exit 143' TERM INT
 repairs=0
+crashes=0
 while true; do
   /entrypoint.sh "$@" &
   child=$!
@@ -39,5 +40,10 @@ while true; do
     fi
   done
   rc=0; wait "$child" || rc=$?
-  exit "$rc"
+  # Compose ends the whole build the moment a container exits, even if it would come back
+  # healthy, so start a crashed dashboard again in here.
+  crashes=$((crashes + 1))
+  if [ "$rc" -eq 0 ] || [ "$crashes" -gt 3 ]; then exit "$rc"; fi
+  echo "[labforge] the dashboard stopped with exit code $rc; starting it again ($crashes)"
+  sleep 5 & wait $! || true
 done
