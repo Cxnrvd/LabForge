@@ -65,11 +65,14 @@ jobs:
       - name: Install pnpm
         run: npm install -g pnpm@9.0.0
 
+      - name: Install uv
+        # The Electron app spawns the API with `uv run uvicorn ...`, so uv
+        # must be on PATH or the Services module refuses to start.
+        run: pip install uv
+
       - name: Install LabForge API
-        run: |
-          pip install -e packages/schema/python
-          pip install -e packages/agent
-          pip install -e "apps/api[dev]"
+        working-directory: apps/api
+        run: uv sync --python 3.12 --extra dev --link-mode copy
 
       # The Electron app spawns uvicorn and `pnpm next start` itself, so we
       # only install Node deps here. We do NOT start the API: the Services
