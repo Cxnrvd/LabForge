@@ -30,7 +30,8 @@ from labforge_core.provisioners.role_installers import (  # noqa: E402
 from labforge_core.services.docker_roles import DOCKER_ROLES  # noqa: E402
 
 _URL = re.compile(r"https://[^\s\"'`)]+")
-_PLACEHOLDER = re.compile(r"\$\{|\{\{|%[A-Za-z]")
+# A template value, or an address on the lab machine itself (a health check, not a download).
+_PLACEHOLDER = re.compile(r"\$\{|\{\{|%[A-Za-z]|^https://127\.0\.0\.1[:/]")
 
 
 def _literal_urls() -> dict[str, set[str]]:
