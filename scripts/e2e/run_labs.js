@@ -7,7 +7,7 @@
  * folder keeps the logs. Works on macOS, Linux and Windows.
  *
  *   node scripts/e2e/run_labs.js --run-dir <folder> <slug> [<slug> ...]
- *     [--rounds 2] [--no-break] [--build-seconds 3000] [--prove-seconds 600]
+ *     [--rounds 2] [--no-break] [--stop-on-fail] [--build-seconds 3000] [--prove-seconds 600]
  */
 
 "use strict";
@@ -19,9 +19,11 @@ const path = require("node:path");
 const slugs = [];
 const opt = { rounds: "2", "build-seconds": "3000", "prove-seconds": "600" };
 let withBreak = true;
+let stopOnFail = false;
 for (let i = 2; i < process.argv.length; i++) {
   const a = process.argv[i];
   if (a === "--no-break") withBreak = false;
+  else if (a === "--stop-on-fail") stopOnFail = true;
   else if (a.startsWith("--")) opt[a.slice(2)] = process.argv[++i];
   else slugs.push(a);
 }
@@ -73,7 +75,9 @@ function run(slug, what, extra) {
 }
 
 for (const slug of slugs) {
+  if (stopOnFail && rows.some((r) => !r.ok)) break;
   run(slug, "rounds", ["--rounds", opt.rounds]);
+  if (stopOnFail && rows.some((r) => !r.ok)) break;
   if (withBreak) run(slug, "break", ["--rounds", "1", "--break", "lab"]);
 }
 process.stdout.write(`\n${write()}summary: ${summary}\n`);
