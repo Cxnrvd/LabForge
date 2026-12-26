@@ -16,53 +16,70 @@ Destroy with real clicks. Test files only. Nothing in `apps/`, `packages/` or
 8. **More lab actions** → **Destroy lab**, accept the `window.confirm()`.
 
 The verdict must be **Proven** for a round to pass. After Destroy, Docker is
-checked for containers, networks and volumes whose `com.docker.compose.project`
-label matches **this lab's exact compose project**, read from the workspace's
-`.labforge-project` file (the same source the build runner writes to —
-`lf<id>-<install_tag>-<slug>`). One leftover fails the round. The old
-prefix match (`lf<id>-`) would also catch resources from older labs with the
-same id but a different install tag and report them as false leftovers.
+checked for containers, networks and volumes whose
+`com.docker.compose.project` label matches **this lab's exact compose
+project**, read from the workspace's `.labforge-project` file (the same
+source the build runner writes to — `lf<id>-<install_tag>-<slug>`). One
+leftover fails the round.
 
-Before the test starts, it also snapshots the full Docker state (every
-container, network and volume id). After the test, if anything in that
-snapshot is gone, the run fails — a cleanup bug that stops another
-LabForge install's resources is a failure, not a success.
+Before the test starts, it also snapshots the full Docker state. After the
+test, anything that was there before and is missing fails the run (a
+cleanup bug that stops another install's resources is a failure, not a
+success). Networks are compared by name, not id, so an engine restart's
+new id for `bridge` is not a false negative. If any Docker command fails
+during either snapshot, the test fails: a broken snapshot never silently
+passes.
 
 ## Running it on the Mac
 
 ```bash
 cd /path/to/LabForge
-# One-time:
 cd scripts/e2e && npm install --no-save && cd ../..
-# Then:
 LABFORGE_WORKSPACE_ROOT=/tmp/labforge-e2e-ws \
   LABFORGE_DATABASE_URL=sqlite:////tmp/labforge-e2e.sqlite \
   node scripts/e2e/electron_lab.js --slug account-compromise-chain --rounds 2
 ```
 
-Add `--break stop-container` to stop one container before Prove it runs.
-The test must exit non-zero: this is how we prove the test can catch a bad lab.
+Add `--break stop-container` to stop one of the lab's containers before
+Prove it runs. The test must exit non-zero: that's how we prove it can
+catch a bad lab.
 
-`--leak-after` leaks a volume labelled with this lab's own compose project
-just before Destroy. The run must then exit 1, and the report's leftovers
-list must name the leaked volume. The `leftovers-detected` CI job uses this
-flag to prove the leftover check does fail when it should. The
-`leftovers-kept` job creates a stand-in volume (`lf1-test-old_data`) before
-the run and confirms it is still there afterwards.
+`--leak <when>` creates a volume labelled with this lab's own compose
+project either `before-destroy` or `after-destroy`:
+- `before-destroy`: LabForge's teardown (`docker_runtime._force_remove`)
+  must remove it, and the run must pass. Proves the teardown really does
+  drop everything with the lab's project label.
+- `after-destroy`: the volume is created after Destroy has finished but
+  before the leftover check; nothing will clean it, so the check must
+  catch it and the run must exit 1.
+
+`--run-dir <dir>` writes everything from this invocation (run.json,
+screens, the desktop log) into `<dir>/<YYYYMMDDTHHmmss>-<slug>[-leak-...][-break-...]/`.
+A retry gets its own folder, so the first failure's artifacts survive.
 
 ## What is dropped on exit
 
-The test records the PIDs of LabForge-shaped processes
-(`uvicorn ...labforge_core.api.main:app`, `next start`, `next-server`) that
-existed before it opened the Electron window. After `electron.close()` it
-waits 6 s, then SIGTERMs anything new that is still alive, waits 5 s and
-SIGKILLs anything that survives. Only its own processes are touched: the
-match is by name AND by this checkout's path (so a VS Code window or a
-second LabForge checkout running next on 127.0.0.1 is left alone).
+Playwright gives us the Electron main PID. Just before close the test
+records every descendant of that PID with its (pid, start-time, command
+line) tuple and requires both an API (`labforge_core.api.main:app`) and
+a web server (`next-server`, `next start`, or node loading
+`next/dist/bin/next`). If either is missing the run fails: a
+"nothing-to-clean-up" result that never found anything in the first place
+is a false pass. After `electron.close()` the test waits 6 s, then any
+recorded (pid, start) pair still alive is a straggler. SIGTERM, wait 5 s,
+SIGKILL anything stubborn. Unrelated processes with similar names (a
+teammate's `next start` on another port, VS Code's Electron, etc.) are
+never touched because they are not descendants.
 
 ## Artifacts
 
-- `run-report.json` (or `--out <path>`) carries one entry per round:
-  lab id, verdict, break mode, Docker leftovers, workspace leftovers.
-- Screenshots go to `./screens` (or `--screenshots <dir>`), one per step per
-  round.
+With `--run-dir`, each run's folder holds:
+- `run.json` — one entry per round (lab id, project, verdict, break mode,
+  leaked-volume name, Docker leftovers, workspace leftovers, every process
+  we recorded, the api/web presence check, and any straggler).
+- `screens/` — one screenshot per step.
+- `labforge-desktop.log` — copied from Electron's user-data dir if present.
+
+Without `--run-dir`, `--out` names a single report file and `--screenshots`
+a single folder; a retry overwrites them, so avoid it for anything you
+might need to look at twice.
