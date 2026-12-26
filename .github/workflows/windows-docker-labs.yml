@@ -17,7 +17,8 @@ on:
 
 concurrency:
   group: windows-docker-labs-${{ github.ref }}
-  cancel-in-progress: true
+  # A new push waits: the run in progress is worth finishing.
+  cancel-in-progress: false
 
 jobs:
   lab:

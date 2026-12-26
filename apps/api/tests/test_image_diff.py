@@ -181,7 +181,7 @@ def test_vm_template_only_needs_the_boxes_that_are_not_installed(local):
     needed = {r["ids"][0]: r for r in images.requirements(topology)}
     assert needed and all(r["status"] == "missing" for r in needed.values())
     first = next(iter(needed))
-    local.boxes[first[4:]] = "virtualbox"
+    local.boxes[first[4:]] = "vmware_desktop"
     after = {r["ids"][0]: r["status"] for r in images.requirements(topology)}
     assert after[first] == "ready" and any(v == "missing" for k, v in after.items() if k != first)
 

@@ -417,7 +417,9 @@ def _coverage_warnings(topology: LabConfig, plans: dict[str, NodePlan] | None = 
             snippet = windows_snippet(bare) if windows else linux_snippet(bare)
             if snippet is None:
                 warnings.append(f"{host}: role '{bare}' has no curated installer, nothing was installed for it")
-            elif role_fidelity.fidelity_of(bare, snippet.script) == role_fidelity.LABEL_ONLY:
+            elif role_fidelity.fidelity_of(
+                bare, snippet.script, platform="windows" if windows else "linux"
+            ) == role_fidelity.LABEL_ONLY:
                 warnings.append(
                     f"{host}: role '{bare}' is label only — it tags the node for CVE matching "
                     "but installs nothing"

@@ -132,9 +132,9 @@ def test_every_role_on_a_template_resolves_to_a_curated_installer(topology):
 # and install nothing, so the build now warns about them on purpose.
 _EXPECTED_WARNING_TEMPLATES = {
     "cve-lab-log4shell": {"log4shell-target"},
-    "telecom-ad-rts": {"'DNS'", "domain-joined"},
-    "basic-ad": {"'DNS'", "domain-joined"},
-    "red-team-range": {"'DNS'", "domain-joined"},
+    "telecom-ad-rts": {"'DNS'"},
+    "basic-ad": {"'DNS'"},
+    "red-team-range": {"'DNS'"},
 }
 
 

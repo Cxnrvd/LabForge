@@ -49,6 +49,10 @@ _PLATFORM_OVERRIDES: dict[tuple[str, str], str] = {
     ("splunk-enterprise", "linux"): STAND_IN,
     ("splunk-enterprise", "windows"): STAND_IN,
     ("splunk-enterprise", "docker"): REAL,
+    # The accounts are real; the domain controller's own role creates them after its restart.
+    ("weak-ad-accounts", "windows"): REAL,
+    # Joins the computer to the domain; on Linux it is only a marker.
+    ("domain-joined", "windows"): REAL,
 }
 
 #: Roles whose install script does nothing real (a marker/comment). The

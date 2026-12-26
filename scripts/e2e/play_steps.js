@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 /**
- * Play a lab's own exercise against a running Docker lab, and check every step.
+ * Play a lab's own exercise against a running lab, and check every step. Works for Docker labs and
+ * for virtual machines (commands there go through "vagrant ssh", so to the Linux machines only).
  *
  * The steps are the template's walkthrough (`story`), then the extra ones in
  * scripts/e2e/steps/<slug>.json. A step runs its command inside the machine named by
@@ -40,7 +41,39 @@ function loadSteps(slug) {
   return { steps: [...story, ...(extra.steps || [])], breakIt: extra.break || null };
 }
 
+// The script travels as base64, so no shell on the way (Windows included) can change it.
+function bootScript(script) {
+  const b64 = Buffer.from(script).toString("base64");
+  return (
+    `f=/tmp/.lab-step.$$; echo ${b64} | base64 -d > $f; ` +
+    `if command -v bash >/dev/null 2>&1; then bash $f </dev/null; else sh $f </dev/null; fi; ` +
+    `rc=$?; rm -f $f; exit $rc`
+  );
+}
+
+function vagrant(workspace, args, timeout) {
+  return spawnSync("vagrant", args, { cwd: workspace, encoding: "utf8", timeout, windowsHide: true });
+}
+
+function makeVmLab(workspace) {
+  const inside = (host, script, timeout = COMMAND_MS) => {
+    const b64 = Buffer.from(bootScript(script)).toString("base64");
+    return vagrant(workspace, ["ssh", host, "-c", `echo ${b64} | base64 -d | sudo sh`], timeout + 60 * 1000);
+  };
+  const run = (step) => {
+    if (!step.on_node || !step.command) throw new Error(`"${step.title}" needs on_node and command`);
+    return inside(step.on_node, step.command);
+  };
+  const check = (v) =>
+    inside(v.on_node, v.kind === "file" ? `test -e '${v.path}'` : v.command, 60000);
+  const stop = (host) => vagrant(workspace, ["halt", "-f", host], 5 * 60 * 1000);
+  return { inside, run, check, stop };
+}
+
 function makeLab(workspace) {
+  if (!fs.existsSync(path.join(workspace, ".labforge-project"))) {
+    if (fs.existsSync(path.join(workspace, "Vagrantfile"))) return makeVmLab(workspace);
+  }
   const project = fs.readFileSync(path.join(workspace, ".labforge-project"), "utf8").trim();
   const container = (host) => {
     const r = docker([
@@ -52,15 +85,8 @@ function makeLab(workspace) {
     if (!id) throw new Error(`no container for machine ${host} in ${project}`);
     return id;
   };
-  // The script travels as base64, so no shell on the way (Windows included) can change it.
-  const inside = (host, script, timeout = COMMAND_MS) => {
-    const b64 = Buffer.from(script).toString("base64");
-    const boot =
-      `f=/tmp/.lab-step.$$; echo ${b64} | base64 -d > $f; ` +
-      `if command -v bash >/dev/null 2>&1; then bash $f </dev/null; else sh $f </dev/null; fi; ` +
-      `rc=$?; rm -f $f; exit $rc`;
-    return docker(["exec", "-u", "0", container(host), "sh", "-c", boot], { timeout });
-  };
+  const inside = (host, script, timeout = COMMAND_MS) =>
+    docker(["exec", "-u", "0", container(host), "sh", "-c", bootScript(script)], { timeout });
   const run = (step) => {
     if (step.argv) return docker(["exec", container(step.on_node), ...step.argv]);
     if (step.on_node) return inside(step.on_node, step.command);
@@ -75,7 +101,8 @@ function makeLab(workspace) {
     if (v.kind === "file") return inside(v.on_node, `test -e '${v.path}'`, 30000);
     return inside(v.on_node, v.command, 60000);
   };
-  return { container, inside, run, check };
+  const stop = (host) => docker(["stop", "-t", "5", container(host)]);
+  return { inside, run, check, stop };
 }
 
 function show(r) {
@@ -121,7 +148,7 @@ function breakLab(slug, workspace) {
   if (!breakIt) throw new Error(`steps/${slug}.json has no "break"`);
   const lab = makeLab(workspace);
   const r = breakIt.stop
-    ? docker(["stop", "-t", "5", lab.container(breakIt.stop)])
+    ? lab.stop(breakIt.stop)
     : lab.inside(breakIt.on_node, breakIt.command);
   const out = { title: `break: ${breakIt.stop || breakIt.command}`, ok: r.status === 0, output: tail(r) };
   show(out);

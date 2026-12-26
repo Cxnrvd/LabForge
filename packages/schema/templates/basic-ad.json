@@ -3,10 +3,10 @@
   "difficulty": "beginner",
   "id": "basic-ad",
   "name": "Basic Active Directory",
-  "description": "A small Active Directory environment: one domain controller, two domain-joined Windows 10 workstations, and a Kali attacker. Ideal for practicing common AD attack paths such as Kerberoasting, AS-REP roasting, and credential reuse.",
+  "description": "A small Active Directory network: one domain controller, two Windows 10 computers joined to the domain, and a Kali attacker. The domain has three weak accounts on purpose, so Kerberoasting, AS-REP roasting and password reuse all work. Runs in VMware and uses about 10 GB of memory. The first build downloads Windows and can take two hours.",
   "network_cidr": "192.168.56.0/24",
-  "provider": "virtualbox",
-  "version": "1.0",
+  "provider": "vmware",
+  "version": "1.1",
   "nodes": [
     {
       "id": "kali01",
@@ -23,7 +23,9 @@
         "cves": [],
         "roles": [
           "impacket",
-          "crackmapexec"
+          "crackmapexec",
+          "password-cracking",
+          "domain-ready"
         ],
         "memory_mb": 2048,
         "cpus": 2,
@@ -32,7 +34,17 @@
           "password": "kali"
         },
         "vlan": null,
-        "gateway": "192.168.56.1"
+        "gateway": "192.168.56.1",
+        "start_after": [
+          "DC01",
+          "WKS01",
+          "WKS02"
+        ],
+        "packs": [
+          {
+            "id": "ad-domain-works"
+          }
+        ]
       }
     },
     {
@@ -50,7 +62,8 @@
         "cves": [],
         "roles": [
           "AD-Domain-Services",
-          "DNS"
+          "DNS",
+          "weak-ad-accounts"
         ],
         "memory_mb": 4096,
         "cpus": 2,
@@ -85,7 +98,10 @@
           "password": "Summer2025!"
         },
         "vlan": null,
-        "gateway": "192.168.56.1"
+        "gateway": "192.168.56.1",
+        "start_after": [
+          "DC01"
+        ]
       }
     },
     {
@@ -111,7 +127,10 @@
           "password": "Hockey99"
         },
         "vlan": null,
-        "gateway": "192.168.56.1"
+        "gateway": "192.168.56.1",
+        "start_after": [
+          "DC01"
+        ]
       }
     }
   ],
@@ -139,8 +158,24 @@
       "protocol": "ldap",
       "port": 389,
       "label": "LDAP recon"
+    },
+    {
+      "id": "e4",
+      "source": "kali01",
+      "target": "wks01",
+      "protocol": "smb",
+      "port": 445,
+      "label": "SMB"
+    },
+    {
+      "id": "e5",
+      "source": "kali01",
+      "target": "wks02",
+      "protocol": "smb",
+      "port": 445,
+      "label": "SMB"
     }
   ],
   "experimental": true,
-  "experimental_reason": "The Windows machines don't finish setting up reliably yet. Planned for a later version."
+  "experimental_reason": "The Windows domain has not passed the full test on a Windows computer yet."
 }

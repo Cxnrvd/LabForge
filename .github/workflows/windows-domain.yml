@@ -1,0 +1,50 @@
+name: windows-domain
+
+# The Active Directory setup on a real Windows Server 2019 guest: the domain controller script of
+# basic-ad, then the checks and the exercise from Kali. The joined computers need VMware, so they are
+# tested on a Windows machine.
+on:
+  push:
+    branches: [beta]
+    paths:
+      - "packages/schema/templates/basic-ad.json"
+      - "apps/api/labforge_core/provisioners/role_installers.py"
+      - "apps/api/labforge_core/templates/provision_*.j2"
+      - "apps/api/labforge_core/packs/library/ad-domain-works/**"
+      - "scripts/e2e/steps/basic-ad.json"
+      - "scripts/ci/domain_guest_test.py"
+      - ".github/workflows/windows-domain.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: windows-domain-${{ github.ref }}
+  # A new push waits: the run in progress is worth finishing.
+  cancel-in-progress: false
+
+jobs:
+  domain:
+    runs-on: ubuntu-latest
+    timeout-minutes: 160
+    steps:
+      - uses: actions/checkout@v4
+      - name: Free disk space
+        # v1.3.2, pinned by commit so a tag flip can't change what runs.
+        uses: jlumbroso/free-disk-space@3f13feab2962a87273d379ebc36ea159527e6cc9
+        with:
+          tool-cache: true
+          android: true
+          dotnet: true
+          haskell: true
+          large-packages: true
+          swap-storage: true
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: |
+          pip install -e packages/schema/python
+          pip install -e packages/agent
+          pip install -e "apps/api[dev]"
+      - name: Domain controller and exercise
+        run: |
+          sudo chmod 666 /dev/kvm
+          python -u scripts/ci/domain_guest_test.py

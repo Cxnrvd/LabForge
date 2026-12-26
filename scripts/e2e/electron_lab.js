@@ -255,6 +255,10 @@ function readLabProject(labId, wsRoot) {
     );
   }
   const projectFile = path.join(wsRoot, matches[0], ".labforge-project");
+  // Virtual machine labs have no Compose project.
+  if (!fs.existsSync(projectFile) && fs.existsSync(path.join(wsRoot, matches[0], "Vagrantfile"))) {
+    return { project: null, workspace: matches[0] };
+  }
   let project;
   try {
     project = fs.readFileSync(projectFile, "utf8").trim();
@@ -300,6 +304,35 @@ function dockerLeftovers(project) {
     networks: listByLabel("networks", project),
     volumes: listByLabel("volumes", project),
   };
+}
+
+// Virtual machines the hypervisor knows: running ones for VMware (it keeps no list of the others),
+// all of them for VirtualBox. A failing command is an error, never an empty list.
+function vmList(provider) {
+  let argv;
+  if (provider === "vmware") {
+    const fixed = [
+      "C:\\Program Files (x86)\\VMware\\VMware Workstation\\vmrun.exe",
+      "C:\\Program Files\\VMware\\VMware Workstation\\vmrun.exe",
+      "/Applications/VMware Fusion.app/Contents/Library/vmrun",
+    ].find((p) => fs.existsSync(p));
+    argv = [fixed || "vmrun", ["list"]];
+  } else {
+    argv = ["VBoxManage", ["list", "vms"]];
+  }
+  const r = sh(argv[0], argv[1]);
+  if (r.code !== 0) throw new Error(`${argv[0]} ${argv[1].join(" ")} failed: ${r.stderr || r.stdout}`);
+  return r.stdout.split(/\r?\n/).filter((l) => l.trim() && !/^Total running VMs/.test(l));
+}
+
+// Same shape as dockerLeftovers. VMware lists the path of each machine, which is inside the lab's folder.
+function vmLeftovers(provider, workspaceDir) {
+  return { machines: vmList(provider).filter((l) => l.includes(workspaceDir)) };
+}
+
+function providerFromSlug(repo, slug) {
+  const p = path.join(repo, "packages", "schema", "templates", `${slug}.json`);
+  return JSON.parse(fs.readFileSync(p, "utf8")).provider;
 }
 
 // Full docker-state snapshot, used to catch cleanup that touches resources
@@ -467,22 +500,22 @@ async function runChecks(page, seconds) {
   throw new Error(`Prove it did not produce a verdict within ${seconds}s`);
 }
 
-async function stopLab(page) {
+async function stopLab(page, minutes = 5) {
   // Stop also uses window.confirm — accept before the click.
   page.once("dialog", (d) => d.accept().catch(() => undefined));
   await page.getByRole("button", { name: /^Stop$/ }).click();
   // Wait for the toast or the header's Start/Resume button to come back.
   await page
     .getByRole("button", { name: /^(Start|Resume|Retry start)$/ })
-    .waitFor({ state: "visible", timeout: 5 * 60 * 1000 });
+    .waitFor({ state: "visible", timeout: minutes * 60 * 1000 });
 }
 
-async function destroyLab(page) {
+async function destroyLab(page, minutes = 2) {
   // Open the kebab, click "Destroy lab", accept the confirm, wait for /labs.
   page.once("dialog", (d) => d.accept().catch(() => undefined));
   await page.getByRole("button", { name: "More lab actions" }).click();
   await page.getByRole("menuitem", { name: "Destroy lab" }).click();
-  await page.waitForURL(/\/labs(\?|#|$)/, { timeout: 2 * 60 * 1000 });
+  await page.waitForURL(/\/labs(\?|#|$)/, { timeout: minutes * 60 * 1000 });
 }
 
 async function breakOneContainer(project) {
@@ -581,6 +614,9 @@ async function runOnce(app, args, screensDir, round, repo) {
   const wsRoot = process.env.LABFORGE_WORKSPACE_ROOT || "/tmp/labforge-workspaces";
   const { project, workspace: workspaceDir } = readLabProject(labId, wsRoot);
 
+  const provider = providerFromSlug(repo, args.slug);
+  const isVm = project === null;
+
   const exercise = exerciseRegistry.get(args.slug);
 
   let breakStopped = null;
@@ -589,6 +625,9 @@ async function runOnce(app, args, screensDir, round, repo) {
   const fullWorkspace = path.join(wsRoot, workspaceDir);
   if (breakMode === "lab" && !breakIt) {
     breakMode = exercise?.stopVictim ? "stop-victim" : "stop-container";
+  }
+  if (isVm && (args.leak || (breakMode && breakMode !== "lab"))) {
+    throw new Error("a virtual machine lab can only use --break lab with its own steps file");
   }
   if (breakMode === "lab" && round === 1) {
     const [done] = await playSteps(args.slug, fullWorkspace, ["--break"]);
@@ -640,7 +679,8 @@ async function runOnce(app, args, screensDir, round, repo) {
   const verdict = await runChecks(page, args.proveSeconds);
   await take(page, screensDir, `r${round}-07-verdict`);
 
-  await stopLab(page);
+  // Windows machines shut down one after another, each with minutes to finish.
+  await stopLab(page, isVm ? 20 : 5);
   await take(page, screensDir, `r${round}-08-stopped`);
 
   // --leak before-destroy: create a labelled volume under this lab's
@@ -653,7 +693,7 @@ async function runOnce(app, args, screensDir, round, repo) {
     leakedVolume = leakLabelledVolume(project, "before-destroy");
   }
 
-  await destroyLab(page);
+  await destroyLab(page, isVm ? 12 : 2);
   await take(page, screensDir, `r${round}-09-destroyed`);
 
   // --leak after-destroy: create the labelled volume AFTER Destroy has
@@ -664,7 +704,7 @@ async function runOnce(app, args, screensDir, round, repo) {
     leakedVolume = leakLabelledVolume(project, "after-destroy");
   }
 
-  const leftovers = dockerLeftovers(project);
+  const leftovers = isVm ? vmLeftovers(provider, workspaceDir) : dockerLeftovers(project);
   // Workspace folder of THIS lab only. The wsRoot may still hold folders of
   // other labs (another install, another id); we check only ours.
   const workspaceExists = fs.existsSync(path.join(wsRoot, workspaceDir));
@@ -837,7 +877,10 @@ async function main() {
   // container, network (by name, so an engine restart's new bridge id
   // doesn't make the test fail) and volume to still be there afterwards.
   // --open-close-only skips Docker entirely.
-  const dockerBefore = args.openCloseOnly ? null : dockerSnapshot();
+  // Virtual machine labs don't need Docker; there the running machines are compared instead.
+  const provider = args.openCloseOnly ? null : providerFromSlug(repo, args.slug);
+  const dockerBefore = provider === "docker" ? dockerSnapshot() : null;
+  const vmsBefore = provider && provider !== "docker" ? vmList(provider) : null;
 
   // We identify "our" processes by ancestry from the Electron main PID
   // (Playwright gives it to us). Every API, web-server and child we start
@@ -1030,9 +1073,7 @@ async function main() {
         const r = await runOnce(app, args, screensDir, i, repo);
         report.rounds.push(r);
         const left =
-          r.leftovers.containers.length +
-          r.leftovers.networks.length +
-          r.leftovers.volumes.length;
+          Object.values(r.leftovers).reduce((n, list) => n + list.length, 0);
         // Leftovers always fail the run. Even in --leak after-destroy mode,
         // where we WANT the check to catch our leaked volume: the driver
         // exits 1 because a leftover was found, which is the point.
@@ -1093,6 +1134,19 @@ async function main() {
       }
     } catch (err) {
       report.docker_snapshot_error = String(err.message || err);
+      anyFailure = true;
+    }
+  }
+  if (vmsBefore) {
+    try {
+      const after = vmList(provider);
+      const gone = vmsBefore.filter((m) => !after.includes(m));
+      if (gone.length > 0) {
+        report.machines_removed = gone;
+        anyFailure = true;
+      }
+    } catch (err) {
+      report.machine_list_error = String(err.message || err);
       anyFailure = true;
     }
   }

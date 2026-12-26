@@ -623,8 +623,11 @@ fi
         "impacket",
         "Python Impacket toolkit",
         _APT_PREAMBLE + r"""
-apt-get install -y python3-pip
-pip3 install --break-system-packages impacket 2>/dev/null || pip3 install impacket
+# On Kali this gives the usual commands (impacket-GetUserSPNs and friends).
+apt-get install -y impacket-scripts python3-impacket || {
+  apt-get install -y python3-pip
+  pip3 install --break-system-packages impacket 2>/dev/null || pip3 install impacket
+}
 """,
     ),
     "bloodhound": _bash(
@@ -649,10 +652,51 @@ docker compose up -d 2>/dev/null || true
 # own python3 packages. The wheel route (`pipx install netexec`) is kept as a
 # fallback for the occasional day when PyPI has it again.
 apt-get install -y pipx git
-pipx ensurepath
-pipx install git+https://github.com/Pennyw0rth/NetExec.git \
+# Kali packages it; everywhere else it goes in /usr/local/bin, so sudo finds it too.
+export PIPX_HOME=/opt/pipx PIPX_BIN_DIR=/usr/local/bin
+apt-get install -y netexec \
+  || pipx install git+https://github.com/Pennyw0rth/NetExec.git \
   || pipx install netexec \
   || { echo 'ERROR: netexec install failed; see role_installers.py:crackmapexec'; exit 1; }
+""",
+    ),
+    "password-cracking": _bash(
+        "password-cracking",
+        "John the Ripper and the rockyou word list, unpacked",
+        _APT_PREAMBLE + r"""
+apt-get install -y john wordlists
+[ -s /usr/share/wordlists/rockyou.txt ] || gunzip -k /usr/share/wordlists/rockyou.txt.gz
+""",
+    ),
+    "domain-ready": _bash(
+        "domain-ready",
+        "Waits until the lab's domain, its accounts and its joined computers accept logins",
+        r"""
+{% set dcs = (topology.nodes | selectattr("type.value", "equalto", "domain_controller") | list) %}
+{% set pcs = (topology.nodes | selectattr("type.value", "equalto", "workstation") | list) %}
+# Domain controllers and joined computers restart once more after their own setup has ended. This
+# machine is built last and waits for them, so the lab only counts as running when logins work.
+command -v nxc >/dev/null || { echo 'ERROR: domain-ready needs the crackmapexec role (nxc)'; exit 1; }
+domain_login() {  # address, user, password
+  timeout 40 nxc smb "$1" -d labforge.local -u "$2" -p "$3" 2>/dev/null | grep -F '[+]' | grep -qvi guest
+}
+wait_login() {
+  for _ in $(seq 1 60); do
+    if domain_login "$@"; then echo "[+] $2 can log in on $1"; return 0; fi
+    sleep 15
+  done
+  echo "ERROR: $2 still cannot log in on $1"
+  exit 1
+}
+{% for dc in dcs %}
+wait_login {{ dc.config.ip | bash_q }} {{ dc.config.credentials.username | bash_q }} {{ dc.config.credentials.password | bash_q }}
+{% if "weak-ad-accounts" in dc.config.roles %}
+wait_login {{ dc.config.ip | bash_q }} it-admin Football1
+{% endif %}
+{% endfor %}
+{% for pc in pcs if "domain-joined" in pc.config.roles %}
+wait_login {{ pc.config.ip | bash_q }} {{ pc.config.credentials.username | bash_q }} {{ pc.config.credentials.password | bash_q }}
+{% endfor %}
 """,
     ),
     "nmap": _bash(
@@ -1864,6 +1908,11 @@ if (-not $seen) {
     throw "domain-joined: timed out waiting for _ldap._tcp.labforge.local from $dcIp"
 }
 
+# Let the other lab machines reach this computer over SMB, as in most offices. This is the
+# "File and Printer Sharing" group, by its language-independent name.
+Get-NetFirewallRule -Group "@FirewallAPI.dll,-28502" -ErrorAction SilentlyContinue |
+    Set-NetFirewallRule -Enabled True -Profile Any
+
 $cs = Get-CimInstance Win32_ComputerSystem
 if (-not $cs.PartOfDomain -or $cs.Domain -ne "labforge.local") {
     $securePw = ConvertTo-SecureString $dcPw -AsPlainText -Force
@@ -1950,6 +1999,32 @@ foreach ($u in $users) {
         $missing += $u.Name
     }
 }
+{% if "weak-ad-accounts" in node.config.roles %}
+
+# weak-ad-accounts: the mistakes this lab is about. All names and passwords are made up.
+function Add-WeakUser([string]$Name, [string]$Pass, [string]$Note) {
+    if (-not (Get-ADUser -Filter "SamAccountName -eq '$Name'")) {
+        New-ADUser -Name $Name -SamAccountName $Name -Description $Note -Enabled $true `
+            -UserPrincipalName ($Name + "@labforge.local") -PasswordNeverExpires $true `
+            -AccountPassword (ConvertTo-SecureString $Pass -AsPlainText -Force) -ErrorAction Stop
+    }
+}
+try {
+    # AS-REP roasting: Kerberos hands out data encrypted with this password without asking who wants it.
+    Add-WeakUser "svc-scan" "Welcome1" "Scanner in the copy room"
+    Set-ADAccountControl -Identity "svc-scan" -DoesNotRequirePreAuth $true -ErrorAction Stop
+    # Kerberoasting: any user can ask for a ticket to a service, encrypted with the service's password.
+    Add-WeakUser "svc-sql" "Football1" "Runs the stock database"
+    Set-ADUser -Identity "svc-sql" -KerberosEncryptionType RC4 `
+        -ServicePrincipalNames @{Add = "MSSQLSvc/db01.labforge.local:1433"} -ErrorAction Stop
+    # Credential reuse: the administrator who set up svc-sql used their own password for it.
+    Add-WeakUser "it-admin" "Football1" "IT administrator"
+    Add-ADGroupMember -Identity "Domain Admins" -Members "it-admin" -ErrorAction Stop
+} catch {
+    Write-Host ("[!] ad-stage2: weak-ad-accounts failed: " + $_)
+    $missing += "weak-ad-accounts"
+}
+{% endif %}
 if ($missing.Count -gt 0) {
     Write-Host ("[!] ad-stage2: missing users after creation: " + ($missing -join ', ') + "; leaving flag off.")
     Unregister-ScheduledTask -TaskName "LabForgeADStage2" -Confirm:$false
@@ -2050,6 +2125,11 @@ Stop-Transcript | Out-Null
     shutdown /r /t 30 /c "LabForge: AD DS promotion complete; rebooting to activate."
 }
 """,
+    ),
+    "weak-ad-accounts": _pwsh(
+        "weak-ad-accounts",
+        "Marker (AD-Domain-Services plants the weak accounts once the domain is up)",
+        '# weak-ad-accounts: created by the AD-Domain-Services stage that runs after the restart.' + "\n",
     ),
     "DNS": _pwsh(
         "DNS",
