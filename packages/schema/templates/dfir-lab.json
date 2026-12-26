@@ -3,10 +3,10 @@
   "difficulty": "beginner",
   "id": "dfir-lab",
   "name": "DFIR Lab",
-  "description": "A Windows endpoint instrumented with Sysmon and Winlogbeat shipping logs to a Splunk indexer, plus a Kali attacker for generating realistic artifacts. Practice timeline analysis, EVTX review, and detection engineering.",
+  "description": "A Windows 10 computer whose Sysmon, Security, PowerShell and system logs go to a Splunk server, plus a Kali attacker to leave traces with. Practice timeline analysis, event log review and writing detections. Splunk runs on its 60-day trial licence. Runs in VMware and uses about 10 GB of memory. The first build downloads Windows and Splunk and can take over an hour.",
   "network_cidr": "192.168.58.0/24",
-  "provider": "virtualbox",
-  "version": "1.0",
+  "provider": "vmware",
+  "version": "1.1",
   "nodes": [
     {
       "id": "kali01",
@@ -22,7 +22,8 @@
         "hostname": "kali",
         "cves": [],
         "roles": [
-          "impacket"
+          "impacket",
+          "crackmapexec"
         ],
         "memory_mb": 2048,
         "cpus": 2,
@@ -48,9 +49,10 @@
         "hostname": "ENDPOINT01",
         "cves": [],
         "roles": [
+          "lab-user",
           "sysmon",
-          "winlogbeat",
-          "powershell-transcripts"
+          "powershell-transcripts",
+          "splunk"
         ],
         "memory_mb": 4096,
         "cpus": 2,
@@ -59,7 +61,10 @@
           "password": "Forensics!2025"
         },
         "vlan": null,
-        "gateway": "192.168.58.1"
+        "gateway": "192.168.58.1",
+        "start_after": [
+          "splunk01"
+        ]
       }
     },
     {
@@ -85,7 +90,12 @@
           "password": "ChangeMe!Splunk"
         },
         "vlan": null,
-        "gateway": "192.168.58.1"
+        "gateway": "192.168.58.1",
+        "packs": [
+          {
+            "id": "splunk-sees-endpoint"
+          }
+        ]
       }
     }
   ],
@@ -108,5 +118,5 @@
     }
   ],
   "experimental": true,
-  "experimental_reason": "The Windows machines don't finish setting up reliably yet. Planned for a later version."
+  "experimental_reason": "New setup of this lab with a real Splunk server. It still has to pass the full test on a Windows computer."
 }

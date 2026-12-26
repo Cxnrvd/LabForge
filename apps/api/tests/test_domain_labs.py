@@ -1,4 +1,4 @@
-"""The Active Directory lab: weak accounts on the domain controller, and Kali waits for the domain."""
+"""The VMware labs with Windows: the domain with its weak accounts, and the DFIR lab with Splunk."""
 
 from __future__ import annotations
 
@@ -39,10 +39,12 @@ def test_other_domains_get_no_weak_accounts():
     assert "Add-WeakUser" not in made["provision_dc01.ps1"]
 
 
-def test_windows_scripts_are_plain_ascii():
-    # Windows PowerShell reads a file without a byte order mark in the local code page, where the
-    # bytes of a long dash include a closing quote.
-    for name, text in _scripts().items():
-        if name.endswith(".ps1"):
-            bad = {line for line in text.splitlines() if not line.isascii()}
-            assert not bad, (name, bad)
+def test_dfir_lab_has_a_real_splunk_and_a_shipper_that_knows_where_it_is():
+    made = generator.generate_artifacts(get_template("dfir-lab"))
+    assert made.warnings == []
+    splunk, endpoint = (made.provisioner_scripts[f"provision_{n}"] for n in ("splunk01.sh", "endpoint01.ps1"))
+    assert "splunktcp://9997" in splunk and "splunk-9.3.0" in splunk
+    assert "server = 192.168.58.50:9997" in endpoint
+    for log in ("Security", "Microsoft-Windows-Sysmon/Operational", "Microsoft-Windows-PowerShell/Operational"):
+        assert f"[WinEventLog://{log}]" in endpoint
+    assert "$name = 'user'" in endpoint

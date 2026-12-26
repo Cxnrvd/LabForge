@@ -42,13 +42,7 @@ _STAND_IN: frozenset[str] = frozenset({
 #: A few roles are honest on one platform and a substitute on another, so the
 #: curated sets above (which apply to every platform) cannot capture them.
 #: ``(role_id, platform) -> fidelity`` wins over everything else.
-#: splunk-enterprise is the real splunk/splunk image under Docker, but on a VM
-#: its installer pulls the Universal Forwarder, which only ships logs — a
-#: stand-in for the full Enterprise product the name implies.
 _PLATFORM_OVERRIDES: dict[tuple[str, str], str] = {
-    ("splunk-enterprise", "linux"): STAND_IN,
-    ("splunk-enterprise", "windows"): STAND_IN,
-    ("splunk-enterprise", "docker"): REAL,
     # The accounts are real; the domain controller's own role creates them after its restart.
     ("weak-ad-accounts", "windows"): REAL,
     # Joins the computer to the domain; on Linux it is only a marker.

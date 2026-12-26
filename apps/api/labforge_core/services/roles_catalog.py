@@ -15,7 +15,7 @@ _CATEGORY_IDS = {
     "Database": "mysql postgresql mongodb redis",
     "Attack": "kali-attack-tooling metasploit bloodhound crackmapexec impacket nmap password-cracking wifi-pentest-env burpsuite ssh-victim",
     "OT": "openplc modbus-tcp modbus-master rapidscada mqtt siemens-simatic schneider-modicon rockwell-allenbradley mediamtx rtsp-server motion hikvision dahua openplc-boiler openplc-conveyor fuxa-hmi test-camera eng-workstation",
-    "Identity": "AD-Domain-Services domain-joined weak-ad-accounts domain-ready keycloak vault freeradius samba office rdp",
+    "Identity": "AD-Domain-Services lab-user domain-joined weak-ad-accounts domain-ready keycloak vault freeradius samba office rdp",
     "Network": "pfsense opnsense pfsense-emulator frr wan-router zone-firewall branch-workstation branch-fileserver iptables openwrt hostapd hostapd-second wifi-client DNS external",
     "AI": "ollama openai anthropic huggingface langchain pytorch vllm ai-jailbreak-detector local-llm rag-chatbot qdrant",
 }
@@ -46,9 +46,8 @@ def list_roles() -> dict[str, Any]:
         windows = role_installers.WINDOWS_INSTALLERS.get(rid)
         snippet = linux or windows
         # Fidelity is per platform: a role can be a real install on Windows and
-        # only a marker on Linux (AD-Domain-Services), or the real product under
-        # Docker and a forwarder stand-in on a VM (splunk-enterprise). Classify
-        # each platform from its own script.
+        # only a marker on Linux (AD-Domain-Services). Classify each platform from its
+        # own script.
         fidelity_by_system = {}
         if "linux" in systems:
             fidelity_by_system["linux"] = role_fidelity.fidelity_of(rid, linux.script if linux else None, platform="linux")

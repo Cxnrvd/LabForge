@@ -290,6 +290,39 @@ dpkg -i "$SPLUNK_DEB" 2>/dev/null || apt-get install -fy
 /opt/splunkforwarder/bin/splunk enable boot-start -user root --accept-license --answer-yes --no-prompt || true
 """,
     ),
+    "splunk-enterprise": _bash(
+        "splunk-enterprise",
+        "Splunk Enterprise 9.3.0 (web page on 8000, receives forwarded logs on 9997)",
+        _APT_PREAMBLE + r"""
+apt-get install -y wget curl
+if [ ! -x /opt/splunk/bin/splunk ]; then
+  wget -nv -O /tmp/splunk.deb \
+    "https://download.splunk.com/products/splunk/releases/9.3.0/linux/splunk-9.3.0-51ccf43db5bd-linux-2.6-amd64.deb"
+  dpkg -i /tmp/splunk.deb
+  rm -f /tmp/splunk.deb
+  mkdir -p /opt/splunk/etc/system/local
+  SPLUNK_PW={{ node.config.credentials.password | bash_q }}
+  cat > /opt/splunk/etc/system/local/user-seed.conf <<SEED
+[user_info]
+USERNAME = admin
+PASSWORD = $SPLUNK_PW
+SEED
+  printf '[splunktcp://9997]\ndisabled = 0\n' > /opt/splunk/etc/system/local/inputs.conf
+  # The trial works for 60 days. Small labs also need less free disk than Splunk asks for.
+  printf '[diskUsage]\nminFreeSpace = 1000\n' > /opt/splunk/etc/system/local/server.conf
+  chown -R splunk:splunk /opt/splunk
+fi
+# As a service, so it comes back after a restart of the machine.
+/opt/splunk/bin/splunk enable boot-start -systemd-managed 1 -user splunk --accept-license --answer-yes --no-prompt || true
+systemctl daemon-reload
+systemctl enable --now Splunkd
+for _ in $(seq 1 60); do
+  curl -skf -o /dev/null https://127.0.0.1:8089/services/server/info -u admin:{{ node.config.credentials.password | bash_q }} && break
+  sleep 5
+done
+curl -skf -o /dev/null https://127.0.0.1:8089/services/server/info -u admin:{{ node.config.credentials.password | bash_q }}
+""",
+    ),
     "elastic": _bash(
         "elastic",
         "Elastic Agent (managed by Fleet, no enrollment by default)",
@@ -1790,17 +1823,81 @@ New-Item -Path $tx -Force | Out-Null
 Set-ItemProperty -Path $tx -Name EnableTranscripting -Value 1
 Set-ItemProperty -Path $tx -Name OutputDirectory -Value "C:\PSLogs"
 New-Item -Path "C:\PSLogs" -ItemType Directory -Force | Out-Null
+# Every script block also goes to the PowerShell event log (event 4104).
+$sb = "HKLM:\SOFTWARE\Policies\Microsoft\Windows\PowerShell\ScriptBlockLogging"
+New-Item -Path $sb -Force | Out-Null
+Set-ItemProperty -Path $sb -Name EnableScriptBlockLogging -Value 1
 """,
     ),
     "splunk": _pwsh(
         "splunk",
-        "Splunk Universal Forwarder (Windows)",
+        "Splunk Universal Forwarder (Windows): sends the event logs to the lab's Splunk",
         r"""
 $msi = "$env:TEMP\splunkforwarder.msi"
-if (-not (Test-Path "C:\Program Files\SplunkUniversalForwarder")) {
+$uf = "C:\Program Files\SplunkUniversalForwarder"
+if (-not (Test-Path $uf)) {
+    # The progress bar makes large downloads many times slower in Windows PowerShell.
+    $ProgressPreference = "SilentlyContinue"
     Invoke-WebRequest -Uri "https://download.splunk.com/products/universalforwarder/releases/9.3.0/windows/splunkforwarder-9.3.0-51ccf43db5bd-x64-release.msi" -OutFile $msi
-    Start-Process msiexec.exe -Wait -ArgumentList "/i $msi AGREETOLICENSE=Yes /quiet"
+    # As Local System, so it may read the Security and Sysmon logs.
+    $p = Start-Process msiexec.exe -Wait -PassThru -ArgumentList "/i `"$msi`" AGREETOLICENSE=Yes USE_LOCAL_SYSTEM=1 GENRANDOMPASSWORD=1 LAUNCHSPLUNK=0 SERVICESTARTTYPE=auto /quiet /norestart"
+    if ($p.ExitCode -ne 0 -and $p.ExitCode -ne 3010) { throw "splunk forwarder setup ended with code $($p.ExitCode)" }
 }
+{% if endpoints.splunk_indexer_ip is defined %}
+$local = "$uf\etc\system\local"
+New-Item -ItemType Directory -Force -Path $local | Out-Null
+@'
+[tcpout]
+defaultGroup = lab
+[tcpout:lab]
+server = {{ endpoints.splunk_indexer_ip }}:9997
+'@ | Set-Content -Encoding ASCII "$local\outputs.conf"
+@'
+[default]
+host = {{ node.config.hostname }}
+[WinEventLog://Security]
+disabled = 0
+[WinEventLog://System]
+disabled = 0
+[WinEventLog://Application]
+disabled = 0
+[WinEventLog://Microsoft-Windows-Sysmon/Operational]
+disabled = 0
+[WinEventLog://Microsoft-Windows-PowerShell/Operational]
+disabled = 0
+[monitor://C:\PSLogs]
+disabled = 0
+sourcetype = powershell_transcript
+'@ | Set-Content -Encoding ASCII "$local\inputs.conf"
+@'
+[general]
+serverName = {{ node.config.hostname }}
+'@ | Set-Content -Encoding ASCII "$local\server.conf"
+{% endif %}
+Set-Service SplunkForwarder -StartupType Automatic
+Restart-Service SplunkForwarder -ErrorAction Stop
+""",
+    ),
+    "lab-user": _pwsh(
+        "lab-user",
+        "Creates the machine's own login as a local administrator, reachable over the lab network",
+        r"""
+$name = {{ node.config.credentials.username | ps_q }}
+$pw = ConvertTo-SecureString {{ node.config.credentials.password | ps_q }} -AsPlainText -Force
+if (Get-LocalUser -Name $name -ErrorAction SilentlyContinue) {
+    Set-LocalUser -Name $name -Password $pw -ErrorAction Stop
+} else {
+    New-LocalUser -Name $name -Password $pw -PasswordNeverExpires -ErrorAction Stop | Out-Null
+}
+# S-1-5-32-544 is the Administrators group in every language.
+if (-not (Get-LocalGroupMember -SID "S-1-5-32-544" -ErrorAction SilentlyContinue | Where-Object { $_.Name -like "*\$name" })) {
+    Add-LocalGroupMember -SID "S-1-5-32-544" -Member $name -ErrorAction Stop
+}
+# Windows takes admin rights away from local accounts that log in over the network, unless told not to.
+New-ItemProperty -Force -PropertyType DWord -Value 1 -Name LocalAccountTokenFilterPolicy `
+    -Path "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System" | Out-Null
+# "File and Printer Sharing", by its language-independent name.
+Get-NetFirewallRule -Group "@FirewallAPI.dll,-28502" | Set-NetFirewallRule -Enabled True -Profile Any
 """,
     ),
     "wazuh": _pwsh(
@@ -2144,7 +2241,6 @@ Stop-Transcript | Out-Null
 # both the dfir-lab ('splunk-enterprise@9.3.0', only 'splunk' was registered) and telecom-ad-rts
 # ('pfsense-emulator', only 'pfsense' was registered; red-team-range's firewall already used
 # 'pfsense' correctly, same stand-in box, same intent).
-LINUX_INSTALLERS["splunk-enterprise"] = LINUX_INSTALLERS["splunk"]
 LINUX_INSTALLERS["pfsense-emulator"] = LINUX_INSTALLERS["pfsense"]
 
 

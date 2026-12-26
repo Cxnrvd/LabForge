@@ -53,7 +53,7 @@
     {
       "title": "Run a command on both computers as that administrator",
       "on_node": "kali",
-      "command": "nxc smb 192.168.56.20 192.168.56.21 -d labforge.local -u it-admin -p Football1 -x hostname | tee /tmp/run.txt",
+      "command": "nxc winrm 192.168.56.20 192.168.56.21 -d labforge.local -u it-admin -p Football1 -x hostname | tee /tmp/run.txt",
       "verify": {
         "kind": "exec",
         "on_node": "kali",

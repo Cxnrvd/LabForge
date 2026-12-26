@@ -1,30 +1,39 @@
-name: windows-domain
+name: windows-vm-labs
 
-# The Active Directory setup on a real Windows Server 2019 guest: the domain controller script of
-# basic-ad, then the checks and the exercise from Kali. The joined computers need VMware, so they are
-# tested on a Windows machine.
+# The VMware labs with Windows, as far as GitHub can run them: the setup scripts run in real Windows
+# guests (KVM), then the checks and the exercise from Kali.
+#   domain: the domain controller of basic-ad. Its joined computers need VMware.
+#   dfir:   dfir-lab, with the runner itself as the Splunk server.
 on:
   push:
     branches: [beta]
     paths:
       - "packages/schema/templates/basic-ad.json"
+      - "packages/schema/templates/dfir-lab.json"
       - "apps/api/labforge_core/provisioners/role_installers.py"
       - "apps/api/labforge_core/templates/provision_*.j2"
       - "apps/api/labforge_core/packs/library/ad-domain-works/**"
+      - "apps/api/labforge_core/packs/library/splunk-sees-endpoint/**"
       - "scripts/e2e/steps/basic-ad.json"
-      - "scripts/ci/domain_guest_test.py"
-      - ".github/workflows/windows-domain.yml"
+      - "scripts/e2e/steps/dfir-lab.json"
+      - "scripts/ci/*guest*.py"
+      - ".github/workflows/windows-vm-labs.yml"
   workflow_dispatch:
 
 concurrency:
-  group: windows-domain-${{ github.ref }}
+  group: windows-vm-labs-${{ github.ref }}
   # A new push waits: the run in progress is worth finishing.
   cancel-in-progress: false
 
 jobs:
-  domain:
+  lab:
+    name: ${{ matrix.test }}
     runs-on: ubuntu-latest
     timeout-minutes: 160
+    strategy:
+      fail-fast: false
+      matrix:
+        test: [domain, dfir]
     steps:
       - uses: actions/checkout@v4
       - name: Free disk space
@@ -44,7 +53,7 @@ jobs:
           pip install -e packages/schema/python
           pip install -e packages/agent
           pip install -e "apps/api[dev]"
-      - name: Domain controller and exercise
+      - name: Setup, checks and exercise
         run: |
           sudo chmod 666 /dev/kvm
-          python -u scripts/ci/domain_guest_test.py
+          python -u scripts/ci/${{ matrix.test }}_guest_test.py

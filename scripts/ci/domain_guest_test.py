@@ -14,10 +14,10 @@ from __future__ import annotations
 import argparse
 import json
 import re
-import subprocess
 import sys
-import time
 from pathlib import Path
+
+from windows_guest import Guest, kali, make_network
 
 from labforge_core.packs.render import parse_verify_output
 from labforge_core.services import generator
@@ -25,26 +25,6 @@ from labforge_core.services.template_loader import get_template
 
 REPO = Path(__file__).resolve().parents[2]
 SLUG = "basic-ad"
-DC, KALI, NET = "lf-domain-dc", "lf-domain-kali", "lf-domain"
-
-# First logon: rename and restart, as Vagrant does, with DC01's script waiting for the next start.
-# The guest has its own address, so it goes in place of the lab's.
-FIRST_BOOT = r"""
-$ip = (Get-NetIPAddress -AddressFamily IPv4 | Where-Object { $_.IPAddress -notlike '127.*' -and $_.IPAddress -notlike '169.254.*' })[0].IPAddress
-New-Item -ItemType Directory -Force C:\Labforge | Out-Null
-(Get-Content -Raw C:\OEM\dc.ps1).Replace('@LAB_IP@', $ip) | Set-Content -Encoding UTF8 C:\Labforge\dc.ps1
-'schtasks /delete /tn LabForgeDC /f
-powershell -NoProfile -ExecutionPolicy Bypass -File C:\Labforge\dc.ps1' | Set-Content -Encoding ASCII C:\Labforge\dc.cmd
-schtasks /create /tn LabForgeDC /sc onstart /ru SYSTEM /rl HIGHEST /tr C:\Labforge\dc.cmd /f
-'for %%f in (provision.log ad-stage2.log ad-ready.flag) do copy /y C:\Labforge\%%f \\host.lan\Data\' | Set-Content -Encoding ASCII C:\Labforge\logs.cmd
-schtasks /create /tn LabForgeLogs /sc minute /mo 1 /ru SYSTEM /tr C:\Labforge\logs.cmd /f
-Rename-Computer -NewName DC01 -Force
-Restart-Computer -Force
-"""
-
-
-def sh(*argv: str, **kw) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(argv, text=True, capture_output=True, check=False, **kw)
 
 
 def scripts() -> tuple[str, str, str, str, str]:
@@ -69,10 +49,6 @@ def without_computers(script: str) -> str:
     return script
 
 
-def kali(script: str, timeout: int = 1800) -> subprocess.CompletedProcess[str]:
-    return sh("docker", "exec", "-i", KALI, "bash", "-s", input=script, timeout=timeout)
-
-
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--workdir", type=Path, default=Path("/tmp/domain-test"))
@@ -80,49 +56,15 @@ def main() -> int:
     args = ap.parse_args()
     dc, kali_script, verify, lab_ip, password = scripts()
 
-    oem, shared, storage = (args.workdir / d for d in ("oem", "shared", "storage"))
-    for d in (oem, shared, storage):
-        d.mkdir(parents=True, exist_ok=True)
-    (oem / "dc.ps1").write_text(dc.replace(lab_ip, "@LAB_IP@"), encoding="utf-8", newline="\r\n")
-    (oem / "first.ps1").write_text(FIRST_BOOT, encoding="utf-8", newline="\r\n")
-    (oem / "install.bat").write_text(
-        "powershell -NoProfile -ExecutionPolicy Bypass -File C:\\OEM\\first.ps1 > C:\\first.log 2>&1\r\n"
-        "copy /y C:\\first.log \\\\host.lan\\Data\\first.log\r\n", encoding="ascii", newline="")
-
-    sh("docker", "network", "create", NET)
-    started = sh(
-        "docker", "run", "-d", "--name", DC, "--network", NET, "--device", "/dev/kvm", "--device", "/dev/net/tun",
-        "--cap-add", "NET_ADMIN", "-e", "VERSION=2019", "-e", "RAM_SIZE=6G", "-e", "CPU_CORES=3", "-e", "DISK_SIZE=40G",
-        "-v", f"{storage}:/storage", "-v", f"{oem}:/oem", "-v", f"{shared}:/shared", "--stop-timeout", "120",
-        "dockurr/windows:latest")
-    if started.returncode:
-        print(started.stderr)
-        return 1
-    print(sh("docker", "run", "-d", "--name", KALI, "--network", NET, "kalilinux/kali-rolling", "sleep", "infinity").stderr)
-    print(kali("apt-get update -qq && apt-get install -y -qq smbclient sudo iproute2 >/dev/null 2>&1; echo kali $?").stdout)
-    ip = sh("docker", "inspect", "-f", "{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}", DC).stdout.strip()
-
-    # The Kali script waits 15 minutes for the domain; Windows first has to install itself.
-    end = time.monotonic() + args.minutes * 60
-    while time.monotonic() < end and not (shared / "ad-ready.flag").exists():
-        time.sleep(60)
-        # The shared folder can be out of reach for a domain controller, so ask the guest as well.
-        for name in ("provision.log", "ad-stage2.log", "ad-ready.flag"):
-            got = kali(f"smbclient //{ip}/C$ -t 10 -U 'Administrator%{password}' -c 'get Labforge/{name} /tmp/{name}' "
-                       f">/dev/null 2>&1 && echo found")
-            if "found" in got.stdout:
-                sh("docker", "cp", f"{KALI}:/tmp/{name}", str(shared / name))
-        names = ", ".join(sorted(p.name for p in shared.iterdir()))
-        last = sh("docker", "logs", "--tail", "1", DC)
-        print(f"{time.strftime('%T')} shared: [{names}] {(last.stdout + last.stderr).strip()[:160]}", flush=True)
-    for log in ("first.log", "provision.log", "ad-stage2.log"):
-        if (shared / log).exists():
-            raw = (shared / log).read_bytes()
-            text = raw.decode("utf-16" if raw[:2] in (b"\xff\xfe", b"\xfe\xff") else "utf-8", errors="replace")
-            print(f"===== {log}\n{text[-6000:]}")
-    if not (shared / "ad-ready.flag").exists():
+    make_network()
+    guest = Guest(args.workdir, version="2019", hostname="DC01", setup=dc, lab_ip=lab_ip,
+                  login=f"Administrator%{password}", ram="6G")
+    finished = guest.wait(args.minutes, "ad-ready.flag")
+    guest.show_logs()
+    if not finished:
         print("FAIL the domain controller never finished")
         return 1
+    ip = guest.ip
 
     ok = True
     done = kali(without_computers(kali_script).replace(lab_ip, ip))

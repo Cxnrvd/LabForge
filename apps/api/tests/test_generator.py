@@ -217,7 +217,7 @@ def test_dfir_lab_splunk_and_telecom_ad_rts_firewall_now_have_real_installers():
     assert splunk_node.config.roles == ["splunk-enterprise@9.3.0"]
     dfir_artifacts = generate_artifacts(dfir)
     assert dfir_artifacts.warnings == []
-    assert "splunkforwarder" in dfir_artifacts.provisioner_scripts["provision_splunk01.sh"]
+    assert "splunk-9.3.0" in dfir_artifacts.provisioner_scripts["provision_splunk01.sh"]
 
     telecom = get_template("telecom-ad-rts")
     fw_node = next(n for n in telecom.nodes if n.config.hostname == "fw01")

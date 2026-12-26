@@ -246,7 +246,8 @@ def test_build_is_refused_with_a_clear_code_when_virtualbox_is_missing(monkeypat
     SQLModel.metadata.create_all(engine)
     try:
         with Session(engine) as session, pytest.raises(build_runner.BuildPrereqError) as err:
-            build_runner.start_build(get_template("dfir-lab"), session, tmp_path)
+            topology = get_template("dfir-lab").model_copy(update={"provider": Provider.VIRTUALBOX})
+            build_runner.start_build(topology, session, tmp_path)
     finally:
         engine.dispose()
     assert err.value.code == "virtualbox_missing"

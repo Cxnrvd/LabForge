@@ -1,0 +1,36 @@
+id: splunk-sees-endpoint
+kind: baseline
+title: Splunk receives the Windows computer's logs
+description: >
+  Read-only checks for the DFIR lab, run on the Splunk server: Splunk answers, the Windows computer
+  is connected, and its Sysmon, Security and PowerShell events can be found.
+fidelity: real
+check_only: true
+telemetry:
+  - "Splunk: index=* host=ENDPOINT01"
+verify:
+  - type: command
+    name: The Splunk web page answers
+    command: "curl -s -m 10 -o /dev/null -w '%{http_code}' http://127.0.0.1:8000/en-US/account/login"
+    expect_regex: '^200$'
+    timeout: 45
+  - type: command
+    name: ENDPOINT01 is sending right now
+    command: "curl -sk -m 40 -u 'admin:ChangeMe!Splunk' https://127.0.0.1:8089/services/search/jobs/export -d output_mode=csv -d preview=0 --data-urlencode 'search=search index=_internal source=*metrics.log* group=tcpin_connections hostname=ENDPOINT01 earliest=-75s | stats count' | tail -1"
+    expect_regex: '^[1-9][0-9]*$'
+    timeout: 45
+  - type: command
+    name: Sysmon events from ENDPOINT01 are in Splunk
+    command: "curl -sk -m 40 -u 'admin:ChangeMe!Splunk' https://127.0.0.1:8089/services/search/jobs/export -d output_mode=csv -d preview=0 --data-urlencode 'search=search index=* host=ENDPOINT01 source=\"WinEventLog:Microsoft-Windows-Sysmon/Operational\" earliest=-24h | stats count' | tail -1"
+    expect_regex: '^[1-9][0-9]*$'
+    timeout: 45
+  - type: command
+    name: Security events from ENDPOINT01 are in Splunk
+    command: "curl -sk -m 40 -u 'admin:ChangeMe!Splunk' https://127.0.0.1:8089/services/search/jobs/export -d output_mode=csv -d preview=0 --data-urlencode 'search=search index=* host=ENDPOINT01 source=\"WinEventLog:Security\" earliest=-24h | stats count' | tail -1"
+    expect_regex: '^[1-9][0-9]*$'
+    timeout: 45
+  - type: command
+    name: PowerShell events from ENDPOINT01 are in Splunk
+    command: "curl -sk -m 40 -u 'admin:ChangeMe!Splunk' https://127.0.0.1:8089/services/search/jobs/export -d output_mode=csv -d preview=0 --data-urlencode 'search=search index=* host=ENDPOINT01 source=\"WinEventLog:Microsoft-Windows-PowerShell/Operational\" earliest=-24h | stats count' | tail -1"
+    expect_regex: '^[1-9][0-9]*$'
+    timeout: 45

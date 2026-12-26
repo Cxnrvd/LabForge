@@ -75,9 +75,9 @@ def test_ad_domain_services_is_real_on_windows_a_marker_on_linux():
     assert bs["linux"] == role_fidelity.LABEL_ONLY
 
 
-def test_splunk_enterprise_is_a_forwarder_stand_in_on_a_vm_real_in_docker():
+def test_splunk_enterprise_is_real_on_a_vm_and_in_docker():
     bs = _by_system("splunk-enterprise")
-    assert bs["linux"] == role_fidelity.STAND_IN
+    assert bs["linux"] == role_fidelity.REAL
     assert bs["docker"] == role_fidelity.REAL
 
 
