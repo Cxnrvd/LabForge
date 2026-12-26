@@ -1,0 +1,145 @@
+name: electron-labs
+
+# The automated Electron test. Clicks through Templates, Launch,
+# Start lab, Run the checks, Stop and Destroy in the real window.
+# Runs two rounds per benchmark lab. The three benchmark labs are the
+# ones already finished at 98c3f97: account-compromise-chain,
+# beast-ransomware-walkthrough and linux-kill-chain-phantom.
+
+on:
+  push:
+    branches: [beta]
+    paths:
+      - "scripts/e2e/**"
+      - "apps/desktop/**"
+      - "apps/web/**"
+      - "packages/schema/templates/account-compromise-chain.json"
+      - "packages/schema/templates/beast-ransomware-walkthrough.json"
+      - "packages/schema/templates/linux-kill-chain-phantom.json"
+      - ".github/workflows/electron-labs.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: electron-labs-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lab:
+    name: ${{ matrix.slug }}
+    runs-on: ubuntu-latest
+    # Each lab is two full rounds of build + Prove it + Stop + Destroy,
+    # driven by real clicks. Phantom's build alone is 15 to 25 minutes in
+    # CI, so the cap is 90 minutes per lab. Beast is about 8 minutes,
+    # account-compromise-chain about 3 minutes.
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        slug:
+          - account-compromise-chain
+          - beast-ransomware-walkthrough
+          - linux-kill-chain-phantom
+    steps:
+      - uses: actions/checkout@v4
+
+      # Phantom and Beast pull a lot of images. Free about 30 GB first.
+      - name: Free disk space
+        # v1.3.2 — pinned by commit so a tag flip can't change what runs.
+        uses: jlumbroso/free-disk-space@3f13feab2962a87273d379ebc36ea159527e6cc9
+        with:
+          tool-cache: true
+          android: true
+          dotnet: true
+          haskell: true
+          large-packages: true
+          swap-storage: true
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Install pnpm
+        run: npm install -g pnpm@9.0.0
+
+      - name: Install LabForge API
+        run: |
+          pip install -e packages/schema/python
+          pip install -e packages/agent
+          pip install -e "apps/api[dev]"
+
+      # The Electron app spawns uvicorn and `pnpm next start` itself, so we
+      # only install Node deps here. We do NOT start the API: the Services
+      # module in apps/desktop handles that.
+      - name: Install Node dependencies
+        run: |
+          pnpm install --frozen-lockfile=false
+          # Build the web app once so first-start inside Electron skips the
+          # "Building the interface" step. services.js rebuilds on stale
+          # inputs; freshly checked out sources match.
+          pnpm --filter @labforge/web build
+          # Install Electron into apps/desktop/node_modules (its postinstall
+          # downloads the Electron binary).
+          node apps/desktop/bin/ensure-electron.js
+
+      - name: Install Playwright for the test
+        working-directory: scripts/e2e
+        run: npm install --no-save
+
+      - name: Install Xvfb
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb
+
+      - name: Run the Electron test (two rounds)
+        env:
+          LABFORGE_WORKSPACE_ROOT: /tmp/labforge-workspaces
+          LABFORGE_DATABASE_URL: sqlite:////tmp/labforge-ci.sqlite
+        run: |
+          mkdir -p /tmp/labforge-workspaces
+          node scripts/e2e/electron_lab.js \
+            --slug ${{ matrix.slug }} \
+            --rounds 2 \
+            --out run-report.json \
+            --screenshots ci-screens \
+            --build-seconds 3000 \
+            --prove-seconds 600
+
+      - name: Save logs on failure
+        if: ${{ failure() || cancelled() }}
+        run: |
+          mkdir -p ci-logs
+          cp -v run-report.json ci-logs/ || true
+          # The desktop log, if the Services module wrote it.
+          cp -v "$HOME/.config/LabForge/labforge-desktop.log" ci-logs/ || true
+          cp -rv ci-screens ci-logs/ || true
+          # Workspace dirs hold build.log and the generated bundle.
+          if [ -d /tmp/labforge-workspaces ]; then
+            while IFS= read -r f; do
+              rel=${f#/tmp/labforge-workspaces/}
+              dest="ci-logs/workspaces/$rel"
+              mkdir -p "$(dirname "$dest")"
+              cp "$f" "$dest" || true
+            done < <(find /tmp/labforge-workspaces -maxdepth 4 -type f \( -name build.log -o -name '*.yml' -o -name Vagrantfile -o -name '.labforge-*' \))
+          fi
+          docker ps -a > ci-logs/docker-ps.txt || true
+          docker network ls > ci-logs/docker-networks.txt || true
+          docker volume ls > ci-logs/docker-volumes.txt || true
+          for c in $(docker ps -a --format '{{.Names}}'); do
+            docker logs "$c" > "ci-logs/container-$c.log" 2>&1 || true
+          done
+
+      - name: Upload artifacts
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.slug }}-electron-logs
+          path: |
+            run-report.json
+            ci-screens/
+            ci-logs/
+          if-no-files-found: ignore
+          retention-days: 14

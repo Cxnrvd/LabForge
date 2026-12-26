@@ -1,0 +1,12 @@
+{
+  "name": "@labforge/e2e",
+  "version": "0.0.1",
+  "private": true,
+  "description": "End-to-end Electron drive: real clicks through Templates, build, Prove it, Stop, Destroy. Test files only.",
+  "scripts": {
+    "lab": "node electron_lab.js"
+  },
+  "dependencies": {
+    "playwright-core": "1.49.1"
+  }
+}
