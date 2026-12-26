@@ -1,0 +1,92 @@
+name: failure-scenarios
+
+# Point 3 (a failed or partial build never shows as running or succeeded)
+# on CI. Five throwaway topologies go through build + delete via the real
+# API. If any flaps to "running" during the 150 s hold after the build
+# ends, the job fails. See scripts/ci/failure_scenarios.py.
+
+on:
+  push:
+    branches: [beta]
+    paths:
+      - "apps/api/labforge_core/**"
+      - "scripts/ci/failure_scenarios.py"
+      - ".github/workflows/failure-scenarios.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: failure-scenarios-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  scenarios:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: jlumbroso/free-disk-space@3f13feab2962a87273d379ebc36ea159527e6cc9  # v1.3.2
+        with:
+          tool-cache: true
+          android: true
+          dotnet: true
+          haskell: true
+          large-packages: true
+          swap-storage: true
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install LabForge API
+        run: |
+          pip install -e packages/schema/python
+          pip install -e packages/agent
+          pip install -e "apps/api[dev]"
+
+      - name: Start the API
+        working-directory: apps/api
+        env:
+          LABFORGE_DATABASE_URL: sqlite:////tmp/labforge-ci.sqlite
+          LABFORGE_WORKSPACE_ROOT: /tmp/labforge-workspaces
+        run: |
+          mkdir -p /tmp/labforge-workspaces
+          nohup uvicorn labforge_core.api.main:app --host 127.0.0.1 --port 8000 > /tmp/api.log 2>&1 &
+          echo $! > /tmp/api.pid
+          for i in $(seq 1 30); do
+            if curl -sf http://127.0.0.1:8000/health > /dev/null; then
+              echo "API ready after ${i}s"; exit 0
+            fi
+            sleep 1
+          done
+          echo "API did not start in 30s"; cat /tmp/api.log; exit 1
+
+      - name: Run the five scenarios
+        env:
+          LABFORGE_API_URL: http://127.0.0.1:8000/api/v1
+          CI_REPORT_DIR: /tmp
+        run: python scripts/ci/failure_scenarios.py
+
+      - name: Save logs on failure
+        if: ${{ failure() || cancelled() }}
+        run: |
+          mkdir -p ci-logs
+          cp /tmp/failure-scenarios.json ci-logs/ || true
+          cp /tmp/api.log ci-logs/ || true
+          docker ps -a > ci-logs/docker-ps.txt || true
+          docker network ls > ci-logs/docker-networks.txt || true
+          docker volume ls > ci-logs/docker-volumes.txt || true
+          for c in $(docker ps -a --format '{{.Names}}'); do
+            docker logs "$c" > "ci-logs/container-$c.log" 2>&1 || true
+          done
+
+      - name: Upload artifacts
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: failure-scenarios
+          path: |
+            /tmp/failure-scenarios.json
+            ci-logs/**
+          if-no-files-found: ignore
+          retention-days: 7

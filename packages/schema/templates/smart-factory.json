@@ -435,5 +435,5 @@
     }
   ],
   "experimental": true,
-  "experimental_reason": "Ships as a stand-in for an ICS monitoring lab. Not a real factory to attack. Planned for a later version."
+  "experimental_reason": "The control screen (HMI) doesn't install by itself yet, so the lab doesn't come up end to end. Planned for a later version."
 }
