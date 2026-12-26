@@ -483,6 +483,27 @@ def run(*, windows_guests: int = 0, memory_needed_mb: int | None = None, ports: 
     return {"status": worst, "ready": worst != "fail", "checks": checks}
 
 
+def _vm_max_map_count() -> int | None:
+    """Current ``vm.max_map_count`` on Linux; None elsewhere or if unreadable."""
+    if not hostenv.is_linux():
+        return None
+    try:
+        return int(Path("/proc/sys/vm/max_map_count").read_text().strip())
+    except Exception:
+        return None
+
+
+def _lab_uses_wazuh_indexer(topology: Any) -> bool:
+    from labforge_core.services.docker_roles import parse_role
+
+    for node in topology.nodes:
+        for raw in (getattr(node.config, "roles", None) or ()):
+            name, _ = parse_role(raw)
+            if name == "wazuh-indexer":
+                return True
+    return False
+
+
 def blocking_problem(topology: Any) -> tuple[str, str] | None:
     """``(code, message)`` when this particular lab cannot run here, else ``None``.
 
@@ -501,6 +522,17 @@ def blocking_problem(topology: Any) -> tuple[str, str] | None:
             why = custom_iso_problem(iso)
             if why:
                 return "custom_iso_missing", f"{n.config.hostname}: {why} Nothing was built."
+
+    if _lab_uses_wazuh_indexer(topology):
+        current = _vm_max_map_count()
+        if current is not None and current < 262144:
+            return (
+                "vm_max_map_count_low",
+                "Linux kernel setting vm.max_map_count is "
+                f"{current}, below the 262144 the Wazuh indexer needs. Without this it "
+                "exits with code 78 before the lab starts. Fix: "
+                "sudo sysctl -w vm.max_map_count=262144"
+            )
     windows = sum(1 for n in topology.nodes if is_windows_guest(n))
     need = sum(
         max(n.config.memory_mb, WINDOWS_MIN_RAM_MB) if is_windows_guest(n) else n.config.memory_mb

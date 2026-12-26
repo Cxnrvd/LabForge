@@ -1,0 +1,91 @@
+name: wazuh-recovery
+
+# Point 3 companion: build Phantom and pause the indexer for 40 s the moment
+# the dashboard logs "Creating index .kibana_1". The build must still end
+# succeeded + running, AND the dashboard log must contain the recovery line
+# "[labforge] the first start left" so this case doesn't pass by luck.
+#
+# Phantom takes ~15-25 min to pull and start in CI, so this runs on its own
+# workflow with a 60-min cap instead of sharing failure-scenarios' 30 min.
+
+on:
+  push:
+    branches: [beta]
+    paths:
+      - "apps/api/labforge_core/docker_roles/wazuh-**"
+      - "apps/api/labforge_core/**"
+      - "scripts/ci/wazuh_recovery_scenario.py"
+      - "packages/schema/templates/linux-kill-chain-phantom.json"
+      - ".github/workflows/wazuh-recovery.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: wazuh-recovery-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  recovery:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: jlumbroso/free-disk-space@3f13feab2962a87273d379ebc36ea159527e6cc9  # v1.3.2
+        with:
+          tool-cache: true
+          android: true
+          dotnet: true
+          haskell: true
+          large-packages: true
+          swap-storage: true
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install LabForge API
+        run: |
+          pip install -e packages/schema/python
+          pip install -e packages/agent
+          pip install -e "apps/api[dev]"
+
+      - name: Start the API
+        working-directory: apps/api
+        env:
+          LABFORGE_DATABASE_URL: sqlite:////tmp/labforge-ci.sqlite
+          LABFORGE_WORKSPACE_ROOT: /tmp/labforge-workspaces
+        run: |
+          mkdir -p /tmp/labforge-workspaces
+          nohup uvicorn labforge_core.api.main:app --host 127.0.0.1 --port 8000 > /tmp/api.log 2>&1 &
+          echo $! > /tmp/api.pid
+          for i in $(seq 1 30); do
+            if curl -sf http://127.0.0.1:8000/health > /dev/null; then
+              echo "API ready after ${i}s"; exit 0
+            fi
+            sleep 1
+          done
+          echo "API did not start in 30s"; cat /tmp/api.log; exit 1
+
+      - name: Run the recovery scenario
+        env:
+          LABFORGE_API_URL: http://127.0.0.1:8000/api/v1
+        run: python scripts/ci/wazuh_recovery_scenario.py
+
+      - name: Save logs on failure
+        if: ${{ failure() || cancelled() }}
+        run: |
+          mkdir -p ci-logs
+          cp /tmp/api.log ci-logs/ || true
+          docker ps -a > ci-logs/docker-ps.txt || true
+          for c in $(docker ps -a --format '{{.Names}}'); do
+            docker logs "$c" > "ci-logs/container-$c.log" 2>&1 || true
+          done
+
+      - name: Upload artifacts
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: wazuh-recovery
+          path: ci-logs/**
+          if-no-files-found: ignore
+          retention-days: 7
