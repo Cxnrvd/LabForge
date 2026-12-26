@@ -159,13 +159,29 @@ def _kill_node_on_first_start(lab_id: int, stop_event: threading.Event) -> dict:
                     break
                 continue
             if NODE_START_HINT in line.lower() or '"listening' in line.lower():
-                subprocess.run(
-                    ["docker", "exec", result["dashboard_name"],
-                     "sh", "-c", "pkill -KILL -f opensearch-dashboards || pkill -KILL node"],
-                    timeout=15,
+                # The image has no pkill/pidof/ps. Walk /proc/<pid>/comm and
+                # kill the one called "node". Echo "killed <pid>" so we can
+                # tell a real kill from a silent failure.
+                script = (
+                    "for p in /proc/[0-9]*; do "
+                    "[ \"$(cat $p/comm 2>/dev/null)\" = node ] && "
+                    "kill -9 ${p#/proc/} && echo killed ${p#/proc/}; "
+                    "done; true"
                 )
-                result["killed"] = True
-                print(f"[test] killed node in {result['dashboard_name']}", flush=True)
+                out = subprocess.run(
+                    ["docker", "exec", result["dashboard_name"],
+                     "bash", "-c", script],
+                    capture_output=True, text=True, timeout=15,
+                )
+                stdout = out.stdout or ""
+                result["kill_stdout"] = stdout
+                if "killed" in stdout:
+                    result["killed"] = True
+                    print(f"[test] killed node in {result['dashboard_name']}: "
+                          f"{stdout.strip()}", flush=True)
+                else:
+                    print(f"[test] kill attempt produced no 'killed' line: "
+                          f"stdout={stdout!r} stderr={out.stderr!r}", flush=True)
                 break
     finally:
         try:
@@ -246,13 +262,14 @@ def _run_case(mode: str) -> int:
         hold_until = time.monotonic() + POST_BUILD_HOLD_SECONDS
         lab_statuses: list[str] = []
         while time.monotonic() < hold_until:
-            listing = _api("GET", "/labs")
-            labs = listing.get("labs", []) if isinstance(listing, dict) else []
-            for lab in labs:
-                if lab.get("id") == lab_id:
-                    st = lab.get("status")
-                    if st not in lab_statuses:
-                        lab_statuses.append(st)
+            # GET /labs/{id} returns the lab dict directly; GET /labs returns
+            # a plain list, not {"labs": [...]} -- the earlier version read
+            # the wrong shape and always saw last_status = null.
+            lab = _api("GET", f"/labs/{lab_id}")
+            if isinstance(lab, dict):
+                st = lab.get("status")
+                if st and st not in lab_statuses:
+                    lab_statuses.append(st)
             time.sleep(2)
 
         logs = _dashboard_logs(lab_id)
@@ -295,6 +312,7 @@ def _run_case(mode: str) -> int:
             ok = (
                 snap.get("phase") == "succeeded"
                 and last_status == "running"
+                and killed
                 and restart_line_seen
                 and restart_count == 0
             )
