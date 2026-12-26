@@ -73,7 +73,10 @@ both down when you close it. The first build of a Wazuh-based lab (Account
 Compromise Chain, Beast Ransomware Walkthrough, Linux Kill Chain &mdash;
 Phantom Dropper) pulls ~4 GB of images and can take 30 to 40 minutes on a
 slower computer or connection; later builds reuse them and finish in a few
-minutes. From the window:
+minutes. If possible, keep Docker's data on an SSD: Wazuh labs start much
+more slowly on a USB drive or spinning disk, because the indexer's writes
+stall and the dashboard has to repair a half-made index before it comes
+up. From the window:
 
 1. In the left sidebar, click **Templates**. The gallery loads 26 templates.
 2. Pick one of the three supported Docker labs: **Account Compromise Chain

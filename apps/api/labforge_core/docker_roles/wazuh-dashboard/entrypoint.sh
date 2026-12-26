@@ -28,7 +28,7 @@ while true; do
   stuck=0
   while kill -0 "$child" 2>/dev/null; do
     sleep 10 & wait $! || true
-    [ "$repairs" -lt 3 ] || continue
+    [ "$repairs" -lt 10 ] || continue
     if half_made; then stuck=$((stuck + 1)); else stuck=0; fi
     if [ "$stuck" -ge 6 ]; then
       repairs=$((repairs + 1))

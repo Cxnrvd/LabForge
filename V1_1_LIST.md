@@ -12,4 +12,7 @@ here until v1 ships.
 
 ## Deferred
 
-(none yet)
+- Item D packs: `frr-router-proven`, `malware-triage`, `caldera-lite` as
+  `check_only` packs with a pass run and a fail run each. Not needed for
+  v1; moving them in now would shift the release commit the Windows test
+  passed on.
