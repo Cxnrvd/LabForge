@@ -1,0 +1,105 @@
+{
+  "steps": [
+    {
+      "title": "The hunt finds: certutil download",
+      "on_node": "analyst",
+      "command": "curl -s -G \"$ES_URL/labforge-ransomware/_count\" --data-urlencode 'q=event.code:1 AND process.name:certutil.exe'",
+      "verify": {
+        "kind": "exec",
+        "on_node": "analyst",
+        "command": "curl -s -G \"$ES_URL/labforge-ransomware/_count\" --data-urlencode 'q=event.code:1 AND process.name:certutil.exe' | jq -e '.count > 0'"
+      }
+    },
+    {
+      "title": "The hunt finds: Kerberos RC4 tickets",
+      "on_node": "analyst",
+      "command": "curl -s -G \"$ES_URL/labforge-ransomware/_count\" --data-urlencode 'q=event.code:4769 AND winlog.event_data.TicketEncryptionType:0x17'",
+      "verify": {
+        "kind": "exec",
+        "on_node": "analyst",
+        "command": "curl -s -G \"$ES_URL/labforge-ransomware/_count\" --data-urlencode 'q=event.code:4769 AND winlog.event_data.TicketEncryptionType:0x17' | jq -e '.count > 0'"
+      }
+    },
+    {
+      "title": "The hunt finds: new domain admin",
+      "on_node": "analyst",
+      "command": "curl -s -G \"$ES_URL/labforge-ransomware/_count\" --data-urlencode 'q=event.code:(4720 OR 4728)'",
+      "verify": {
+        "kind": "exec",
+        "on_node": "analyst",
+        "command": "curl -s -G \"$ES_URL/labforge-ransomware/_count\" --data-urlencode 'q=event.code:(4720 OR 4728)' | jq -e '.count > 0'"
+      }
+    },
+    {
+      "title": "The hunt finds: NTDS copy",
+      "on_node": "analyst",
+      "command": "curl -s -G \"$ES_URL/labforge-ransomware/_count\" --data-urlencode 'q=event.code:1 AND process.name:ntdsutil.exe'",
+      "verify": {
+        "kind": "exec",
+        "on_node": "analyst",
+        "command": "curl -s -G \"$ES_URL/labforge-ransomware/_count\" --data-urlencode 'q=event.code:1 AND process.name:ntdsutil.exe' | jq -e '.count > 0'"
+      }
+    },
+    {
+      "title": "The hunt finds: PsExec services",
+      "on_node": "analyst",
+      "command": "curl -s -G \"$ES_URL/labforge-ransomware/_count\" --data-urlencode 'q=event.code:7045 AND winlog.event_data.ServiceName:PSEXESVC'",
+      "verify": {
+        "kind": "exec",
+        "on_node": "analyst",
+        "command": "curl -s -G \"$ES_URL/labforge-ransomware/_count\" --data-urlencode 'q=event.code:7045 AND winlog.event_data.ServiceName:PSEXESVC' | jq -e '.count > 0'"
+      }
+    },
+    {
+      "title": "The hunt finds: renamed sync tool",
+      "on_node": "analyst",
+      "command": "curl -s -G \"$ES_URL/labforge-ransomware/_count\" --data-urlencode 'q=process.name:svcupd.exe'",
+      "verify": {
+        "kind": "exec",
+        "on_node": "analyst",
+        "command": "curl -s -G \"$ES_URL/labforge-ransomware/_count\" --data-urlencode 'q=process.name:svcupd.exe' | jq -e '.count > 0'"
+      }
+    },
+    {
+      "title": "The hunt finds: exfil traffic",
+      "on_node": "analyst",
+      "command": "curl -s -G \"$ES_URL/labforge-ransomware/_count\" --data-urlencode 'q=event.dataset:fw.traffic AND destination.ip:198.51.100.77'",
+      "verify": {
+        "kind": "exec",
+        "on_node": "analyst",
+        "command": "curl -s -G \"$ES_URL/labforge-ransomware/_count\" --data-urlencode 'q=event.dataset:fw.traffic AND destination.ip:198.51.100.77' | jq -e '.count > 0'"
+      }
+    },
+    {
+      "title": "The hunt finds: encrypted files",
+      "on_node": "analyst",
+      "command": "curl -s -G \"$ES_URL/labforge-ransomware/_count\" --data-urlencode 'q=event.code:11 AND file.extension:hlq1x'",
+      "verify": {
+        "kind": "exec",
+        "on_node": "analyst",
+        "command": "curl -s -G \"$ES_URL/labforge-ransomware/_count\" --data-urlencode 'q=event.code:11 AND file.extension:hlq1x' | jq -e '.count > 0'"
+      }
+    },
+    {
+      "title": "The hunt finds: cleared logs",
+      "on_node": "analyst",
+      "command": "curl -s -G \"$ES_URL/labforge-ransomware/_count\" --data-urlencode 'q=event.code:1102'",
+      "verify": {
+        "kind": "exec",
+        "on_node": "analyst",
+        "command": "curl -s -G \"$ES_URL/labforge-ransomware/_count\" --data-urlencode 'q=event.code:1102' | jq -e '.count > 0'"
+      }
+    },
+    {
+      "title": "A search for something that never happened finds nothing",
+      "verify": {
+        "kind": "exec",
+        "on_node": "analyst",
+        "command": "curl -s -G \"$ES_URL/labforge-ransomware/_count\" --data-urlencode 'q=process.name:not-in-this-lab.exe' | jq -e '.count == 0'"
+      }
+    }
+  ],
+  "break": {
+    "stop": "elastic"
+  }
+}
