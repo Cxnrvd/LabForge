@@ -100,3 +100,6 @@ docs/labs/malware-triage.md
 apps/desktop/dist/
 *.db-shm
 *.db-wal
+
+# v1.1 known-problem list is pushed
+!V1_1_LIST.md
