@@ -152,7 +152,7 @@ def has_windows_guests(topology: LabConfig) -> bool:
 # ansible bootstrap, elastic's first boot provisions indices. When any of these is in
 # the topology the build runner uses a longer --wait-timeout so the whole stack has
 # time to go healthy rather than compose dropping it as "partial" at the first timeout.
-_SLOW_FIRST_BOOT_ROLES = frozenset({"wazuh-manager", "splunk-enterprise", "elastic"})
+_SLOW_FIRST_BOOT_ROLES = frozenset({"wazuh-manager", "splunk-enterprise", "elastic", "kubernetes-goat"})
 
 
 def has_slow_first_boot_roles(topology: LabConfig) -> bool:

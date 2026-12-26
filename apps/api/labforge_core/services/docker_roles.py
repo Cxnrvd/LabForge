@@ -457,12 +457,19 @@ _ROLES: tuple[DockerRole, ...] = (
             "until [ -f \"$$KUBECONFIG\" ]; do sleep 2; done; "
             "sed -i 's#https://127.0.0.1:6443#https://{peer_ip:k3s}:6443#' \"$$KUBECONFIG\"; "
             "until kubectl get nodes >/dev/null 2>&1; do sleep 5; done; "
-            "cd /tmp && wget -qO- https://github.com/madhuakula/kubernetes-goat/archive/refs/heads/master.tar.gz | tar xz && "
-            "cd kubernetes-goat-master && bash setup-kubernetes-goat.sh || true; "
+            "cd /tmp && wget -qO- https://github.com/madhuakula/kubernetes-goat/archive/723a0db478f050d173d23b4ce5044b65bce0bdd0.tar.gz | tar xz && "
+            "cd kubernetes-goat-723a0db478f050d173d23b4ce5044b65bce0bdd0 && bash setup-kubernetes-goat.sh && touch /tmp/goat-applied; "
             "tail -f /dev/null",
         ),
         volumes=("labforge-k3s-kube:/output",),
         depends_on=("k3s",),
+        # The setup script only hands the workloads to the cluster, which then still has to pull
+        # their images. The lab is running once every one of them is available, not before.
+        healthcheck=_hc(
+            "test -f /tmp/goat-applied && kubectl --kubeconfig /output/kubeconfig.yaml "
+            "wait deployment --all -A --for=condition=Available --timeout=5s",
+            interval=10, retries=120, start=60, timeout=15,
+        ),
         note="Applies Madhu Akula's kubernetes-goat via the project's own setup script, using "
              "the admin kubeconfig that k3s writes to the shared 'labforge-k3s-kube' volume. "
              "Not integration-tested against a live Docker engine.",
