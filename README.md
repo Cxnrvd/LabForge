@@ -66,9 +66,14 @@ pnpm install
 pnpm desktop
 ```
 
-The first start builds the web interface (a minute or two). The window opens
-on free ports, carries its own API, and shuts both down when you close it.
-From the window:
+The first start builds the web interface (a minute or two), and the first
+`pnpm desktop` may also download the Electron runtime before the window
+appears. The window opens on free ports, carries its own API, and shuts
+both down when you close it. The first build of a Wazuh-based lab (Account
+Compromise Chain, Beast Ransomware Walkthrough, Linux Kill Chain &mdash;
+Phantom Dropper) pulls ~4 GB of images and can take 30 to 40 minutes on a
+slower computer or connection; later builds reuse them and finish in a few
+minutes. From the window:
 
 1. In the left sidebar, click **Templates**. The gallery loads 26 templates.
 2. Pick one of the three supported Docker labs: **Account Compromise Chain
