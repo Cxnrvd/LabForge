@@ -1,0 +1,2 @@
+# Function codes that change something in a controller: write coil(s) and write register(s).
+alert modbus any any -> any 502 (msg:"LABFORGE Modbus write to a controller"; modbus: access write; classtype:protocol-command-decode; sid:1000001; rev:1;)

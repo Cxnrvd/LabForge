@@ -1,0 +1,23 @@
+logLevel: warn
+api: yes
+apiAddress: 127.0.0.1:9997
+rtsp: yes
+rtspAddress: :8554
+protocols: [tcp]
+hls: yes
+hlsAddress: :8888
+hlsAlwaysRemux: yes
+hlsVariant: mpegts
+rtmp: no
+webrtc: no
+srt: no
+
+# Like many cameras left at their defaults, this one asks for no password.
+paths:
+  live:
+    runOnInit: >-
+      ffmpeg -hide_banner -loglevel error -re -f lavfi -i testsrc2=size=640x360:rate=5
+      -vf drawtext=fontfile=/usr/share/fonts/dejavu/DejaVuSans.ttf:textfile=/tmp/camera-name:x=16:y=44:fontsize=26:fontcolor=white:box=1:boxcolor=black@0.6,drawtext=fontfile=/usr/share/fonts/dejavu/DejaVuSans.ttf:text=%{localtime}:x=16:y=312:fontsize=26:fontcolor=white:box=1:boxcolor=black@0.6
+      -c:v libx264 -preset ultrafast -tune zerolatency -pix_fmt yuv420p -g 10 -b:v 300k
+      -rtsp_transport tcp -f rtsp rtsp://127.0.0.1:8554/live
+    runOnInitRestart: yes

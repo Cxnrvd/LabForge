@@ -1,0 +1,20 @@
+id: factory-firewall-watching
+kind: baseline
+title: The firewall filters and watches Modbus
+description: >
+  Read-only checks for the zone-firewall role: traffic between zones is dropped unless a rule allows it, and Suricata runs with the Modbus rule.
+fidelity: real
+check_only: true
+telemetry:
+  - '/var/log/suricata/eve.json'
+verify:
+  - type: command
+    name: Traffic between zones is dropped by default
+    command: "iptables -S FORWARD"
+    expect_regex: '^-P FORWARD DROP$'
+    timeout: 15
+  - type: command
+    name: Suricata accepts its rules and is running
+    command: "suricata -T -c /etc/suricata/labforge/suricata.yaml >/dev/null 2>&1 && pidof suricata >/dev/null && echo watching"
+    expect_regex: '^watching$'
+    timeout: 60

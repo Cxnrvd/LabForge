@@ -1,0 +1,20 @@
+id: wazuh-sees-plc-writes
+kind: baseline
+title: Wazuh listens to the factory
+description: >
+  Read-only checks for the wazuh-manager role in the smart factory: Wazuh accepts its rules, and the firewall and the engineering workstation report to it.
+fidelity: real
+check_only: true
+telemetry:
+  - 'Wazuh rule 100240'
+verify:
+  - type: command
+    name: Wazuh accepts its rules
+    command: "/var/ossec/bin/wazuh-analysisd -t >/dev/null 2>&1; echo \"exit=$?\""
+    expect_regex: '^exit=0$'
+    timeout: 60
+  - type: command
+    name: Firewall and workstation are connected
+    command: "for i in $(seq 1 15); do n=$(/var/ossec/bin/agent_control -l | grep -E 'Name: (fw-itot|eng-ws01),' | grep -c Active); [ \"$n\" -eq 2 ] && { echo 'both connected'; break; }; sleep 5; done"
+    expect_regex: '^both connected$'
+    timeout: 100

@@ -64,10 +64,9 @@ from labforge_core.services.docker_roles import (
 ROLE_BUILD_ROOT = Path(__file__).resolve().parent.parent / "docker_roles"
 
 # Node types with no container path at all, regardless of role: nothing today can stand in for
-# a real domain controller or an ICS HMI, and "internet" is a symbolic node on every provider.
+# a real domain controller, and "internet" is a symbolic node on every provider.
 _HARD_VM_ONLY: set[NodeType] = {
     NodeType.DOMAIN_CONTROLLER,
-    NodeType.ICS_HMI,
     NodeType.INTERNET,
 }
 # Node types that need a real VM only when the node's own role doesn't resolve to a container.
@@ -79,6 +78,7 @@ _SOFT_VM_ONLY: set[NodeType] = {
     NodeType.FIREWALL,
     NodeType.ROUTER,
     NodeType.CAMERA,
+    NodeType.ICS_HMI,
 }
 _VM_ONLY: set[NodeType] = _HARD_VM_ONLY | _SOFT_VM_ONLY
 
@@ -1014,6 +1014,10 @@ _WEB_ROLES: dict[str, tuple[str, str]] = {
     "prometheus": ("/", "Prometheus"),
     "vault": ("/ui", "Vault"),
     "openplc": ("/", "OpenPLC"),
+    "openplc-boiler": ("/", "Boiler PLC"),
+    "openplc-conveyor": ("/", "Conveyor PLC"),
+    "fuxa-hmi": ("/", "Control screen"),
+    "test-camera": ("/live", "Camera"),
 }
 
 

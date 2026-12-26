@@ -35,7 +35,7 @@ Needs column lists the hard prerequisites (RAM, provider, OS, extra hardware or 
 | ransomware-intrusion-lab | docker | Windows container host, 10 GB RAM | not tested | not tested | not tested | not tested | experimental |
 | ransomware-intrusion-linux-lab | docker | 3 GB RAM | PASS (6f3eeb1) | PASS (6f3eeb1) | `nothing_to_check` | clean | experimental (needs PROVEN check in step 3) |
 | red-team-range | vagrant+virtualbox | Windows, 14.8 GB RAM | not tested (blocked by basic-ad path) | not tested | not tested | not tested | experimental |
-| smart-factory | vagrant+virtualbox | 12 GB RAM | not tested | not tested | not tested | not tested | experimental |
+| smart-factory | docker | 10 GB RAM | not tested | not tested | not tested | not tested | experimental |
 | solarwinds-walkthrough-lab | docker | 1.8 GB RAM | PASS (6f3eeb1) | PASS (6f3eeb1) | `nothing_to_check` | clean | experimental (needs PROVEN check in step 3) |
 | splunk-walkthrough-lab | docker | 5.6 GB RAM | PASS (6f3eeb1) | PASS (6f3eeb1) | `nothing_to_check` | clean | experimental (needs PROVEN check in step 3) |
 | telecom-ad-rts | vagrant+virtualbox | Windows, 17.4 GB RAM | not tested (blocked by basic-ad path) | not tested | not tested | not tested | experimental |

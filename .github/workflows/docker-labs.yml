@@ -44,6 +44,7 @@ jobs:
           - cve-lab-log4shell
           - frr-smoke-lab
           - wan-sim
+          - smart-factory
           - llm-red-team-range
           - honeypot-demo-lab
           - k8s-attack-range

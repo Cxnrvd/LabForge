@@ -36,6 +36,8 @@ DOCKER_ONLY_ROLES = {
     "local-llm", "rag-chatbot", "qdrant",
     # WAN lab: routers and branch machines depend on the separate networks only Docker labs get.
     "wan-router", "branch-workstation", "branch-fileserver",
+    # Factory lab: the same separate networks, with a firewall between them.
+    "zone-firewall", "openplc-boiler", "openplc-conveyor", "fuxa-hmi", "test-camera", "eng-workstation",
     # Splunk and Zeek are container-only roles (images); no curated Vagrant installer.
     "splunk-enterprise", "splunk-forwarder", "zeek",
     # Elastic Agent sidecar: Docker image only.
@@ -130,7 +132,6 @@ def test_every_role_on_a_template_resolves_to_a_curated_installer(topology):
 # and install nothing, so the build now warns about them on purpose.
 _EXPECTED_WARNING_TEMPLATES = {
     "cve-lab-log4shell": {"log4shell-target"},
-    "smart-factory": {"rapidscada", "siemens-simatic", "schneider-modicon", "hikvision", "dahua"},
     "telecom-ad-rts": {"'DNS'", "domain-joined"},
     "basic-ad": {"'DNS'", "domain-joined"},
     "red-team-range": {"'DNS'", "domain-joined"},
@@ -176,7 +177,7 @@ def test_docker_native_templates_warn_instead_of_silently_doing_nothing_on_vagra
 # {template_id: {hostname: expected_role_id}} for every node that should now survive on Docker.
 NOW_CONTAINERIZED = {
     "red-team-range": {"fw01": "pfsense", "rtr01": "frr"},
-    "smart-factory": {"fw01": "pfsense", "cam01": "mediamtx", "cam02": "mediamtx"},
+    "smart-factory": {"fw01": "zone-firewall", "cam01": "test-camera", "cam02": "test-camera", "hmi01": "fuxa-hmi"},
     "telecom-ad-rts": {"fw01": "pfsense"},  # role is 'pfsense-emulator', aliased to pfsense
 }
 
@@ -185,7 +186,6 @@ STILL_VM_ONLY = {
     "basic-ad": {"dc01"},
     "red-team-range": {"dc01"},
     "telecom-ad-rts": {"dc01"},
-    "smart-factory": {"internet", "hmi01"},
 }
 
 

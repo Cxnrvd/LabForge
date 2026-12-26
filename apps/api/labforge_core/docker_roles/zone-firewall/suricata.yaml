@@ -1,0 +1,44 @@
+%YAML 1.1
+---
+vars:
+  address-groups:
+    HOME_NET: "any"
+    EXTERNAL_NET: "any"
+  port-groups:
+    MODBUS_PORTS: "502"
+
+default-log-dir: /var/log/suricata/
+stats:
+  enabled: no
+
+outputs:
+  - eve-log:
+      enabled: yes
+      filetype: regular
+      filename: eve.json
+      types:
+        - alert
+
+logging:
+  default-log-level: notice
+  outputs:
+    - console:
+        enabled: yes
+
+app-layer:
+  protocols:
+    modbus:
+      enabled: yes
+      detection-ports:
+        dp: 502
+      stream-depth: 0
+
+# Traffic between containers carries unfinished checksums, so they are not checked.
+stream:
+  checksum-validation: no
+
+default-rule-path: /etc/suricata/labforge
+rule-files:
+  - modbus.rules
+classification-file: /etc/suricata/classification.config
+reference-config-file: /etc/suricata/reference.config

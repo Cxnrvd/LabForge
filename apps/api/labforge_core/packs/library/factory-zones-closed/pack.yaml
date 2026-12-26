@@ -1,0 +1,20 @@
+id: factory-zones-closed
+kind: baseline
+title: From outside only the engineering workstation answers
+description: >
+  Checks for the smart factory, run on the red team machine: SSH to the engineering workstation is open, the controllers, the control screen and the cameras are not reachable.
+fidelity: real
+check_only: true
+telemetry:
+  - 'iptables -S FORWARD on the firewall'
+verify:
+  - type: command
+    name: SSH for remote maintenance is open
+    command: "nc -z -w 4 eng-ws01 22 && echo open"
+    expect_regex: '^open$'
+    timeout: 15
+  - type: command
+    name: The factory zones are closed
+    command: "n=0; for t in 'plc-boiler 502' 'plc-conv 502' 'plc-boiler 8080' 'hmi01 1881' 'cam-floor1 8554' 'cam-floor2 8554'; do nc -z -w 3 $t && n=$((n+1)); done; ip route get \"$(getent hosts plc-boiler | cut -d' ' -f1)\" | grep -q \"via $LABFORGE_GATEWAY\" && echo \"reachable=$n\""
+    expect_regex: '^reachable=0$'
+    timeout: 40

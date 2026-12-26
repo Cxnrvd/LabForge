@@ -85,4 +85,15 @@
     </mitre>
     <group>chatbot,data_leak,</group>
   </rule>
+
+  <!-- Factory: Suricata on the firewall between the zones saw a write to a controller. -->
+  <rule id="100240" level="10">
+    <if_sid>86601</if_sid>
+    <field name="alert.signature_id">^1000001$</field>
+    <description>Modbus write to controller $(dest_ip) from $(src_ip)</description>
+    <mitre>
+      <id>T0836</id>
+    </mitre>
+    <group>ics,modbus,</group>
+  </rule>
 </group>

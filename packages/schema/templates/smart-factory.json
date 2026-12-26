@@ -2,376 +2,11 @@
   "category": "ICS and OT",
   "difficulty": "advanced",
   "id": "smart-factory",
-  "name": "Smart Factory (ICS Monitoring, Experimental)",
-  "description": "Experimental: this OT/IT segmented factory does not `vagrant up` end-to-end yet. The HMI node (hmi01) carries the Rapid SCADA role, which has no pinnable Linux installer, so its provisioner stops with an error until a maintained Rapid SCADA v6 build is pointed at the rapidscada role. Drop that role or supply an installable HMI to bring the whole lab up. Everything else provisions: 2 PLCs running OpenPLC over Modbus TCP, 2 IP cameras streaming via MediaMTX (Hikvision + Dahua flavours), a single-node Wazuh manager, an engineering workstation with the OpenPLC editor, an IT/OT firewall, and a Kali red-teamer. All Linux base boxes. First `vagrant up` takes about 10 minutes for box downloads and another 5 to 8 minutes for provisioning. Total RAM about 12 GB.",
+  "name": "Smart Factory (ICS Monitoring)",
+  "description": "A small factory with four separate networks and a firewall between them. Two controllers run OpenPLC, one for a boiler and one for a conveyor, and a FUXA control screen shows and changes their values over Modbus TCP. The boiler water, the belt and the pictures of the two cameras are simulated; the controllers, the protocols and the firewall are real. From outside, only SSH to the engineering workstation is open, for remote maintenance. Suricata on the firewall reports every Modbus write that crosses it to Wazuh. Uses about 10 GB of memory.",
   "network_cidr": "10.50.0.0/16",
-  "provider": "virtualbox",
-  "version": "1.0",
-  "nodes": [
-    {
-      "id": "internet",
-      "type": "internet",
-      "label": "Internet",
-      "position": {
-        "x": -875,
-        "y": -160
-      },
-      "config": {
-        "os": "ubuntu_2204",
-        "ip": "203.0.113.1",
-        "hostname": "internet",
-        "cves": [],
-        "roles": [
-          "external"
-        ],
-        "memory_mb": 256,
-        "cpus": 1,
-        "credentials": {
-          "username": "external",
-          "password": "n/a"
-        },
-        "vlan": null,
-        "gateway": null
-      }
-    },
-    {
-      "id": "kali01",
-      "type": "attacker",
-      "label": "Red Team Kali",
-      "position": {
-        "x": -875,
-        "y": 240
-      },
-      "config": {
-        "os": "kali_rolling",
-        "ip": "10.50.0.100",
-        "hostname": "redteam",
-        "cves": [],
-        "roles": [
-          "modbus-tcp",
-          "wireshark",
-          "nmap"
-        ],
-        "memory_mb": 2048,
-        "cpus": 2,
-        "credentials": {
-          "username": "vagrant",
-          "password": "kali"
-        },
-        "vlan": null,
-        "gateway": "10.50.0.1"
-      }
-    },
-    {
-      "id": "fw01",
-      "type": "firewall",
-      "label": "IT/OT Firewall",
-      "position": {
-        "x": -525,
-        "y": 40
-      },
-      "config": {
-        "os": "ubuntu_2204",
-        "ip": "10.50.1.1",
-        "hostname": "fw-itot",
-        "cves": [],
-        "roles": [
-          "pfsense",
-          "suricata",
-          "iptables"
-        ],
-        "memory_mb": 512,
-        "cpus": 1,
-        "credentials": {
-          "username": "vagrant",
-          "password": "Factory!Fw2025"
-        },
-        "vlan": null,
-        "gateway": null
-      }
-    },
-    {
-      "id": "wks-eng",
-      "type": "workstation",
-      "label": "Engineering",
-      "position": {
-        "x": -175,
-        "y": -200
-      },
-      "config": {
-        "os": "ubuntu_2204",
-        "ip": "10.50.10.20",
-        "hostname": "eng-ws01",
-        "cves": [],
-        "roles": [
-          "openplc@v3",
-          "modbus-tcp"
-        ],
-        "memory_mb": 2048,
-        "cpus": 2,
-        "credentials": {
-          "username": "vagrant",
-          "password": "Plant!2025"
-        },
-        "vlan": 10,
-        "gateway": "10.50.10.1"
-      }
-    },
-    {
-      "id": "wazuh01",
-      "type": "server",
-      "label": "Wazuh Manager",
-      "position": {
-        "x": -175,
-        "y": 240
-      },
-      "config": {
-        "os": "ubuntu_2204",
-        "ip": "10.50.10.50",
-        "hostname": "wazuh-mgr",
-        "cves": [],
-        "roles": [
-          "wazuh-manager@4.9.0"
-        ],
-        "memory_mb": 3072,
-        "cpus": 2,
-        "credentials": {
-          "username": "vagrant",
-          "password": "Wazuh!Mgr2025"
-        },
-        "vlan": 10,
-        "gateway": "10.50.10.1"
-      }
-    },
-    {
-      "id": "hmi01",
-      "type": "ics_hmi",
-      "label": "HMI Console",
-      "position": {
-        "x": 175,
-        "y": 40
-      },
-      "config": {
-        "os": "ubuntu_2204",
-        "ip": "10.50.20.30",
-        "hostname": "hmi01",
-        "cves": [],
-        "roles": [
-          "rapidscada@6.1",
-          "modbus-tcp",
-          "wazuh@4.9.0"
-        ],
-        "memory_mb": 1536,
-        "cpus": 1,
-        "credentials": {
-          "username": "vagrant",
-          "password": "Hmi!Lab2025"
-        },
-        "vlan": 20,
-        "gateway": "10.50.20.1"
-      }
-    },
-    {
-      "id": "plc01",
-      "type": "ics_plc",
-      "label": "Boiler PLC",
-      "position": {
-        "x": 525,
-        "y": -200
-      },
-      "config": {
-        "os": "ubuntu_2204",
-        "ip": "10.50.20.40",
-        "hostname": "plc-boiler",
-        "cves": [],
-        "roles": [
-          "openplc@v3",
-          "siemens-simatic@TIA Portal V19",
-          "modbus-tcp"
-        ],
-        "memory_mb": 768,
-        "cpus": 1,
-        "credentials": {
-          "username": "vagrant",
-          "password": "Plc!Lab2025"
-        },
-        "vlan": 20,
-        "gateway": "10.50.20.1"
-      }
-    },
-    {
-      "id": "plc02",
-      "type": "ics_plc",
-      "label": "Conveyor PLC",
-      "position": {
-        "x": 525,
-        "y": 240
-      },
-      "config": {
-        "os": "ubuntu_2204",
-        "ip": "10.50.20.41",
-        "hostname": "plc-conv",
-        "cves": [],
-        "roles": [
-          "openplc@v3",
-          "schneider-modicon@EcoStruxure 15.x",
-          "modbus-tcp"
-        ],
-        "memory_mb": 768,
-        "cpus": 1,
-        "credentials": {
-          "username": "vagrant",
-          "password": "Plc!Lab2025"
-        },
-        "vlan": 20,
-        "gateway": "10.50.20.1"
-      }
-    },
-    {
-      "id": "cam01",
-      "type": "camera",
-      "label": "Floor 1 CCTV",
-      "position": {
-        "x": 875,
-        "y": -200
-      },
-      "config": {
-        "os": "ubuntu_2204",
-        "ip": "10.50.30.10",
-        "hostname": "cam-floor1",
-        "cves": [],
-        "roles": [
-          "mediamtx@1.9.x",
-          "hikvision"
-        ],
-        "memory_mb": 512,
-        "cpus": 1,
-        "credentials": {
-          "username": "vagrant",
-          "password": "Cam!Floor2025"
-        },
-        "vlan": 30,
-        "gateway": "10.50.30.1"
-      }
-    },
-    {
-      "id": "cam02",
-      "type": "camera",
-      "label": "Floor 2 CCTV",
-      "position": {
-        "x": 875,
-        "y": 240
-      },
-      "config": {
-        "os": "ubuntu_2204",
-        "ip": "10.50.30.11",
-        "hostname": "cam-floor2",
-        "cves": [],
-        "roles": [
-          "mediamtx@1.9.x",
-          "dahua"
-        ],
-        "memory_mb": 512,
-        "cpus": 1,
-        "credentials": {
-          "username": "vagrant",
-          "password": "Cam!Floor2025"
-        },
-        "vlan": 30,
-        "gateway": "10.50.30.1"
-      }
-    }
-  ],
-  "edges": [
-    {
-      "id": "e1",
-      "source": "internet",
-      "target": "fw01",
-      "protocol": "tcp",
-      "port": null,
-      "label": "WAN"
-    },
-    {
-      "id": "e2",
-      "source": "fw01",
-      "target": "wks-eng",
-      "protocol": "tcp",
-      "port": null,
-      "label": "IT LAN"
-    },
-    {
-      "id": "e3",
-      "source": "fw01",
-      "target": "wazuh01",
-      "protocol": "tcp",
-      "port": null,
-      "label": "IT LAN"
-    },
-    {
-      "id": "e4",
-      "source": "fw01",
-      "target": "hmi01",
-      "protocol": "ssh",
-      "port": 22,
-      "label": "Eng \u2192 HMI"
-    },
-    {
-      "id": "e5",
-      "source": "hmi01",
-      "target": "plc01",
-      "protocol": "modbus",
-      "port": 502,
-      "label": "Modbus TCP"
-    },
-    {
-      "id": "e6",
-      "source": "hmi01",
-      "target": "plc02",
-      "protocol": "modbus",
-      "port": 502,
-      "label": "Modbus TCP"
-    },
-    {
-      "id": "e7",
-      "source": "hmi01",
-      "target": "cam01",
-      "protocol": "rtsp",
-      "port": 8554,
-      "label": "RTSP"
-    },
-    {
-      "id": "e8",
-      "source": "hmi01",
-      "target": "cam02",
-      "protocol": "rtsp",
-      "port": 8554,
-      "label": "RTSP"
-    },
-    {
-      "id": "e9",
-      "source": "wazuh01",
-      "target": "hmi01",
-      "protocol": "tcp",
-      "port": 1514,
-      "label": "Wazuh agent"
-    },
-    {
-      "id": "e10",
-      "source": "wazuh01",
-      "target": "wks-eng",
-      "protocol": "tcp",
-      "port": 1514,
-      "label": "Wazuh agent"
-    },
-    {
-      "id": "e11",
-      "source": "kali01",
-      "target": "fw01",
-      "protocol": "tcp",
-      "port": null,
-      "label": "External attacker"
-    }
-  ],
+  "provider": "docker",
+  "version": "2.0",
   "zones": [
     {
       "id": "z-ext",
@@ -434,6 +69,470 @@
       "opacity": 0.1
     }
   ],
+  "nodes": [
+    {
+      "id": "kali01",
+      "type": "attacker",
+      "label": "Red team",
+      "position": {
+        "x": -875,
+        "y": 40
+      },
+      "config": {
+        "os": "kali_rolling",
+        "ip": "10.50.0.100",
+        "hostname": "redteam",
+        "cves": [],
+        "roles": [],
+        "memory_mb": 1024,
+        "cpus": 1,
+        "credentials": {
+          "username": "kali",
+          "password": "LabForge!2026"
+        },
+        "vlan": null,
+        "gateway": "10.50.0.1",
+        "packs": [
+          {
+            "id": "factory-zones-closed"
+          }
+        ]
+      }
+    },
+    {
+      "id": "fw01",
+      "type": "firewall",
+      "label": "IT/OT firewall",
+      "position": {
+        "x": -525,
+        "y": 40
+      },
+      "config": {
+        "os": "ubuntu_2204",
+        "ip": "10.50.10.1",
+        "hostname": "fw-itot",
+        "cves": [],
+        "roles": [
+          "zone-firewall"
+        ],
+        "memory_mb": 1024,
+        "cpus": 1,
+        "credentials": {
+          "username": "vagrant",
+          "password": "Factory!Fw2025"
+        },
+        "vlan": null,
+        "gateway": null,
+        "packs": [
+          {
+            "id": "factory-firewall-watching"
+          }
+        ]
+      }
+    },
+    {
+      "id": "wks-eng",
+      "type": "workstation",
+      "label": "Engineering",
+      "position": {
+        "x": -175,
+        "y": -300
+      },
+      "config": {
+        "os": "ubuntu_2204",
+        "ip": "10.50.10.20",
+        "hostname": "eng-ws01",
+        "cves": [],
+        "roles": [
+          "eng-workstation"
+        ],
+        "memory_mb": 512,
+        "cpus": 1,
+        "credentials": {
+          "username": "engineer",
+          "password": "Plant!2025"
+        },
+        "vlan": 10,
+        "gateway": "10.50.10.1",
+        "packs": [
+          {
+            "id": "factory-process-live"
+          }
+        ]
+      }
+    },
+    {
+      "id": "wazuh-manager",
+      "type": "server",
+      "label": "Wazuh manager",
+      "position": {
+        "x": -175,
+        "y": -160
+      },
+      "config": {
+        "os": "ubuntu_2204",
+        "ip": "10.50.10.50",
+        "hostname": "wazuh-manager",
+        "cves": [],
+        "roles": [
+          "wazuh-manager"
+        ],
+        "memory_mb": 1536,
+        "cpus": 2,
+        "credentials": {
+          "username": "admin",
+          "password": "LabForge!2026"
+        },
+        "vlan": 10,
+        "gateway": "10.50.10.1",
+        "packs": [
+          {
+            "id": "wazuh-sees-plc-writes"
+          }
+        ]
+      }
+    },
+    {
+      "id": "wazuh-indexer",
+      "type": "server",
+      "label": "Wazuh indexer",
+      "position": {
+        "x": -175,
+        "y": -30
+      },
+      "config": {
+        "os": "ubuntu_2204",
+        "ip": "10.50.10.51",
+        "hostname": "wazuh-indexer",
+        "cves": [],
+        "roles": [
+          "wazuh-indexer"
+        ],
+        "memory_mb": 2048,
+        "cpus": 2,
+        "credentials": {
+          "username": "admin",
+          "password": "LabForge!2026"
+        },
+        "vlan": 10,
+        "gateway": "10.50.10.1"
+      }
+    },
+    {
+      "id": "wazuh-dashboard",
+      "type": "server",
+      "label": "Wazuh dashboard",
+      "position": {
+        "x": -175,
+        "y": 100
+      },
+      "config": {
+        "os": "ubuntu_2204",
+        "ip": "10.50.10.52",
+        "hostname": "wazuh-dashboard",
+        "cves": [],
+        "roles": [
+          "wazuh-dashboard"
+        ],
+        "memory_mb": 1024,
+        "cpus": 1,
+        "credentials": {
+          "username": "admin",
+          "password": "LabForge!2026"
+        },
+        "vlan": 10,
+        "gateway": "10.50.10.1"
+      }
+    },
+    {
+      "id": "wazuh-certgen",
+      "type": "server",
+      "label": "Wazuh cert generator",
+      "position": {
+        "x": -175,
+        "y": 230
+      },
+      "config": {
+        "os": "ubuntu_2204",
+        "ip": "10.50.10.53",
+        "hostname": "wazuh-certgen",
+        "cves": [],
+        "roles": [
+          "wazuh-certgen"
+        ],
+        "memory_mb": 256,
+        "cpus": 1,
+        "credentials": {
+          "username": "admin",
+          "password": "LabForge!2026"
+        },
+        "vlan": 10,
+        "gateway": "10.50.10.1"
+      }
+    },
+    {
+      "id": "wazuh-secadmin",
+      "type": "server",
+      "label": "Wazuh security bootstrap",
+      "position": {
+        "x": -175,
+        "y": 360
+      },
+      "config": {
+        "os": "ubuntu_2204",
+        "ip": "10.50.10.54",
+        "hostname": "wazuh-secadmin",
+        "cves": [],
+        "roles": [
+          "wazuh-secadmin"
+        ],
+        "memory_mb": 256,
+        "cpus": 1,
+        "credentials": {
+          "username": "admin",
+          "password": "LabForge!2026"
+        },
+        "vlan": 10,
+        "gateway": "10.50.10.1"
+      }
+    },
+    {
+      "id": "hmi01",
+      "type": "ics_hmi",
+      "label": "Control screen",
+      "position": {
+        "x": 175,
+        "y": 40
+      },
+      "config": {
+        "os": "ubuntu_2204",
+        "ip": "10.50.20.30",
+        "hostname": "hmi01",
+        "cves": [],
+        "roles": [
+          "fuxa-hmi"
+        ],
+        "memory_mb": 768,
+        "cpus": 1,
+        "credentials": {
+          "username": "vagrant",
+          "password": "Hmi!Lab2025"
+        },
+        "vlan": 20,
+        "gateway": "10.50.20.1"
+      }
+    },
+    {
+      "id": "plc01",
+      "type": "ics_plc",
+      "label": "Boiler PLC",
+      "position": {
+        "x": 525,
+        "y": -200
+      },
+      "config": {
+        "os": "ubuntu_2204",
+        "ip": "10.50.20.40",
+        "hostname": "plc-boiler",
+        "cves": [],
+        "roles": [
+          "openplc-boiler"
+        ],
+        "memory_mb": 512,
+        "cpus": 1,
+        "credentials": {
+          "username": "openplc",
+          "password": "openplc"
+        },
+        "vlan": 20,
+        "gateway": "10.50.20.1"
+      }
+    },
+    {
+      "id": "plc02",
+      "type": "ics_plc",
+      "label": "Conveyor PLC",
+      "position": {
+        "x": 525,
+        "y": 240
+      },
+      "config": {
+        "os": "ubuntu_2204",
+        "ip": "10.50.20.41",
+        "hostname": "plc-conv",
+        "cves": [],
+        "roles": [
+          "openplc-conveyor"
+        ],
+        "memory_mb": 512,
+        "cpus": 1,
+        "credentials": {
+          "username": "openplc",
+          "password": "openplc"
+        },
+        "vlan": 20,
+        "gateway": "10.50.20.1"
+      }
+    },
+    {
+      "id": "cam01",
+      "type": "camera",
+      "label": "Camera floor 1",
+      "position": {
+        "x": 875,
+        "y": -200
+      },
+      "config": {
+        "os": "ubuntu_2204",
+        "ip": "10.50.30.10",
+        "hostname": "cam-floor1",
+        "cves": [],
+        "roles": [
+          "test-camera"
+        ],
+        "memory_mb": 384,
+        "cpus": 1,
+        "credentials": {
+          "username": "vagrant",
+          "password": "Cam!Floor2025"
+        },
+        "vlan": 30,
+        "gateway": "10.50.30.1"
+      }
+    },
+    {
+      "id": "cam02",
+      "type": "camera",
+      "label": "Camera floor 2",
+      "position": {
+        "x": 875,
+        "y": 240
+      },
+      "config": {
+        "os": "ubuntu_2204",
+        "ip": "10.50.30.11",
+        "hostname": "cam-floor2",
+        "cves": [],
+        "roles": [
+          "test-camera"
+        ],
+        "memory_mb": 384,
+        "cpus": 1,
+        "credentials": {
+          "username": "vagrant",
+          "password": "Cam!Floor2025"
+        },
+        "vlan": 30,
+        "gateway": "10.50.30.1"
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "e1",
+      "source": "kali01",
+      "target": "wks-eng",
+      "protocol": "ssh",
+      "port": 22,
+      "label": "Remote maintenance"
+    },
+    {
+      "id": "e2",
+      "source": "kali01",
+      "target": "fw01",
+      "protocol": "tcp",
+      "port": null,
+      "label": "Outside"
+    },
+    {
+      "id": "e3",
+      "source": "fw01",
+      "target": "wks-eng",
+      "protocol": "tcp",
+      "port": null,
+      "label": "IT zone"
+    },
+    {
+      "id": "e4",
+      "source": "fw01",
+      "target": "hmi01",
+      "protocol": "tcp",
+      "port": null,
+      "label": "OT zone"
+    },
+    {
+      "id": "e5",
+      "source": "wks-eng",
+      "target": "plc01",
+      "protocol": "modbus",
+      "port": 502,
+      "label": "Modbus TCP"
+    },
+    {
+      "id": "e6",
+      "source": "wks-eng",
+      "target": "plc02",
+      "protocol": "modbus",
+      "port": 502,
+      "label": "Modbus TCP"
+    },
+    {
+      "id": "e7",
+      "source": "wks-eng",
+      "target": "hmi01",
+      "protocol": "http",
+      "port": 1881,
+      "label": "Control screen"
+    },
+    {
+      "id": "e8",
+      "source": "wks-eng",
+      "target": "cam01",
+      "protocol": "rtsp",
+      "port": 8554,
+      "label": "RTSP"
+    },
+    {
+      "id": "e9",
+      "source": "wks-eng",
+      "target": "cam02",
+      "protocol": "rtsp",
+      "port": 8554,
+      "label": "RTSP"
+    },
+    {
+      "id": "e10",
+      "source": "hmi01",
+      "target": "plc01",
+      "protocol": "modbus",
+      "port": 502,
+      "label": "Modbus TCP"
+    },
+    {
+      "id": "e11",
+      "source": "hmi01",
+      "target": "plc02",
+      "protocol": "modbus",
+      "port": 502,
+      "label": "Modbus TCP"
+    },
+    {
+      "id": "e12",
+      "source": "wks-eng",
+      "target": "wazuh-manager",
+      "protocol": "tcp",
+      "port": 1514,
+      "label": "Wazuh agent"
+    },
+    {
+      "id": "e13",
+      "source": "fw01",
+      "target": "wazuh-manager",
+      "protocol": "tcp",
+      "port": 1514,
+      "label": "Wazuh agent"
+    }
+  ],
   "experimental": true,
-  "experimental_reason": "The control screen (HMI) doesn't install by itself yet, so the lab doesn't come up end to end. Planned for a later version."
+  "experimental_reason": "New Docker version of this lab. It still has to pass the full test on a Mac and a Windows computer."
 }

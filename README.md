@@ -221,7 +221,7 @@ Every other template ships as **experimental**: it may build, but no automatic c
 - `ransomware-intrusion-lab` — Elastic/Kibana SIEM hunt over a synthetic double-extortion intrusion, plus 2 real Windows victims, Docker-only (~10 GB)
 - `ransomware-intrusion-linux-lab` — same hunt, Linux-only fallback with no Windows guests, Docker-only (~3 GB)
 - `red-team-range` — DMZ + AD + firewall, full kill-chain practice (~15 GB)
-- `smart-factory` — OpenPLC + HMI + IP cameras + Wazuh, all Linux (~12 GB); experimental: the HMI node has no unattended installer, so it does not come up end-to-end yet
+- `smart-factory` — two OpenPLC controllers, a FUXA control screen, two test cameras, a firewall between the zones and Wazuh, in Docker (~10 GB)
 - `telecom-ad-rts` — AD Red Team Specialist-style telecom range: perimeter FW, IIS, DNS, AD forest + MSSQL (~17 GB)
 - `the-beacon` — C2 beacon detection drill: one VMware victim VM; attacker is your own licensed Kali + Cobalt Strike team server (BYO, LabForge does not touch it). Before deploying the implant, put the victim and attacker VMs on a host-only network with no internet access, and take a snapshot of the clean victim. LabForge automates snapshots for Docker and Vagrant VM labs; snapshot the BYO attacker yourself with `vmrun`.
 - `wan-sim` — three branch offices joined by real OSPF routers, in Docker (~1.3 GB)

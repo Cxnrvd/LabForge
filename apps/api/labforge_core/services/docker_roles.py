@@ -728,6 +728,75 @@ _ROLES: tuple[DockerRole, ...] = (
              "Exec in and run 'vtysh': 'show ip ospf neighbor' and 'show ip route'.",
     ),
     DockerRole(
+        # Needs its own address in every zone; see services/branch_networks.py.
+        "zone-firewall",
+        build_dir="zone-firewall",
+        environment={"WAZUH_MANAGER_IP": "{peer_ip:wazuh-manager}"},
+        cap_add=("NET_ADMIN", "NET_RAW", "SYS_NICE"),
+        sysctls=("net.ipv4.ip_forward=1",),
+        depends_on=("wazuh-manager",),
+        # Suricata needs its rules loaded before the first packet is worth sending.
+        healthcheck=_hc("iptables -S FORWARD | grep -q -- '-P FORWARD DROP' && "
+                        "pidof suricata sleep >/dev/null", start=60, retries=60),
+        note="Firewall between the zones of a lab. Every /24 in the drawing is its own network, "
+             "and only the connections drawn between machines (with a port) get through. "
+             "'iptables -S FORWARD' shows the rules. Suricata reports Modbus writes to Wazuh.",
+    ),
+    DockerRole(
+        "openplc-boiler",
+        build_dir="openplc",
+        environment={"PLC_PROGRAM": "boiler"},
+        cap_add=("NET_ADMIN",),
+        ports=(8080,),
+        healthcheck=_hc("bash -c 'exec 3<>/dev/tcp/127.0.0.1/502' && "
+                        "curl -fsS -o /dev/null http://127.0.0.1:8080/login", start=60),
+        note="OpenPLC runtime with a boiler program. Modbus TCP on 502, web page on 8080 (login "
+             "openplc / openplc). The water temperature is simulated inside the program.",
+    ),
+    DockerRole(
+        "openplc-conveyor",
+        build_dir="openplc",
+        environment={"PLC_PROGRAM": "conveyor"},
+        cap_add=("NET_ADMIN",),
+        ports=(8080,),
+        healthcheck=_hc("bash -c 'exec 3<>/dev/tcp/127.0.0.1/502' && "
+                        "curl -fsS -o /dev/null http://127.0.0.1:8080/login", start=60),
+        note="OpenPLC runtime with a conveyor program. Modbus TCP on 502, web page on 8080 (login "
+             "openplc / openplc). The belt is simulated inside the program.",
+    ),
+    DockerRole(
+        "fuxa-hmi",
+        build_dir="fuxa-hmi",
+        environment={"BOILER_PLC": "{peer:openplc-boiler}", "CONVEYOR_PLC": "{peer:openplc-conveyor}"},
+        cap_add=("NET_ADMIN",),
+        ports=(1881,),
+        depends_on=("openplc-boiler", "openplc-conveyor"),
+        healthcheck=_hc("test -f /opt/labforge/loaded && curl -fsS -o /dev/null http://127.0.0.1:1881/", start=60),
+        note="FUXA control screen on 1881 with a page for the boiler and the conveyor. It asks for "
+             "no password, like many screens on a plant floor.",
+    ),
+    DockerRole(
+        "test-camera",
+        build_dir="test-camera",
+        cap_add=("NET_ADMIN",),
+        ports=(8888, 8554),
+        healthcheck=_hc("curl -fsS http://127.0.0.1:9997/v3/paths/get/live | grep -q '\"ready\":true'", start=30),
+        note="Stand-in for an IP camera. A generated test picture at rtsp://<host>:8554/live, and in "
+             "a browser at http://<host>:8888/live.",
+    ),
+    DockerRole(
+        "eng-workstation",
+        build_dir="eng-workstation",
+        environment={"WAZUH_MANAGER_IP": "{peer_ip:wazuh-manager}"},
+        cap_add=("NET_ADMIN",),
+        ports=(22,),
+        publish_to_host=False,
+        depends_on=("wazuh-manager",),
+        healthcheck=_hc("bash -c 'exec 3<>/dev/tcp/127.0.0.1/22'", start=60),
+        note="Engineering workstation: SSH with the node's credentials, and mbpoll to read and write "
+             "controllers.",
+    ),
+    DockerRole(
         "branch-workstation",
         build_dir="branch-host",
         cap_add=("NET_ADMIN", "NET_RAW"),

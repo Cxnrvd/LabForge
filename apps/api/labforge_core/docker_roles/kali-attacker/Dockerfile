@@ -23,6 +23,7 @@ RUN apt-get update \
        netcat-openbsd \
        ca-certificates \
        curl \
+       iproute2 \
     && rm -rf /var/lib/apt/lists/*
 
 CMD ["sleep", "infinity"]

@@ -1,0 +1,30 @@
+id: factory-process-live
+kind: baseline
+title: Controllers, control screen and cameras work together
+description: >
+  Read-only checks for the smart factory, run on the engineering workstation: both controllers answer over Modbus, the control screen shows the same values, and both cameras offer a video stream.
+fidelity: real
+check_only: true
+telemetry:
+  - 'http://hmi01:1881'
+verify:
+  - type: command
+    name: The boiler is warm
+    command: "t=$(mbpoll -1 -q -m tcp -a 1 -t 4 -0 -r 0 -c 1 plc-boiler | sed -n 's/^\\[[0-9]*\\]:[^0-9]*//p'); [ \"${t:-0}\" -gt 300 ] && echo \"water at $((t / 10)) degrees\""
+    expect_regex: '^water at [0-9]+ degrees$'
+    timeout: 20
+  - type: command
+    name: The conveyor counts parts
+    command: "a=$(mbpoll -1 -q -m tcp -a 1 -t 4 -0 -r 1 -c 1 plc-conv | sed -n 's/^\\[[0-9]*\\]:[^0-9]*//p'); sleep 4; b=$(mbpoll -1 -q -m tcp -a 1 -t 4 -0 -r 1 -c 1 plc-conv | sed -n 's/^\\[[0-9]*\\]:[^0-9]*//p'); [ -n \"$a\" ] && [ \"$a\" != \"$b\" ] && echo \"parts went from $a to $b\""
+    expect_regex: '^parts went from [0-9]+ to [0-9]+$'
+    timeout: 30
+  - type: command
+    name: The control screen shows what the controller says
+    command: "for i in 1 2 3 4 5 6; do p=$(mbpoll -1 -q -m tcp -a 1 -t 4 -0 -r 0 -c 1 plc-boiler | sed -n 's/^\\[[0-9]*\\]:[^0-9]*//p'); h=$(curl -s -m 8 -G --data-urlencode 'ids=[\"plc-boiler.temperature\"]' http://hmi01:1881/api/getTagValue | jq -r '.[0].value'); [ -n \"$p\" ] && awk -v p=\"$p\" -v h=\"$h\" 'BEGIN{d=p/10-h; exit !(h+0>0 && d<2 && d>-2)}' && { echo \"controller and screen agree at $h\"; break; }; sleep 3; done"
+    expect_regex: '^controller and screen agree at [0-9.]+$'
+    timeout: 60
+  - type: command
+    name: Both cameras stream video
+    command: "n=0; for c in cam-floor1 cam-floor2; do printf 'DESCRIBE rtsp://%s:8554/live RTSP/1.0\\r\\nCSeq: 1\\r\\n\\r\\n' $c | nc -w 3 $c 8554 | grep -q '^m=video' && n=$((n+1)); done; echo \"streams=$n\""
+    expect_regex: '^streams=2$'
+    timeout: 30
