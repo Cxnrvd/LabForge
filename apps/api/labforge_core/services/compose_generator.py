@@ -411,7 +411,15 @@ def _windows_service(
         "stop_grace_period": "2m",
         "restart": "on-failure:3",
         "mem_limit": f"{ram + 2048}m",
-        "volumes": [f"{host}-storage:/storage"],
+        "volumes": [f"{host}-storage:/storage", f"{host}-shared:{windows_oem.SHARED_DIR}"],
+        # Windows installs on the first start, which takes 30 to 60 minutes.
+        "healthcheck": {
+            "test": ["CMD-SHELL", f"test -f {windows_oem.SHARED_DIR}/{windows_oem.READY_FILE}"],
+            "interval": "10s",
+            "timeout": "5s",
+            "retries": 30,
+            "start_period": "90m",
+        },
         # Injected by Compose (not a bind mount), so it also works when the API itself runs in a
         # container and the workspace path means nothing to the Docker engine.
         "configs": configs,
@@ -536,7 +544,7 @@ def render(
                 warnings.append(
                     f"{host} uses {gateway}, which Docker reserves as the network gateway; pick another address"
                 )
-            named_volumes.add(f"{host}-storage")
+            named_volumes.update({f"{host}-storage", f"{host}-shared"})
             config_docs[f"oem-{host}"] = {"content": _compose_literal(windows_oem.install_bat(with_setup=bool(elastic_ip), with_report=True))}
             config_docs[f"oem-{host}-report"] = {"content": _compose_literal(windows_report.report_ps1())}
             config_docs[f"oem-{host}-report-bat"] = {"content": _compose_literal(windows_report.report_launcher_bat())}

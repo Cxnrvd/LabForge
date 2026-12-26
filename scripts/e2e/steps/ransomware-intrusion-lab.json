@@ -1,0 +1,47 @@
+{
+  "steps": [
+    {
+      "title": "The hunt finds: certutil download",
+      "on_node": "analyst",
+      "command": "curl -s -G \"$ES_URL/labforge-ransomware/_count\" --data-urlencode 'q=event.code:1 AND process.name:certutil.exe'",
+      "verify": {
+        "kind": "exec",
+        "on_node": "analyst",
+        "command": "curl -s -G \"$ES_URL/labforge-ransomware/_count\" --data-urlencode 'q=event.code:1 AND process.name:certutil.exe' | jq -e '.count > 0'"
+      }
+    },
+    {
+      "title": "The hunt finds: Kerberos RC4 tickets",
+      "on_node": "analyst",
+      "command": "curl -s -G \"$ES_URL/labforge-ransomware/_count\" --data-urlencode 'q=event.code:4769 AND winlog.event_data.TicketEncryptionType:0x17'",
+      "verify": {
+        "kind": "exec",
+        "on_node": "analyst",
+        "command": "curl -s -G \"$ES_URL/labforge-ransomware/_count\" --data-urlencode 'q=event.code:4769 AND winlog.event_data.TicketEncryptionType:0x17' | jq -e '.count > 0'"
+      }
+    },
+    {
+      "title": "Run a harmless command on ws-acc-014 and find it in the logs",
+      "on_node": "kali",
+      "command": "mark=labforge-mark-ws-acc-014; for i in 1 2 3; do netexec winrm ws-acc-014 -u labadmin -p 'LabForge!2026' --local-auth -x \"cmd /c echo $mark\" | tee /tmp/ws-acc-014.out; grep -q \"$mark\" /tmp/ws-acc-014.out && break; sleep 10; done",
+      "verify": {
+        "kind": "exec",
+        "on_node": "analyst",
+        "command": "curl -s -G \"$ES_URL/winlogbeat-labforge-*/_count\" --data-urlencode 'q=host.lab_name:\"ws-acc-014\" AND winlog.event_id:1 AND winlog.event_data.CommandLine:*labforge-mark-ws-acc-014*' | jq -e '.count > 0'"
+      }
+    },
+    {
+      "title": "Run a harmless command on ws-ops-003 and find it in the logs",
+      "on_node": "kali",
+      "command": "mark=labforge-mark-ws-ops-003; for i in 1 2 3; do netexec winrm ws-ops-003 -u labadmin -p 'LabForge!2026' --local-auth -x \"cmd /c echo $mark\" | tee /tmp/ws-ops-003.out; grep -q \"$mark\" /tmp/ws-ops-003.out && break; sleep 10; done",
+      "verify": {
+        "kind": "exec",
+        "on_node": "analyst",
+        "command": "curl -s -G \"$ES_URL/winlogbeat-labforge-*/_count\" --data-urlencode 'q=host.lab_name:\"ws-ops-003\" AND winlog.event_id:1 AND winlog.event_data.CommandLine:*labforge-mark-ws-ops-003*' | jq -e '.count > 0'"
+      }
+    }
+  ],
+  "break": {
+    "stop": "elastic"
+  }
+}

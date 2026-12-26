@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -34,7 +35,7 @@ from urllib import error, request
 
 API_ROOT = "http://127.0.0.1:8000/api/v1"
 BUILD_POLL_SECONDS = 5
-BUILD_WALL_SECONDS = 25 * 60
+BUILD_WALL_SECONDS = int(os.environ.get("LAB_BUILD_MINUTES", "25")) * 60
 POST_BUILD_HOLD_SECONDS = 60
 
 
@@ -229,7 +230,7 @@ def _play(slug: str, workspace: str, *extra: str) -> dict:
     return {"ok": proc.returncode == 0 and bool(steps), "steps": steps, "stderr": proc.stderr[-600:]}
 
 
-def _exercise_and_break(slug: str, lab_id: int, attempt: int, report: dict) -> None:
+def _exercise_and_break(slug: str, lab_id: int, last: bool, report: dict) -> None:
     """Labs with a steps file must be Proven, pass their exercise, and notice being broken."""
     if not (STEPS_DIR / f"{slug}.json").exists():
         return
@@ -241,7 +242,7 @@ def _exercise_and_break(slug: str, lab_id: int, attempt: int, report: dict) -> N
     if not report["exercise"]["ok"]:
         problems.append("exercise failed: " + ", ".join(
             x["title"] for x in report["exercise"]["steps"] if not x["ok"]) + report["exercise"]["stderr"])
-    if attempt == 2:
+    if last:
         report["break"] = _play(slug, workspace, "--break")
         after = _call("POST", f"/labs/{lab_id}/proof", body={}, timeout=600)
         report["verdict_when_broken"] = after.get("verdict")
@@ -253,7 +254,7 @@ def _exercise_and_break(slug: str, lab_id: int, attempt: int, report: dict) -> N
         _collect_failure_logs(lab_id, report)
 
 
-def _run_once(slug: str, attempt: int) -> dict:
+def _run_once(slug: str, attempt: int, last: bool) -> dict:
     report: dict = {"attempt": attempt, "slug": slug}
     print(f"=== attempt {attempt}: POST /labs/build with {slug} ===", flush=True)
     build_resp = _call("POST", "/labs/build", body={"topology": _template(slug)})
@@ -296,7 +297,7 @@ def _run_once(slug: str, attempt: int) -> dict:
     # PROVEN lab). On the success path we keep them for a few files only.
     if down_after_hold:
         _collect_failure_logs(lab_id, report)
-    _exercise_and_break(slug, lab_id, attempt, report)
+    _exercise_and_break(slug, lab_id, last, report)
     print("    DELETE /labs/{id}", flush=True)
     leftover = _safe_delete(lab_id, report)
     report["docker_leftovers"] = leftover
@@ -331,13 +332,14 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("slug")
     ap.add_argument("--out", type=Path, default=Path("lab-run-report.json"))
+    ap.add_argument("--cycles", type=int, default=2, help="1 only for labs that install Windows")
     args = ap.parse_args()
 
     runs: list[dict] = []
     builds_ok_overall = True
-    for attempt in (1, 2):
+    for attempt in range(1, args.cycles + 1):
         try:
-            report = _run_once(args.slug, attempt)
+            report = _run_once(args.slug, attempt, attempt == args.cycles)
         except Exception as exc:  # noqa: BLE001
             report = {
                 "attempt": attempt,

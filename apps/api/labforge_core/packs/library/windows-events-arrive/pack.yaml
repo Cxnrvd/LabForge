@@ -1,0 +1,35 @@
+id: windows-events-arrive
+kind: baseline
+title: Both Windows machines send fresh logs
+description: >
+  Read-only checks for the ransomware hunt with Windows machines: Sysmon and Windows events from the
+  last 30 minutes are in Elasticsearch, for each machine on its own.
+fidelity: real
+check_only: true
+telemetry:
+  - "Elasticsearch index winlogbeat-labforge-*"
+verify:
+  - type: command
+    name: Fresh Sysmon events from ws-acc-014
+    command: >-
+      curl -s -m 15 -G "$ES_URL/winlogbeat-labforge-*/_count" --data-urlencode 'q=host.lab_name:"ws-acc-014" AND winlog.channel:"Microsoft-Windows-Sysmon/Operational" AND @timestamp:[now-30m TO now]'
+    expect_regex: '"count":[1-9]'
+    timeout: 20
+  - type: command
+    name: Fresh Windows security events from ws-acc-014
+    command: >-
+      curl -s -m 15 -G "$ES_URL/winlogbeat-labforge-*/_count" --data-urlencode 'q=host.lab_name:"ws-acc-014" AND winlog.channel:Security AND @timestamp:[now-30m TO now]'
+    expect_regex: '"count":[1-9]'
+    timeout: 20
+  - type: command
+    name: Fresh Sysmon events from ws-ops-003
+    command: >-
+      curl -s -m 15 -G "$ES_URL/winlogbeat-labforge-*/_count" --data-urlencode 'q=host.lab_name:"ws-ops-003" AND winlog.channel:"Microsoft-Windows-Sysmon/Operational" AND @timestamp:[now-30m TO now]'
+    expect_regex: '"count":[1-9]'
+    timeout: 20
+  - type: command
+    name: Fresh Windows security events from ws-ops-003
+    command: >-
+      curl -s -m 15 -G "$ES_URL/winlogbeat-labforge-*/_count" --data-urlencode 'q=host.lab_name:"ws-ops-003" AND winlog.channel:Security AND @timestamp:[now-30m TO now]'
+    expect_regex: '"count":[1-9]'
+    timeout: 20

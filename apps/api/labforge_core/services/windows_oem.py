@@ -36,6 +36,13 @@ SYSMON_CONFIG = """<Sysmon schemaversion="4.90">
 """
 
 
+#: Written by the guest when its first-boot setup has ended, to the folder it shares with its
+#: container. The container is healthy once the file is there, so a lab is not called running while
+#: Windows is still installing.
+READY_FILE = "labforge-ready.txt"
+SHARED_DIR = "/shared"
+
+
 def install_bat(*, with_setup: bool, with_report: bool = False) -> str:
     lines = [
         "@echo off",
@@ -53,7 +60,17 @@ def install_bat(*, with_setup: bool, with_report: bool = False) -> str:
         lines += [
             'powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0setup.ps1" >> "C:\\labforge-setup.log" 2>&1',
         ]
-    lines.append("")
+    lines += [
+        'copy /y "C:\\labforge-setup.log" "\\\\host.lan\\Data\\labforge-setup.log" >nul 2>&1',
+        "set n=0",
+        ":share",
+        f'echo ready > "\\\\host.lan\\Data\\{READY_FILE}" && goto done',
+        "set /a n+=1",
+        "ping -n 6 127.0.0.1 >nul",
+        "if %n% lss 60 goto share",
+        ":done",
+        "",
+    ]
     return "\r\n".join(lines)
 
 
@@ -109,6 +126,16 @@ def setup_ps1(*, hostname: str, elastic_ip: str) -> str:
             "  Start-Service winlogbeat",
             "}",
             "",
+            "# The attacker machine runs commands here with the lab's own login, which is how the",
+            "# exercise leaves fresh traces to hunt for. Windows keeps this off by default.",
+            "Step 'Remote commands (WinRM)' {",
+            "  Enable-PSRemoting -Force -SkipNetworkProfileCheck | Out-Null",
+            "  Get-NetFirewallRule -Name 'WINRM-HTTP-In-TCP*' | Set-NetFirewallRule -Enabled True -RemoteAddress Any",
+            "  New-ItemProperty -Force -PropertyType DWord -Value 1 -Name LocalAccountTokenFilterPolicy `",
+            "    -Path 'HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\System' | Out-Null",
+            "}",
+            "",
+            "Get-Service Sysmon64, winlogbeat, WinRM | Format-Table -AutoSize Name, Status | Out-String | Write-Host",
             "Write-Host 'LabForge setup finished'",
             "",
         ]

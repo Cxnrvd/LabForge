@@ -107,7 +107,15 @@
           "password": "LabForge!2026"
         },
         "vlan": null,
-        "gateway": "10.250.10.1"
+        "gateway": "10.250.10.1",
+        "packs": [
+          {
+            "id": "ransomware-hunt-loaded"
+          },
+          {
+            "id": "windows-events-arrive"
+          }
+        ]
       }
     },
     {

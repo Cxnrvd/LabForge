@@ -135,3 +135,15 @@ def test_dollars_in_first_boot_scripts_survive_compose_interpolation():
     doc = yaml.safe_load(files["docker-compose.yml"])
     content = doc["configs"]["oem-ws-acc-014-setup"]["content"]
     assert "$$work" in content and "$work" not in content.replace("$$work", "")
+
+
+def test_a_windows_guest_is_only_healthy_once_its_setup_has_ended():
+    host = _windows_nodes(_docker_dfir())[0].config.hostname
+    files, _ = build_bundle(_docker_dfir(), project="lf1-win")
+    doc = yaml.safe_load(files["docker-compose.yml"])
+    svc = doc["services"][host]
+    assert f"{host}-shared:/shared" in svc["volumes"] and f"{host}-shared" in doc["volumes"]
+    assert svc["healthcheck"]["test"][1] == "test -f /shared/labforge-ready.txt"
+    bat = files[f"oem/{host}/install.bat"].decode()
+    assert 'echo ready > "\\\\host.lan\\Data\\labforge-ready.txt"' in bat
+    assert bat.index("report.bat") < bat.index("host.lan")
