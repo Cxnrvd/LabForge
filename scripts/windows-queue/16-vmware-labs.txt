@@ -1,0 +1,36 @@
+# Windows test 16: all VMware labs, on one commit
+
+Commit to test: `35e622e`
+
+This replaces tests 8, 9, 12 and 14: do not start those any more. Start it when test 11 has ended. If
+machines of an earlier test are still there, stop and report them first.
+
+What changed: a machine that VMware loses for a moment after it booted (what ended dfir-lab in test 8) is
+set up again and the build goes on. The test script now stops ten minutes after a failed build.
+
+Same setup as test 8: `VAGRANT_HOME` stays unset, at least 100 GB free on C:, all Vagrant boxes stay.
+Update the test folder to this commit as usual (install, web build), then run these one after the other,
+each as one background command:
+
+```powershell
+node scripts/e2e/run_labs.js --build-seconds 14400 --run-dir <reports folder>\batch16-beacon the-beacon
+node scripts/e2e/run_labs.js --build-seconds 14400 --run-dir <reports folder>\batch16-dfir dfir-lab
+node scripts/e2e/run_labs.js --build-seconds 14400 --run-dir <reports folder>\batch16-ad basic-ad
+node scripts/e2e/run_labs.js --build-seconds 14400 --run-dir <reports folder>\batch16-help-desk identity-compromise-help-desk
+node scripts/e2e/run_labs.js --build-seconds 14400 --run-dir <reports folder>\batch16-edge edge-breach-to-ransom
+node scripts/e2e/run_labs.js --build-seconds 14400 --run-dir <reports folder>\batch16-red-team red-team-range
+node scripts/e2e/run_labs.js --build-seconds 14400 --run-dir <reports folder>\batch16-qilin qilin-affiliate-replay
+node scripts/e2e/run_labs.js --build-seconds 14400 --run-dir <reports folder>\batch16-telecom telecom-ad-rts
+```
+
+- The Beacon goes first because it is one small Ubuntu machine: if it fails, stop there and report it.
+- If basic-ad fails, stop there too: the five labs after it build the same kind of domain.
+- After any other failure go on with the next lab, unless its virtual machines are still there.
+- The labs need up to 16 GB of free memory. If the app says there is not enough, change no setting:
+  report what it says and go on with the next lab.
+- At every queue check, look at the newest line of the running lab's `build.log`. Nothing new for 45
+  minutes: report it, with its last 40 lines.
+- Report each `summary.txt` as soon as that lab has ended, and `vmrun list`. For a FAIL, add the last 40
+  lines of that run's `driver.log` and the last 80 lines of the lab's `build.log`.
+
+Test 10 comes after this one.
