@@ -93,6 +93,6 @@
   ],
   "break": {
     "on_node": "affiliate",
-    "command": "nxc winrm --http-timeout 40 lab-dc -d labforge.local -u svc-vpn -p 'VpnBind!2024' -x 'net stop WazuhSvc' | tee /tmp/break.txt; grep -qi stopped /tmp/break.txt && sleep 100"
+    "command": "for i in 1 2 3 4 5; do nxc winrm --http-timeout 40 lab-dc -d labforge.local -u svc-vpn -p 'VpnBind!2024' -x 'net stop WazuhSvc & sc query WazuhSvc' | tee /tmp/break.txt; grep -q STOPPED /tmp/break.txt && break; sleep 10; done; grep -q STOPPED /tmp/break.txt && sleep 140"
   }
 }

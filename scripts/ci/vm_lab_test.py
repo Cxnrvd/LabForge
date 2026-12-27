@@ -139,7 +139,9 @@ def main() -> int:
         ({**linux, **windows})[exercise["break"]["stop"]].stop()
         broken = 0
     else:
-        broken = on(exercise["break"]["on_node"], exercise["break"]["command"]).returncode
+        done = on(exercise["break"]["on_node"], exercise["break"]["command"])
+        broken = done.returncode
+        print((done.stdout + done.stderr)[-1500:])
     noticed = prove()
     print("break:", broken, "noticed by:", noticed)
     if broken or not noticed:
