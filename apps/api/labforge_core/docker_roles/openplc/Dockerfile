@@ -31,6 +31,13 @@ RUN mkdir /workdir \
     && echo > webserver/scripts/ethercat \
     && (cd webserver/scripts && ./change_hardware_layer.sh blank_linux)
 
+# The runtime hands each new connection to its thread in a variable that the next connection
+# overwrites, so of two that come at once one was never answered. Give each its own copy.
+RUN cd /workdir/webserver/core \
+    && sed -i -e 's/int arguments\[2\];/int *arguments = new int[2];/' \
+              -e 's/int protocol_type = args\[1\];/&\n    delete[] args;/' server.cpp \
+    && grep -q 'new int\[2\]' server.cpp && grep -q 'delete\[\] args' server.cpp
+
 COPY boiler.st conveyor.st /workdir/webserver/st_files/
 COPY entrypoint.sh /usr/local/bin/labforge-entrypoint.sh
 
