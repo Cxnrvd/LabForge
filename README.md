@@ -211,7 +211,7 @@ Every other template ships as **experimental**: it may build, but no automatic c
 - `account-compromise-chain` — SSH victim + Wazuh SIEM; end-to-end account compromise detection with Atomic Red Team coverage (~6 GB, Docker-only)
 - `edge-breach-to-ransom` — weak VPN machine -> Windows domain controller -> file server, with Wazuh watching each stage, in VMware (~12 GB)
 - `identity-compromise-help-desk` — a help desk password reset in Keycloak that opens a real Windows domain, with Wazuh watching, in VMware (~13 GB)
-- `k8s-attack-range` — Single-node k3s + Kubernetes Goat (22 scenarios) + Falco runtime detector + Kali (~4 GB, Docker-only)
+- `k8s-attack-range` — Single-node k3s + Kubernetes Goat (22 scenarios) + Kali (~4 GB, Docker-only)
 - `basic-ad` — DC + 2 Windows 10 workstations + Kali attacker, with weak accounts to attack, in VMware (~10 GB)
 - `cve-lab-log4shell` — Apache + Log4j 2.14 + Kali, Docker-only (~4 GB)
 - `dfir-lab` — Windows 10 with Sysmon, a Splunk server that receives its logs, and Kali, in VMware (~10 GB)

@@ -419,7 +419,7 @@ _ROLES: tuple[DockerRole, ...] = (
     # even if the live stream is missing.
     DockerRole(
         "falco",
-        image="falcosecurity/falco:0.39.2",
+        image="falcosecurity/falco:0.45.0",
         # SYS_RESOURCE: the BPF probe raises its limit for locked memory.
         cap_add=("SYS_ADMIN", "SYS_PTRACE", "SYS_RESOURCE"),
         volumes=(
