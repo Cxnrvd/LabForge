@@ -1663,6 +1663,12 @@ def _release_usb_radios(workspace: Path, only_host: str | None = None) -> None:
 # machines or reporting a false failure to the user.
 _VAGRANT_UP_FLAKE_SIGNATURE = "SSH connection was unexpectedly closed"
 
+# The same plugin can lose sight of a machine right after "Machine booted and ready!": it finds no
+# address for it at the moment the setup script should start, and `vagrant up` ends there, before
+# the machines that come after it. Vagrant has already written down that the machine was set up, so
+# a plain `up` would skip its script. It has to be asked for.
+_VAGRANT_UP_NOT_READY = "not yet ready for SSH"
+
 # VirtualBox's provider has been default-serial on `vagrant up` for years, but
 # other providers (VMware, libvirt) default to parallel, and a parallel up
 # across a lab that mixes a Linux `vagrant ssh` probe (SSH-cache warmup) with
@@ -1678,19 +1684,23 @@ def _vagrant_up_argv(base_argv: list[str] | None = None, recover_hosts: list[str
 
     Runs ``base_argv`` (default ``["vagrant", "up"]`` — pass e.g.
     ``["vagrant", "up", "--provider", provider]`` for a first-time build),
-    watches its output for ``_VAGRANT_UP_FLAKE_SIGNATURE``, and if seen,
-    retries ``vagrant up <host>`` for the specific machine that flaked
-    (identified from the last ``==> <host>:`` line before the error) up to
-    twice before giving up on it. Afterward chains the USB radio-recovery
+    watches its output for ``_VAGRANT_UP_FLAKE_SIGNATURE`` and
+    ``_VAGRANT_UP_NOT_READY``, and if one is seen in a failed run, retries
+    ``vagrant up <host>`` for the specific machine that flaked (identified
+    from the last ``==> <host>:`` line before the error) up to twice before
+    giving up on it. Then ``base_argv`` runs again, for the machines that the
+    failed run did not get to; its exit code counts. Afterward chains the USB radio-recovery
     provisioner for any host in ``recover_hosts``, since ``vagrant up`` does
     not re-run ``run: "always"`` provisioners for a machine that was already
     running going in.
     """
     base_argv = base_argv or ["vagrant", "up"]
     script = f'''
-import re, subprocess, sys
+import os, re, subprocess, sys, time
 
 FLAKE = {_VAGRANT_UP_FLAKE_SIGNATURE!r}
+NOT_READY = {_VAGRANT_UP_NOT_READY!r}
+WAIT = float(os.environ.get("LABFORGE_VAGRANT_WAIT", "20"))
 base_argv = {base_argv!r}
 recover = {(recover_hosts or [])!r}
 HOST_RE = re.compile(r"==>\\s+([A-Za-z0-9][A-Za-z0-9._-]*):")
@@ -1699,7 +1709,7 @@ def run(argv):
     proc = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                              text=True, bufsize=1)
     last_host = None
-    flaked = []
+    flaked = {{}}  # host -> what `vagrant up <host>` needs besides
     for line in proc.stdout:
         sys.stdout.write(line)
         sys.stdout.flush()
@@ -1707,18 +1717,30 @@ def run(argv):
         if m:
             last_host = m.group(1)
         if FLAKE in line and last_host:
-            flaked.append(last_host)
+            flaked.setdefault(last_host, [])
+        if NOT_READY in line and last_host:
+            flaked[last_host] = ["--provision"]
     return proc.wait(), flaked
 
-rc, flaked = run(base_argv)
-for host in dict.fromkeys(flaked):
+def retry(host, extra):
     for attempt in range(2):
         print(f"[labforge] {{host}} hit a known boot-SSH flake, "
-              f"retrying vagrant up for just this host (attempt {{attempt + 1}})")
-        rc2, _ = run(["vagrant", "up", host])
-        if rc2 == 0:
-            rc = 0
-            break
+              f"retrying vagrant up for just this host (attempt {{attempt + 1}})", flush=True)
+        time.sleep(WAIT)
+        rc, again = run(["vagrant", "up", host, *extra])
+        if rc == 0:
+            return True
+        extra = again.get(host, extra)
+    return False
+
+rc, flaked = run(base_argv)
+tried = set()
+while rc != 0 and set(flaked) - tried:
+    tried |= set(flaked)
+    if not all([retry(host, extra) for host, extra in flaked.items()]):
+        break
+    print("[labforge] going on with the other machines", flush=True)
+    rc, flaked = run(base_argv)
 
 for host in recover:
     subprocess.call(["vagrant", "provision", host, "--provision-with", "usb-radio-recover"])

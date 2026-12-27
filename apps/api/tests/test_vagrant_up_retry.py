@@ -25,6 +25,11 @@ import pytest
 from labforge_core.services import build_runner
 
 
+@pytest.fixture(autouse=True)
+def _no_wait(monkeypatch):
+    monkeypatch.setenv("LABFORGE_VAGRANT_WAIT", "0")
+
+
 class _FakeProc:
     def __init__(self, lines: list[str], returncode: int) -> None:
         self.stdout = iter(lines)
@@ -72,6 +77,7 @@ def test_retries_only_the_host_that_hit_the_known_flake():
             1,
         ),
         _FakeProc(["==> siem: Machine booted and ready!\n"], 0),
+        _FakeProc(["==> siem: Machine already provisioned.\n"], 0),
     ]
 
     def fake_popen(argv, **kw):
@@ -83,7 +89,51 @@ def test_retries_only_the_host_that_hit_the_known_flake():
     rc = _run_script(argv[2], fake_popen)
 
     assert rc == 0
-    assert calls == [["vagrant", "up"], ["vagrant", "up", "siem"]]
+    assert calls == [["vagrant", "up"], ["vagrant", "up", "siem"], ["vagrant", "up"]]
+
+
+NOT_READY = (
+    "The provider for this Vagrant-managed machine is reporting that it\n",
+    "is not yet ready for SSH. Depending on your provider this can carry\n",
+)
+
+
+def test_a_machine_lost_before_its_setup_is_set_up_and_the_others_follow():
+    # Seen on VMware for Windows: splunk01 booted, its script never started, ENDPOINT01 was never made.
+    calls: list[list[str]] = []
+    responses = [
+        _FakeProc(["==> kali: done\n", "==> splunk01: Running provisioner: shell...\n", *NOT_READY], 1),
+        _FakeProc(["==> splunk01: LabForge provisioner complete\n"], 0),
+        _FakeProc(["==> ENDPOINT01: Machine booted and ready!\n"], 0),
+    ]
+
+    def fake_popen(argv, **kw):
+        calls.append(list(argv))
+        return responses.pop(0)
+
+    base = ["vagrant", "up", "--provider", "vmware_desktop", "--no-parallel"]
+    assert _run_script(build_runner._vagrant_up_argv(base)[2], fake_popen) == 0
+    assert calls == [base, ["vagrant", "up", "splunk01", "--provision"], base]
+
+
+def test_a_failure_of_the_other_machines_is_not_hidden():
+    responses = [
+        _FakeProc(["==> splunk01: Running provisioner: shell...\n", *NOT_READY], 1),
+        _FakeProc([], 0),
+        _FakeProc(["==> ENDPOINT01: some other real error\n"], 1),
+    ]
+    assert _run_script(build_runner._vagrant_up_argv()[2], lambda argv, **kw: responses.pop(0)) == 1
+
+
+def test_a_machine_that_stays_lost_fails_the_build():
+    calls: list[list[str]] = []
+
+    def fake_popen(argv, **kw):
+        calls.append(list(argv))
+        return _FakeProc(["==> splunk01: Running provisioner: shell...\n", *NOT_READY], 1)
+
+    assert _run_script(build_runner._vagrant_up_argv()[2], fake_popen) == 1
+    assert len(calls) == 3
 
 
 def test_unrelated_failure_is_not_retried():

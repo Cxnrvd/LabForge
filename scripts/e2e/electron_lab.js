@@ -474,13 +474,35 @@ async function clickStartLab(page, seconds) {
   return Number(m[1]);
 }
 
+// What the build of a lab left behind when it ended with an error, or null.
+function failedBuild(labId, wsRoot) {
+  let dir;
+  try {
+    dir = path.join(wsRoot, readLabProject(labId, wsRoot).workspace);
+  } catch {
+    return null; // the folder is not there yet
+  }
+  const exitFile = path.join(dir, ".build.exit");
+  if (!fs.existsSync(exitFile)) return null;
+  const code = Number.parseInt(fs.readFileSync(exitFile, "utf8"), 10);
+  if (!code) return null; // 0, or still being written
+  const logFile = path.join(dir, "build.log");
+  const log = fs.existsSync(logFile)
+    ? fs.readFileSync(logFile, "utf8").trimEnd().split(/\r?\n/).slice(-40).join("\n")
+    : "(no build.log)";
+  return { code, at: fs.statSync(exitFile).mtimeMs, log };
+}
+
 // Wait for the lab's StatusBadge to say Running. Partial, Starting, Building,
 // Failed and Stopped are NOT good enough: if the badge stays non-running until
 // the time limit, we fail and include the last state we saw in the error.
 // StatusBadge renders <span data-state="running">Running</span>; we read the
 // attribute rather than the English word so we don't match template titles.
-async function waitForRunning(page, seconds) {
+// A build that has ended with an error does not have to run into the time limit: a machine that was
+// still starting gets ten minutes to come up, then the wait is over.
+async function waitForRunning(page, seconds, labId, wsRoot) {
   const deadline = Date.now() + seconds * 1000;
+  const graceMs = 10 * 60 * 1000;
   let lastState = "unknown";
   while (Date.now() < deadline) {
     try {
@@ -491,6 +513,13 @@ async function waitForRunning(page, seconds) {
       if (states.length > 0) lastState = states.join(",");
     } catch {
       // The page may be mid-navigation; keep polling.
+    }
+    const ended = failedBuild(labId, wsRoot);
+    if (ended && Date.now() - ended.at > graceMs) {
+      throw new Error(
+        `The build ended with exit code ${ended.code} and the lab is not Running ten minutes later. ` +
+          `Last status badge(s): ${lastState}. End of build.log:\n${ended.log}`,
+      );
     }
     await new Promise((r) => setTimeout(r, 5_000));
   }
@@ -626,11 +655,11 @@ async function runOnce(app, args, screensDir, round, repo) {
   const labId = await clickStartLab(page, 120);
   await take(page, screensDir, `r${round}-05-monitor`);
 
-  await waitForRunning(page, args.buildSeconds);
+  const wsRoot = process.env.LABFORGE_WORKSPACE_ROOT || "/tmp/labforge-workspaces";
+  await waitForRunning(page, args.buildSeconds, labId, wsRoot);
   await take(page, screensDir, `r${round}-06-running`);
 
   // Read THIS lab's exact compose project name. Fail the test if we can't.
-  const wsRoot = process.env.LABFORGE_WORKSPACE_ROOT || "/tmp/labforge-workspaces";
   const { project, workspace: workspaceDir } = readLabProject(labId, wsRoot);
 
   const provider = providerFromSlug(repo, args.slug);
