@@ -711,10 +711,12 @@ _ROLES: tuple[DockerRole, ...] = (
         build_dir="frr",
         # zebra's privs_init() calls cap_set_proc() with cap_net_admin + cap_net_raw +
         # cap_sys_admin and exits on EPERM if any of them is missing. NET_ADMIN alone used to
-        # be enough, but recent zebra (observed on 9.1.1 under Docker Desktop/WSL2) now wants
+        # be enough, but recent zebra (seen since 9.1.1 under Docker Desktop/WSL2) now wants
         # SYS_ADMIN too or it never starts and the daemon loops on "Failed to start zebra!".
         cap_add=("NET_ADMIN", "SYS_ADMIN", "NET_RAW"),
         sysctls=("net.ipv4.ip_forward=1",),
+        # vtysh opens before zebra is up; the route of its own network only shows with zebra.
+        healthcheck=_hc("vtysh -c 'show ip route' | grep -q 'C>' && pgrep staticd", start=5),
         note="FRRouting with zebra + staticd enabled by default; OSPF/BGP/RIP/ISIS off. Exec in "
              "and run 'vtysh' to configure. 'vtysh -c \"show version\"' and "
              "'vtysh -c \"show ip route\"' both work on first boot.",
