@@ -18,6 +18,7 @@ import { EdgeInspector } from "@/components/monitor/edge-inspector";
 import type { LabConfig, NodeType, OsType, Protocol, TopologyNode } from "@labforge/schema";
 import { api, type BuildPhase, type BuildPhasesPayload } from "@/lib/api/client";
 import { useLiveBus, type LiveBusEvent } from "@/lib/api/live-bus";
+import { pollUnlessGone } from "@/lib/utils/poll";
 import { Skeleton } from "@/components/ui/skeleton";
 
 import {
@@ -279,9 +280,8 @@ function InnerView({ labId }: { labId: number }) {
     enabled: Number.isFinite(labId),
     // Stop when the lab is gone; slow down once the build has finished.
     refetchInterval: (q) => {
-      if (q.state.error) return false;
       const o = q.state.data?.overall;
-      return o === "succeeded" || o === "failed" || o === "aborted" ? 20_000 : 2500;
+      return pollUnlessGone(q.state.error, o === "succeeded" || o === "failed" || o === "aborted" ? 20_000 : 2500);
     },
     retry: 0,
   });

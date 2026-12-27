@@ -1112,6 +1112,9 @@ async function main() {
     // Chromium's own messages, such as a graphics process that crashed.
     const chromium = fs.createWriteStream(path.join(path.dirname(args.out), "electron-stderr.log"));
     proc.stderr.on("data", (d) => chromium.write(d));
+    // What the app says, with the messages of its API and web server.
+    const appLog = fs.createWriteStream(path.join(path.dirname(args.out), "electron-app.log"));
+    proc.stdout.on("data", (d) => appLog.write(d));
     if (args.openCloseOnly) {
       const page = await waitForFirstReal(app, 420);
       await take(page, screensDir, "smoke-01-real-window");

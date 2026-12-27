@@ -40,6 +40,7 @@ import { EvidenceTab } from "@/components/monitor/live/evidence-tab";
 import { JournalTab } from "@/components/monitor/live/journal-tab";
 import { LiveTab } from "@/components/monitor/live/live-tab";
 import { builtAgo } from "@/lib/live";
+import { pollUnlessGone } from "@/lib/utils/poll";
 import { LiveTopologyView } from "@/components/monitor/LiveTopologyView";
 import {
   TimeScrubber,
@@ -259,11 +260,11 @@ export default function BuildMonitorPage() {
     queryKey: ["build-status", id],
     queryFn: () => api.buildStatus(id),
     enabled,
-    // Stop on errors (lab deleted) and slow right down once the build has finished.
+    // Stop when the lab is gone and slow right down once the build has finished.
     refetchInterval: (q) => {
-      if (q.state.error) return false;
       const ph = q.state.data?.phase;
-      return ph === "succeeded" || ph === "failed" || ph === "aborted" ? 15_000 : 3000;
+      const ended = ph === "succeeded" || ph === "failed" || ph === "aborted";
+      return pollUnlessGone(q.state.error, ended ? 15_000 : 3000);
     },
     retry: 0,
   });
@@ -272,7 +273,7 @@ export default function BuildMonitorPage() {
     queryKey: ["build-phases", id],
     queryFn: () => api.buildPhases(id),
     enabled,
-    refetchInterval: (q) => (q.state.error ? false : isTerminalRef.current ? 20_000 : 4000),
+    refetchInterval: (q) => pollUnlessGone(q.state.error, isTerminalRef.current ? 20_000 : 4000),
     retry: 0,
   });
 
