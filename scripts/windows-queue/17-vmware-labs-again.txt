@@ -18,6 +18,10 @@ Then remove what test 16 itself made: `vagrant destroy -f` in
 touched. Check with `vmrun list`. If a machine stays, stop and report it.
 
 Same setup as test 8: `VAGRANT_HOME` stays unset, at least 100 GB free on C:, all Vagrant boxes stay.
+Use a new database for this test, because the old one still lists the-beacon and dfir-lab as existing labs and
+the app would refuse to build them again. Leave the old file where it is:
+`$env:LABFORGE_DATABASE_URL = "sqlite:///C:/LabForge-test/labforge-17.db"`
+
 Update the test folder to the commit above as usual (install, web build), then run these one after the
 other, each as one background command:
 
