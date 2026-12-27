@@ -213,6 +213,11 @@ Loaded from `packages/schema/templates/`.
 - `network-standin-smoke-lab` — one router stand-in and one client (~1 GB, Docker-only)
 - `ransomware-intrusion-linux-lab` — Elastic/Kibana hunt over a synthetic double-extortion intrusion, without Windows guests (~3 GB, Docker-only)
 - `solarwinds-walkthrough-lab` — a supply-chain attack on a monitoring server, shaped like Sunburst (~2 GB, Docker-only)
+- `frr-smoke-lab` — one FRR router and a live static route, the smallest routing lab (~0.4 GB, Docker-only)
+- `llm-red-team-range` — shop chatbot on a local model, prompt injection, Wazuh alerts, in Docker (~9 GB, no API key)
+- `smart-factory` — two OpenPLC controllers, a FUXA control screen, two test cameras, a firewall between the zones and Wazuh, in Docker (~10 GB)
+- `splunk-walkthrough-lab` — a Splunk server that receives the logs of a Linux victim, and a Kali attacker (~6 GB, Docker-only)
+- `wan-sim` — three branch offices joined by real OSPF routers, in Docker (~1.3 GB)
 - `wifi-lab` — real `hostapd` AP on passed-through hardware; switch live between open/WEP/WPA2/WPA3/WPS/hidden-SSID/MAC-filter/Enterprise scenarios from the dashboard, with a Wazuh SIEM watching (~11 GB, VMware, three USB Wi-Fi adapters)
 
 Every other template ships as **experimental**: it has not passed the full test yet. The gallery shows an "Experimental" badge on each; building isn't blocked, but a failed or partial result is a finding, not a regression.
@@ -221,14 +226,11 @@ Every other template ships as **experimental**: it has not passed the full test 
 - `identity-compromise-help-desk` — a help desk password reset in Keycloak that opens a real Windows domain, with Wazuh watching, in VMware (~13 GB)
 - `basic-ad` — DC + 2 Windows 10 workstations + Kali attacker, with weak accounts to attack, in VMware (~10 GB)
 - `dfir-lab` — Windows 10 with Sysmon, a Splunk server that receives its logs, and Kali, in VMware (~10 GB)
-- `llm-red-team-range` — shop chatbot on a local model, prompt injection, Wazuh alerts, in Docker (~9 GB, no API key)
 - `qilin-affiliate-replay` — VPN login, credential theft, share discovery and mass file changes shaped like a Qilin attack, one Wazuh alert per stage, in VMware (~12 GB)
 - `ransomware-intrusion-lab` — Elastic/Kibana SIEM hunt over a synthetic double-extortion intrusion, plus 2 real Windows victims, Docker-only (~10 GB)
 - `red-team-range` — firewall, a web shop with a known hole, a database and a Windows domain, with the connections on the canvas enforced, in VMware (~14 GB)
-- `smart-factory` — two OpenPLC controllers, a FUXA control screen, two test cameras, a firewall between the zones and Wazuh, in Docker (~10 GB)
 - `telecom-ad-rts` — a phone company to break into: IIS portal, SQL Server, certificate authority, public DNS, mail and a Windows domain, on VMware (~16 GB)
 - `the-beacon` — C2 beacon detection drill: one VMware victim VM; attacker is your own licensed Kali + Cobalt Strike team server (BYO, LabForge does not touch it). Before deploying the implant, put the victim and attacker VMs on a host-only network with no internet access, and take a snapshot of the clean victim. LabForge automates snapshots for Docker and Vagrant VM labs; snapshot the BYO attacker yourself with `vmrun`.
-- `wan-sim` — three branch offices joined by real OSPF routers, in Docker (~1.3 GB)
 
 Each template is just a JSON file; drop your own next to them.
 

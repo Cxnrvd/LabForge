@@ -295,6 +295,6 @@
       "label": "Chat log"
     }
   ],
-  "experimental": true,
-  "experimental_reason": "New Docker version of this lab. It still has to pass the full test on a Mac and a Windows computer."
+  "experimental": false,
+  "experimental_reason": null
 }
