@@ -202,13 +202,13 @@ _NO_HC_SETTLE_S = 45  # bake-in window before a no-healthcheck role is judged
 
 
 def _restart_count(workspace: Path, service: str) -> int:
-    """`docker inspect`'s .State.RestartCount for the container backing service."""
+    """`docker inspect`'s RestartCount for the container backing service."""
     ps = _compose(workspace, "ps", "-q", service)
     cid = (ps.stdout or "").strip().splitlines()[0] if ps.stdout else ""
     if not cid:
         return -1
     probe = subprocess.run(
-        ["docker", "inspect", "-f", "{{.State.RestartCount}}", cid],
+        ["docker", "inspect", "-f", "{{.RestartCount}}", cid],
         capture_output=True, text=True, timeout=30, check=False,
     )
     if probe.returncode != 0:
@@ -227,14 +227,15 @@ def _wait_healthy_or_running(workspace: Path, service: str, budget_s: int, *, ha
     Without a healthcheck: a container can be ``running`` right now and still
     be in a crash-and-restart loop (the retest flagged suricata on 41adc60).
     Wait at least _NO_HC_SETTLE_S after the first time the container reports
-    ``running``, then require ``State.RestartCount == 0`` for the verdict to
+    ``running``, then require ``RestartCount == 0`` for the verdict to
     stand. Any restart in that window is a fail.
     """
     deadline = time.monotonic() + budget_s
     last = "unknown"
     first_running: float | None = None
     while time.monotonic() < deadline:
-        proc = _compose(workspace, "ps", "--format", "json")
+        # -a: a container that gave up is left out otherwise, and its last state here stayed "running".
+        proc = _compose(workspace, "ps", "-a", "--format", "json")
         if proc.returncode != 0:
             time.sleep(2)
             continue
@@ -269,7 +270,8 @@ def _wait_healthy_or_running(workspace: Path, service: str, budget_s: int, *, ha
                             return f"restart-loop (restart_count={rc})"
                         # -1: inspect failed, give it another tick
         time.sleep(3)
-    return last or "timeout"
+    # "running" only counts from inside the loop, after the settle time.
+    return f"not settled (last seen {last})"
 
 
 # Hard per-role wall-clock cap: no one role may hide the others. 25 min covers
@@ -306,6 +308,8 @@ def test_role_comes_up(role_id: str, tmp_path: Path) -> None:
             # docker-inspect to answer; no HC means we cannot infer its own idea.
             budget = _NO_HC_SETTLE_S + 30
         state = _wait_healthy_or_running(tmp_path, "n1", budget, has_hc=has_hc)
-        assert state in ("healthy", "running"), f"service state after {budget}s: {state!r}"
+        if state not in ("healthy", "running"):
+            logs = _compose(tmp_path, "logs", "--no-color", "--tail", "40", "n1")
+            pytest.fail(f"service state after {budget}s: {state!r}\n{(logs.stdout + logs.stderr)[-4000:]}")
     finally:
         _compose(tmp_path, "down", "-v", "--remove-orphans", timeout=180)

@@ -420,7 +420,8 @@ _ROLES: tuple[DockerRole, ...] = (
     DockerRole(
         "falco",
         image="falcosecurity/falco:0.39.2",
-        cap_add=("SYS_ADMIN", "SYS_PTRACE"),
+        # SYS_RESOURCE: the BPF probe raises its limit for locked memory.
+        cap_add=("SYS_ADMIN", "SYS_PTRACE", "SYS_RESOURCE"),
         volumes=(
             "/var/run/docker.sock:/host/var/run/docker.sock:ro",
             "/proc:/host/proc:ro",
