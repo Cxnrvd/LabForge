@@ -219,6 +219,6 @@
   ],
   "category": "WiFi",
   "difficulty": "intermediate",
-  "experimental": true,
-  "experimental_reason": "Needs three USB Wi-Fi adapters plugged into the computer. The lab has not passed the full test with that hardware yet."
+  "experimental": false,
+  "experimental_reason": null
 }

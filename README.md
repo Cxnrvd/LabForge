@@ -200,7 +200,7 @@ from the API.
 
 Loaded from `packages/schema/templates/`.
 
-**Supported** templates are the ones that built twice in a row, passed Prove it both times and deleted with nothing left behind. See [TEMPLATES.md](TEMPLATES.md) for the live table.
+**Supported** templates are the ones that built twice in a row, passed Prove it both times and deleted with nothing left behind. The one exception is `wifi-lab`: the maintainer has used it with real adapters, and its automatic test runs on simulated radios. See [TEMPLATES.md](TEMPLATES.md) for the live table.
 
 - `account-compromise-chain` — Wazuh SIEM watching an SSH victim with Atomic Red Team coverage (~6 GB, Docker-only)
 - `beast-ransomware-walkthrough` — Wazuh SIEM watching a Beast-shaped ransomware path (~8 GB, Docker-only)
@@ -213,6 +213,7 @@ Loaded from `packages/schema/templates/`.
 - `network-standin-smoke-lab` — one router stand-in and one client (~1 GB, Docker-only)
 - `ransomware-intrusion-linux-lab` — Elastic/Kibana hunt over a synthetic double-extortion intrusion, without Windows guests (~3 GB, Docker-only)
 - `solarwinds-walkthrough-lab` — a supply-chain attack on a monitoring server, shaped like Sunburst (~2 GB, Docker-only)
+- `wifi-lab` — real `hostapd` AP on passed-through hardware; switch live between open/WEP/WPA2/WPA3/WPS/hidden-SSID/MAC-filter/Enterprise scenarios from the dashboard, with a Wazuh SIEM watching (~11 GB, VMware, three USB Wi-Fi adapters)
 
 Every other template ships as **experimental**: it has not passed the full test yet. The gallery shows an "Experimental" badge on each; building isn't blocked, but a failed or partial result is a finding, not a regression.
 
@@ -228,7 +229,6 @@ Every other template ships as **experimental**: it has not passed the full test 
 - `telecom-ad-rts` — a phone company to break into: IIS portal, SQL Server, certificate authority, public DNS, mail and a Windows domain, on VMware (~16 GB)
 - `the-beacon` — C2 beacon detection drill: one VMware victim VM; attacker is your own licensed Kali + Cobalt Strike team server (BYO, LabForge does not touch it). Before deploying the implant, put the victim and attacker VMs on a host-only network with no internet access, and take a snapshot of the clean victim. LabForge automates snapshots for Docker and Vagrant VM labs; snapshot the BYO attacker yourself with `vmrun`.
 - `wan-sim` — three branch offices joined by real OSPF routers, in Docker (~1.3 GB)
-- `wifi-lab` — real `hostapd` AP on passed-through hardware; switch live between open/WEP/WPA2/WPA3/WPS/hidden-SSID/MAC-filter/Enterprise scenarios from the dashboard, with a Wazuh SIEM watching (~11 GB, VMware)
 
 Each template is just a JSON file; drop your own next to them.
 
