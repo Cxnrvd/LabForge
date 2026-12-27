@@ -2661,7 +2661,7 @@ Write-Host "domain-joined: no domain_controller node found; skipping."
         "AD DS + DNS + first-forest promotion; creates each workstation's user after reboot",
         r"""
 $features = Get-WindowsFeature AD-Domain-Services, DNS
-if (-not ($features | Where-Object Installed)) {
+if ($features | Where-Object { -not $_.Installed }) {
     Install-WindowsFeature AD-Domain-Services, DNS -IncludeManagementTools
 }
 
@@ -2691,15 +2691,21 @@ if ($existing -ne "labforge.local") {
     $stage2 = @'
 Start-Transcript -Path C:\Labforge\ad-stage2.log -Append | Out-Null
 # Windows refuses the promotion while an earlier change still waits for a restart ("Role change is in
-# progress or this computer needs to be restarted"). This is after a restart, so ask again, three times
-# at most. DomainRole 4 and 5 are domain controllers.
+# progress or this computer needs to be restarted"). This is after a restart, so ask again, five times
+# at most. That restart can also take the new role back out, and then it has to be installed again.
+# DomainRole 4 and 5 are domain controllers.
 if ((Get-CimInstance Win32_ComputerSystem).DomainRole -lt 4) {
     $tries = 1 + @(Get-Content C:\Labforge\promotion-tries.txt -ErrorAction SilentlyContinue).Count
-    if ($tries -le 3) {
+    if ($tries -le 5) {
         Add-Content C:\Labforge\promotion-tries.txt (Get-Date -Format s)
-        Write-Host "[!] ad-stage2: not a domain controller yet; promotion, try $tries of 3 after a restart."
+        Write-Host "[!] ad-stage2: not a domain controller yet; promotion, try $tries of 5 after a restart."
         try {
-            Import-Module ADDSDeployment
+            if (Get-WindowsFeature AD-Domain-Services, DNS | Where-Object { -not $_.Installed }) {
+                Write-Host "[!] ad-stage2: the restart took the role back out; installing it again."
+                $added = Install-WindowsFeature AD-Domain-Services, DNS -IncludeManagementTools -ErrorAction Stop
+                if ($added.RestartNeeded -eq "Yes") { throw "the role needs one more restart first" }
+            }
+            Import-Module ADDSDeployment -ErrorAction Stop
             $dsrm = ConvertTo-SecureString {{ node.config.credentials.password | ps_q }} -AsPlainText -Force
             Install-ADDSForest -DomainName "labforge.local" -DomainNetbiosName "LABFORGE" -InstallDns `
                 -SafeModeAdministratorPassword $dsrm -Force -NoRebootOnCompletion -ErrorAction Stop | Out-String | Write-Host

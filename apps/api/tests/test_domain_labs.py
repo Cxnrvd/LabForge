@@ -45,6 +45,15 @@ def test_weak_accounts_exist_before_the_domain_is_called_ready():
     assert "-DoesNotRequirePreAuth $true" in script and "MSSQLSvc/db01.labforge.local:1433" in script
 
 
+def test_a_role_that_the_restart_took_out_is_installed_again():
+    # Seen on a runner: after the restart ADDSDeployment was gone, and every further try failed on that.
+    script = _scripts()["provision_dc01.ps1"]
+    stage2 = script[script.index("$stage2 = @'"):]
+    again = stage2.index("Install-WindowsFeature AD-Domain-Services, DNS -IncludeManagementTools -ErrorAction Stop")
+    assert again < stage2.index("Import-Module ADDSDeployment") < stage2.index("Install-ADDSForest")
+    assert "try $tries of 5" in stage2 and "$tries -le 5" in stage2
+
+
 def test_other_domains_get_no_weak_accounts():
     made = generator.generate_artifacts(get_template("red-team-range")).provisioner_scripts
     assert "Add-WeakUser" not in made["provision_dc01.ps1"]
@@ -166,7 +175,7 @@ def test_domain_controller_asks_again_when_windows_wants_a_restart_first():
     dc = _scripts()["provision_dc01.ps1"]
     stage2 = dc[dc.index("$stage2 = @'"):dc.index("\n'@")]
     assert stage2.index("DomainRole -lt 4") < stage2.index("Install-ADDSForest") < stage2.index("$domainUp = $false")
-    assert "$tries -le 3" in stage2
+    assert "$tries -le 5" in stage2
 
 
 def test_certificate_authority_setup_can_run_again():
