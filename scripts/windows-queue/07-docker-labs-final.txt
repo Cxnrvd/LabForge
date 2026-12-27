@@ -1,0 +1,20 @@
+# Windows test 7: all Docker labs on one commit
+
+Commit to test: `324a204`
+
+Start this when test 6 has ended, also if a lab in it failed. These labs have passed before, but on
+different commits. A lab only counts as finished when GitHub, a Mac and a Windows computer pass the same
+one, so this runs them all again on a commit that already passed on GitHub.
+
+Update the test folder to this commit as usual (install, web build), then run from the repository
+folder:
+
+```powershell
+node scripts/e2e/run_labs.js --run-dir <reports folder>\batch7 account-compromise-chain frr-smoke-lab network-standin-smoke-lab caldera-lite-smoke-lab cve-lab-log4shell honeypot-demo-lab malware-triage-lab solarwinds-walkthrough-lab ransomware-intrusion-linux-lab wan-sim k8s-attack-range splunk-walkthrough-lab smart-factory linux-kill-chain-phantom beast-ransomware-walkthrough llm-red-team-range
+```
+
+- Run it as one background command. The list carries on after a failure.
+- Each lab gets two rounds with its exercise and one round with a deliberate break.
+- Stop if a lab leaves containers, networks or volumes of its own behind, and report them.
+- If a test with virtual machines is added to the queue while this runs, finish this one first.
+- Report `summary.txt`. For a FAIL, add the last 20 lines of that run's `driver.log`.
