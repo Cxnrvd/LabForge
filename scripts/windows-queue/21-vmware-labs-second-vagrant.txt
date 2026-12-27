@@ -1,0 +1,23 @@
+# Windows test 21: all VMware labs, with the fix for the missing .vmx
+
+Commit to test: `728eb63`
+
+Test 20 showed that the-beacon builds, passes its exercise and is deleted cleanly. The second build lost its
+new .vmx file. Vagrant empties a machine's folder when another `vagrant` command loads that machine before it
+has an id, and LabForge could start such a command. With this commit it no longer does.
+
+1. Set up `728eb63` in `C:\LabForge-test` as usual (fetch, checkout, install, build).
+2. Use a new, empty workspace folder and a new database. Leave the folders of the earlier tests where they are.
+   `$env:LABFORGE_WORKSPACE_ROOT = "C:\LabForge-test\workspaces-21"`
+   `$env:LABFORGE_DATABASE_URL = "sqlite:///C:/LabForge-test/labforge-21.db"`
+3. Run the same eight labs in the same order and with the same options as in test 20, with `batch21-...` as
+   the run folders: the-beacon, dfir-lab, basic-ad, identity-compromise-help-desk, edge-breach-to-ransom,
+   red-team-range, qilin-affiliate-replay, telecom-ad-rts.
+
+- Stop if the-beacon or basic-ad fails, or if virtual machines are left behind. After any other failure go on
+  with the next lab.
+- If a build fails, also report which `vagrant`, `ruby` and `python` processes are running (start time and command
+  line), and the [api] lines of electron-app.log from the last DELETE to the failure.
+- At every queue check, say in one line which lab is running and which ones have passed or failed.
+
+Test 10 comes after this one.
