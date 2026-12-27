@@ -177,3 +177,5 @@ def test_certificate_authority_setup_can_run_again():
     rights = script.index("0e10c968-78fb-11d2-90d4-00c04f79dc55")
     end_of_create = script.index("\n    }\n", create)
     assert look < create < end_of_create < rights
+    # PowerShell reads "$t.Options" as a directory attribute that does not exist.
+    assert "$t.Options" not in script and "$t.ObjectSecurity" not in script

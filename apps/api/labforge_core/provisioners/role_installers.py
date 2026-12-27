@@ -2533,11 +2533,14 @@ try {
     }
     # Every employee may ask for one. Adding a rule that is already there changes nothing.
     $who = (New-Object System.Security.Principal.NTAccount("LABFORGE\Domain Users")).Translate([System.Security.Principal.SecurityIdentifier])
-    $t.RefreshCache()
-    $t.Options.SecurityMasks = "Dacl"
-    $t.ObjectSecurity.AddAccessRule((New-Object System.DirectoryServices.ActiveDirectoryAccessRule($who, "ExtendedRight", "Allow", [guid]"0e10c968-78fb-11d2-90d4-00c04f79dc55")))
-    $t.ObjectSecurity.AddAccessRule((New-Object System.DirectoryServices.ActiveDirectoryAccessRule($who, "GenericRead", "Allow")))
-    $t.CommitChanges()
+    # PowerShell looks up "Options" and "ObjectSecurity" as directory attributes first; psbase is the object itself.
+    $t = Get-Entry "CN=NorthtelPartner,CN=Certificate Templates,$pks"
+    if ($t.psbase.Options) { $t.psbase.Options.SecurityMasks = "Dacl" }
+    $acl = $t.psbase.ObjectSecurity
+    if (-not $acl) { throw "the access list of the template cannot be read" }
+    $acl.AddAccessRule((New-Object System.DirectoryServices.ActiveDirectoryAccessRule($who, "ExtendedRight", "Allow", [guid]"0e10c968-78fb-11d2-90d4-00c04f79dc55")))
+    $acl.AddAccessRule((New-Object System.DirectoryServices.ActiveDirectoryAccessRule($who, "GenericRead", "Allow")))
+    $t.psbase.CommitChanges()
     Write-Host "[+] ca-stage2: every employee may use the template"
     $ca = Get-Entry "CN=Northtel-CA,CN=Enrollment Services,$pks"
     if (@($ca.Properties["certificateTemplates"]) -notcontains "NorthtelPartner") {
