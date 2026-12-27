@@ -3,7 +3,7 @@
   "difficulty": "intermediate",
   "id": "the-beacon",
   "name": "The Beacon (Persistence and C2 Detection)",
-  "description": "Malware analysis lab on persistence and command-and-control (C2) detection. A single victim VM, base-provisioned here with tcpdump/net-tools and a static IP; a real Cobalt Strike Beacon implant is deployed and persisted (cron or systemd timer) manually afterward, then the analyst investigates it cold: find the persistence mechanism, triage the payload with file/strings, and catch the periodic C2 check-in with netstat/tcpdump. 'attacker' is your own existing, independently-licensed Kali + Cobalt Strike team server VM, expected at 192.168.150.20 on this same network segment -- not provisioned or touched by LabForge; point its network adapter at 192.168.150.0/24. Before deploying the implant, put the victim and attacker VMs on a host-only network with no internet access, and take a snapshot of the clean victim; take a second snapshot after deploying the Beacon so you can revert and re-run. LabForge automates snapshots for Docker labs and for Vagrant-managed VM labs; the attacker is your own VM that LabForge does not manage, so snapshot and revert it yourself with vmrun.",
+  "description": "Malware analysis lab on persistence and command-and-control (C2) detection. A single victim VM, base-provisioned here with tcpdump, net-tools, file, strings and a static IP; a real Cobalt Strike Beacon implant is deployed and persisted (cron or systemd timer) manually afterward, then the analyst investigates it cold: find the persistence mechanism, triage the payload with file/strings, and catch the periodic C2 check-in with netstat/tcpdump. 'attacker' is your own existing, independently-licensed Kali + Cobalt Strike team server VM, on the victim's network, at the address that ends in .20 -- not provisioned or touched by LabForge. LabForge can place the lab on a VMware network that your computer already has, so take the network from the victim's address in the app. Before deploying the implant, put the victim and attacker VMs on a host-only network with no internet access, and take a snapshot of the clean victim; take a second snapshot after deploying the Beacon so you can revert and re-run. LabForge automates snapshots for Docker labs and for Vagrant-managed VM labs; the attacker is your own VM that LabForge does not manage, so snapshot and revert it yourself with vmrun.",
   "network_cidr": "192.168.150.0/24",
   "provider": "vmware",
   "version": "1.0",
@@ -23,6 +23,11 @@
         "cves": [],
         "roles": [
           "malware-analysis-tools"
+        ],
+        "packs": [
+          {
+            "id": "beacon-victim-ready"
+          }
         ],
         "memory_mb": 2048,
         "cpus": 1,

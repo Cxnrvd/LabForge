@@ -1,0 +1,52 @@
+{
+  "steps": [
+    {
+      "title": "Leave a harmless check-in behind, started by a systemd timer",
+      "on_node": "victim",
+      "command": "c2=$(hostname -I | cut -d. -f1-3).20; dev=$(ip -o route get $c2 | sed 's/.* dev \\([^ ]*\\).*/\\1/'); ip neigh replace $c2 lladdr 02:00:00:00:00:20 dev $dev; printf '#!/bin/bash\\n# labforge-mark-checkin\\ntimeout 2 bash -c \"exec 3<>/dev/tcp/%s/443\"\\nexit 0\\n' $c2 > /usr/local/bin/lab-checkin; chmod +x /usr/local/bin/lab-checkin; printf '[Service]\\nType=oneshot\\nExecStart=/usr/local/bin/lab-checkin\\n' > /etc/systemd/system/lab-checkin.service; printf '[Timer]\\nOnActiveSec=1\\nOnUnitActiveSec=10\\nAccuracySec=1\\n' > /etc/systemd/system/lab-checkin.timer; systemctl daemon-reload; systemctl start lab-checkin.timer",
+      "verify": {
+        "kind": "exec",
+        "on_node": "victim",
+        "command": "systemctl is-active lab-checkin.timer"
+      }
+    },
+    {
+      "title": "Find what keeps it alive",
+      "verify": {
+        "kind": "exec",
+        "on_node": "victim",
+        "command": "systemctl list-timers --all | grep -q lab-checkin.timer && systemctl cat lab-checkin.service | grep -q ExecStart=/usr/local/bin/lab-checkin"
+      }
+    },
+    {
+      "title": "Look into the file",
+      "verify": {
+        "kind": "exec",
+        "on_node": "victim",
+        "command": "c2=$(hostname -I | cut -d. -f1-3).20; file /usr/local/bin/lab-checkin | grep -q script && strings /usr/local/bin/lab-checkin | grep -q $c2"
+      }
+    },
+    {
+      "title": "Catch it checking in, twice",
+      "verify": {
+        "kind": "exec",
+        "on_node": "victim",
+        "command": "c2=$(hostname -I | cut -d. -f1-3).20; timeout 45 tcpdump -lni any \"dst host $c2 and dst port 443\" 2>/dev/null | grep -o \" [0-9.]* > $c2\" | sort -u | wc -l | grep -qE '^[2-9]|^[1-9][0-9]'"
+      }
+    },
+    {
+      "title": "Remove it",
+      "on_node": "victim",
+      "command": "c2=$(hostname -I | cut -d. -f1-3).20; systemctl stop lab-checkin.timer; rm -f /etc/systemd/system/lab-checkin.* /usr/local/bin/lab-checkin; systemctl daemon-reload; ip neigh del $c2 dev $(ip -o route get $c2 | sed 's/.* dev \\([^ ]*\\).*/\\1/')",
+      "verify": {
+        "kind": "exec",
+        "on_node": "victim",
+        "command": "! systemctl list-timers --all | grep -q lab-checkin && ! test -e /usr/local/bin/lab-checkin"
+      }
+    }
+  ],
+  "break": {
+    "on_node": "victim",
+    "command": "mv $(command -v tcpdump) /root/tcpdump.gone"
+  }
+}

@@ -1,0 +1,24 @@
+id: beacon-victim-ready
+kind: baseline
+title: The victim is ready for the investigation
+description: >
+  Read-only checks for the malware-analysis-tools role: the tools of the investigation work, and both ways to stay on the machine (cron and systemd timers) are there.
+fidelity: real
+check_only: true
+verify:
+  - type: command
+    name: tcpdump sees the network cards
+    command: 'tcpdump -D'
+    expect_regex: '^1\.'
+  - type: command
+    name: netstat lists what listens
+    command: 'netstat -ltn'
+    expect_regex: ':22 '
+  - type: command
+    name: file and strings read a program
+    command: 'file -bL /usr/bin/tcpdump | cut -c1-3; strings /usr/bin/tcpdump | grep -c libpcap'
+    expect_regex: '^[1-9][0-9]*$'
+  - type: command
+    name: Cron and systemd timers run
+    command: 'systemctl is-active cron timers.target | tr ''\n'' '' '''
+    expect_regex: '^active active'

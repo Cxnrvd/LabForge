@@ -6,6 +6,7 @@ name: windows-vm-labs
 #   dfir:   dfir-lab, with the runner itself as the Splunk server.
 #   the others: the whole lab, with each Ubuntu machine in a virtual machine of its own
 #           (red-team-range without its two office computers).
+#   the-beacon: its one Ubuntu machine. The Cobalt Strike server is the user's own.
 #   telecom: the whole lab with all four Windows servers.
 on:
   push:
@@ -21,6 +22,10 @@ on:
       - "scripts/e2e/steps/dfir-lab.json"
       - "scripts/ci/*guest*.py"
       - "scripts/ci/vm_lab_test.py"
+      - "scripts/ci/one_vm_test.py"
+      - "packages/schema/templates/the-beacon.json"
+      - "scripts/e2e/steps/the-beacon.json"
+      - "apps/api/labforge_core/packs/library/beacon-victim-ready/**"
       - "packages/schema/templates/identity-compromise-help-desk.json"
       - "packages/schema/templates/edge-breach-to-ransom.json"
       - "packages/schema/templates/qilin-affiliate-replay.json"
@@ -57,6 +62,7 @@ jobs:
           - {test: edge-breach, run: vm_lab_test.py edge-breach-to-ransom}
           - {test: qilin, run: vm_lab_test.py qilin-affiliate-replay}
           - {test: red-team-range, run: vm_lab_test.py red-team-range}
+          - {test: the-beacon, run: one_vm_test.py the-beacon}
           - {test: telecom, run: vm_lab_test.py telecom-ad-rts --all-windows}
     steps:
       - uses: actions/checkout@v4

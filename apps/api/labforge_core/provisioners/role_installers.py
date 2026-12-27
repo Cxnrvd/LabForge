@@ -2137,8 +2137,8 @@ apt-get update -y && apt-get install -y vault
     # manually by the instructor after this role runs, per the scenario's own build steps.
     "malware-analysis-tools": _bash(
         "malware-analysis-tools",
-        "tcpdump + net-tools for the beaconing/persistence triage exercise",
-        _APT_PREAMBLE + "apt-get install -y -qq tcpdump net-tools >/dev/null 2>&1 || apt-get install -y tcpdump net-tools\n",
+        "tcpdump, net-tools, file and strings for the beaconing/persistence triage exercise",
+        _APT_PREAMBLE + "apt-get install -y tcpdump net-tools file binutils cron\n",
     ),
     # VM parity for the new docker families. Each is a plain apt install so the Vagrant
     # path has the same role name as the Docker path.
