@@ -55,7 +55,7 @@ topology view once it's up.
 > `pnpm desktop`, which starts the engine and opens the window. A packaged
 > installer is on the v1.1 list.
 
-Prerequisites: **Node 20+**, **pnpm 9+**, **Python 3.12+**, **uv** (Python package installer),
+Prerequisites: **Node 20+**, **pnpm 9+**, **Python 3.12+**, [**uv**](https://docs.astral.sh/uv/getting-started/installation/) (Python package installer),
 **Docker Desktop** (any supported Docker lab).
 Vagrant + VirtualBox/VMware are only needed for VM-based labs.
 
@@ -67,8 +67,8 @@ pnpm desktop
 ```
 
 The first start builds the web interface (a minute or two), and the first
-`pnpm desktop` may also download the Electron runtime before the window
-appears. The window opens on free ports, carries its own API, and shuts
+`pnpm desktop` also installs the Python packages and may download the
+Electron runtime before the window appears. The window opens on free ports, carries its own API, and shuts
 both down when you close it. The first build of a Wazuh-based lab (Account
 Compromise Chain, Beast Ransomware Walkthrough, Linux Kill Chain &mdash;
 Phantom Dropper) pulls ~4 GB of images and can take 30 to 40 minutes on a
@@ -84,8 +84,11 @@ up. From the window:
    [bundled templates](#bundled-templates) section lists them all.
 3. On the lab's card, click **Use template**. The canvas opens with the
    topology loaded.
-4. Top right of the canvas, click **Generate lab**. The window switches to
-   **Monitor** and runs the build. Each machine turns green as it comes up;
+4. Top right of the canvas, click **Generate lab**. The **Launch** page checks
+   whether your computer is ready. Click **Launch lab** there, then
+   **Start lab** in the dialog. The window switches to **Monitor** and runs
+   the build (until it ends, the button in the header says **Cancel build**
+   instead of **Stop**). Each machine turns green as it comes up;
    when the lab is ready the header shows **Running** and the machine health
    card shows "N of N ready".
 5. Scroll to the **Prove this lab** card and click **Run the checks**. It
@@ -93,7 +96,7 @@ up. From the window:
    proven** or **Not proven**).
 6. When you're done, click **Stop** in the header, then the **&hellip;**
    button next to Stop (its tooltip is "More lab actions") and choose
-   **Delete lab**. The workspace folder, the lab's containers and its
+   **Destroy lab**. The workspace folder, the lab's containers and its
    Docker networks and volumes all go in one step.
 
 The cards with an amber **Experimental** badge have not passed the full test
