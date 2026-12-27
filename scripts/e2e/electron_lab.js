@@ -384,8 +384,10 @@ function snapshotDiff(before, after) {
 async function take(page, dir, name) {
   try {
     await page.screenshot({ path: path.join(dir, `${name}.png`) });
-  } catch {
-    // The window can be gone after Destroy. Not a failure of the step.
+  } catch (err) {
+    // The window can be gone after Destroy. Not a failure of the step, but say why: a window that
+    // draws nothing also ends here.
+    process.stdout.write(`no picture ${name}: ${String(err.message || err).split("\n")[0]}\n`);
   }
 }
 
@@ -1078,6 +1080,9 @@ async function main() {
     }
     electronPid = proc.pid;
     report.electron_pid = electronPid;
+    // Chromium's own messages, such as a graphics process that crashed.
+    const chromium = fs.createWriteStream(path.join(path.dirname(args.out), "electron-stderr.log"));
+    proc.stderr.on("data", (d) => chromium.write(d));
     if (args.openCloseOnly) {
       const page = await waitForFirstReal(app, 420);
       await take(page, screensDir, "smoke-01-real-window");
