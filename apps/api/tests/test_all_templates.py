@@ -108,7 +108,7 @@ def test_every_role_on_a_template_resolves_to_a_curated_installer(topology):
     """A role string that almost, but doesn't quite, match a registered installer (a typo, or a
     more specific name than what's registered) silently installs nothing on the Vagrant/VM path —
     this caught dfir-lab's 'splunk-enterprise@9.3.0' (only 'splunk' was registered) and
-    telecom-ad-rts's 'pfsense-emulator' (only 'pfsense' was registered)."""
+    telecom-ad-rts's 'pfsense-emulator' (only 'pfsense' was registered at the time)."""
     for node in topology.nodes:
         windows = node.config.os.value.startswith("windows")
         for role in node.config.roles:
@@ -178,7 +178,7 @@ def test_docker_native_templates_warn_instead_of_silently_doing_nothing_on_vagra
 NOW_CONTAINERIZED = {
     "red-team-range": {"fw01": "pfsense"},
     "smart-factory": {"fw01": "zone-firewall", "cam01": "test-camera", "cam02": "test-camera", "hmi01": "fuxa-hmi"},
-    "telecom-ad-rts": {"fw01": "pfsense"},  # role is 'pfsense-emulator', aliased to pfsense
+    "telecom-ad-rts": {"fw01": "pfsense"},
 }
 
 # Still correctly VM-only: no Docker role exists for these node types at all.

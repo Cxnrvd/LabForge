@@ -38,7 +38,7 @@ Needs column lists the hard prerequisites (RAM, provider, OS, extra hardware or 
 | smart-factory | docker | 10 GB RAM | not tested | not tested | not tested | not tested | experimental |
 | solarwinds-walkthrough-lab | docker | 1.8 GB RAM | PASS (6f3eeb1) | PASS (6f3eeb1) | `nothing_to_check` | clean | experimental (needs PROVEN check in step 3) |
 | splunk-walkthrough-lab | docker | 5.6 GB RAM | PASS (6f3eeb1) | PASS (6f3eeb1) | `nothing_to_check` | clean | experimental (needs PROVEN check in step 3) |
-| telecom-ad-rts | vagrant+virtualbox | Windows, 17.4 GB RAM | not tested (blocked by basic-ad path) | not tested | not tested | not tested | experimental |
+| telecom-ad-rts | vagrant+vmware | Windows, 15.5 GB RAM | not tested | not tested | not tested | not tested | experimental |
 | the-beacon | vagrant+vmware | 2 GB RAM, vmware_desktop | not tested | not tested | not tested | not tested | experimental |
 | wan-sim | docker | 1.3 GB RAM | not tested | not tested | not tested | not tested | experimental |
 | wifi-lab | vagrant+vmware | 13.3 GB RAM, USB 2.0 wifi dongle, VirtualBox Extension Pack | not tested | not tested | not tested | not tested | experimental |

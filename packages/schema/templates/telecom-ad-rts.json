@@ -3,28 +3,32 @@
   "difficulty": "advanced",
   "id": "telecom-ad-rts",
   "name": "Telecom AD Red Team Range",
-  "description": "Mirrors the CWL AD-RTS (AD Red Team Specialist) telecom cyber-range topology: a perimeter firewall, an IIS web front-end, an externally-exposed DNS service, a Windows AD forest backed by MSSQL, an Active Directory Certificate Authority, and an Exchange mail server \u2014 all driven from a Kali adversary that walks RECON \u2192 PRIV-ESC \u2192 LATERAL MOVEMENT \u2192 DATA EXFIL across the lab. Sized for a single host: 6 Windows VMs at 2 GB each plus the Kali attacker (~14 GB RAM total).",
+  "description": "A made-up phone company with a real Windows domain: a customer portal on IIS, SQL Server, a certificate authority, public DNS and a small mail server that uses the Windows logins. Each has one mistake, and together they lead from a search box on the portal to the finance director's mailbox: a zone transfer, SQL injection, a password in a script, a certificate template that is too open, and a weak password. The firewall publishes the portal but does not separate the machines, so Kali can also reach them directly.",
   "network_cidr": "192.168.70.0/24",
-  "provider": "virtualbox",
-  "version": "1.0",
+  "provider": "vmware",
+  "version": "2.0",
   "nodes": [
     {
       "id": "kali01",
       "type": "attacker",
-      "label": "Red Team / Adversary",
+      "label": "Attacker",
       "position": {
-        "x": -700,
+        "x": -760,
         "y": 0
       },
       "config": {
         "os": "kali_rolling",
-        "ip": "192.168.70.50",
+        "ip": "192.168.70.100",
         "hostname": "kali",
         "cves": [],
         "roles": [
+          "nmap",
           "impacket",
           "crackmapexec",
-          "nmap"
+          "password-cracking",
+          "ad-cert-tools",
+          "domain-ready",
+          "telecom-ready"
         ],
         "memory_mb": 2048,
         "cpus": 2,
@@ -33,68 +37,69 @@
           "password": "kali"
         },
         "vlan": null,
-        "gateway": "192.168.70.1"
-      },
-      "attack_tags": [
-        {
-          "tactic": "reconnaissance",
-          "note": "Adversary origin host"
-        }
-      ]
+        "gateway": "192.168.70.1",
+        "packs": [
+          {
+            "id": "telecom-services-work"
+          }
+        ],
+        "start_after": [
+          "fw01",
+          "DNS01",
+          "MAIL01",
+          "DC01",
+          "IIS01",
+          "MSSQL01",
+          "CA01"
+        ]
+      }
     },
     {
       "id": "fw01",
       "type": "firewall",
-      "label": "Perimeter Firewall",
+      "label": "Perimeter firewall",
       "position": {
-        "x": -400,
+        "x": -420,
         "y": 0
       },
       "config": {
-        "os": "pfsense_2_7",
-        "ip": "192.168.70.1",
+        "os": "ubuntu_2204",
+        "ip": "192.168.70.2",
         "hostname": "fw01",
         "cves": [],
         "roles": [
-          "pfsense-emulator"
+          "pfsense"
         ],
         "memory_mb": 1024,
-        "cpus": 2,
+        "cpus": 1,
         "credentials": {
-          "username": "admin",
+          "username": "vagrant",
           "password": "PfLab2025"
         },
         "vlan": null,
-        "gateway": null
-      },
-      "attack_tags": [
-        {
-          "tactic": "initial_access",
-          "technique": "T1190",
-          "note": "Perimeter \u2014 exposes DNS + Web"
-        }
-      ]
+        "gateway": "192.168.70.1"
+      }
     },
     {
       "id": "dns01",
       "type": "server",
-      "label": "DNS Server",
+      "label": "Public DNS",
       "position": {
         "x": -100,
         "y": -260
       },
       "config": {
-        "os": "windows_server_2019",
+        "os": "ubuntu_2204",
         "ip": "192.168.70.5",
         "hostname": "DNS01",
         "cves": [],
         "roles": [
-          "DNS"
+          "public-dns"
         ],
-        "memory_mb": 2048,
-        "cpus": 2,
+        "memory_mb": 1024,
+        "cpus": 1,
         "credentials": {
-          "username": "Administrator",
+          "username": "vagrant",
           "password": "DnsLab2025"
         },
         "vlan": null,
@@ -103,15 +108,15 @@
       "attack_tags": [
         {
           "tactic": "discovery",
-          "technique": "T1018",
-          "note": "DNS enumeration target"
+          "technique": "T1590.002",
+          "note": "Hands out its whole zone"
         }
       ]
     },
     {
       "id": "iis01",
       "type": "server",
-      "label": "IIS Web Server",
+      "label": "Customer portal (IIS)",
       "position": {
         "x": -100,
         "y": 260
@@ -122,35 +127,34 @@
         "hostname": "IIS01",
         "cves": [],
         "roles": [
-          "sysmon",
-          "winlogbeat"
+          "customer-portal",
+          "domain-joined"
         ],
-        "memory_mb": 2048,
+        "memory_mb": 2560,
         "cpus": 2,
         "credentials": {
           "username": "Administrator",
           "password": "IisLab2025"
         },
         "vlan": null,
-        "gateway": "192.168.70.1"
+        "gateway": "192.168.70.1",
+        "start_after": [
+          "DC01",
+          "MSSQL01"
+        ]
       },
       "attack_tags": [
         {
           "tactic": "initial_access",
           "technique": "T1190",
-          "note": "Authenticated foothold via web"
-        },
-        {
-          "tactic": "execution",
-          "technique": "T1059.001",
-          "note": "PowerShell post-exploitation"
+          "note": "SQL injection in the customer search"
         }
       ]
     },
     {
       "id": "mssql01",
       "type": "database",
-      "label": "MSSQL Server",
+      "label": "SQL Server",
       "position": {
         "x": 220,
         "y": -260
@@ -161,34 +165,38 @@
         "hostname": "MSSQL01",
         "cves": [],
         "roles": [
-          "sysmon"
+          "mssql-express",
+          "domain-joined"
         ],
-        "memory_mb": 2048,
+        "memory_mb": 3072,
         "cpus": 2,
         "credentials": {
           "username": "sa",
           "password": "Sql!Lab2025"
         },
         "vlan": null,
-        "gateway": "192.168.70.1"
+        "gateway": "192.168.70.1",
+        "start_after": [
+          "DC01"
+        ]
       },
       "attack_tags": [
         {
-          "tactic": "privilege_escalation",
-          "technique": "T1078.002",
-          "note": "Service-account abuse"
+          "tactic": "execution",
+          "technique": "T1059.003",
+          "note": "The portal's login may run commands"
         },
         {
           "tactic": "credential_access",
-          "technique": "T1003.002",
-          "note": "Kerberoasting target"
+          "technique": "T1552.001",
+          "note": "A password in an export script"
         }
       ]
     },
     {
       "id": "dc01",
       "type": "domain_controller",
-      "label": "Domain Controller",
+      "label": "Domain controller",
       "position": {
         "x": 220,
         "y": 0
@@ -201,24 +209,18 @@
         "roles": [
           "AD-Domain-Services",
           "DNS",
-          "sysmon",
-          "winlogbeat"
+          "telecom-accounts"
         ],
-        "memory_mb": 4096,
+        "memory_mb": 3072,
         "cpus": 2,
         "credentials": {
           "username": "Administrator",
-          "password": "DcLab2025"
+          "password": "Dc!Lab2025"
         },
         "vlan": null,
         "gateway": "192.168.70.1"
       },
       "attack_tags": [
-        {
-          "tactic": "lateral_movement",
-          "technique": "T1021.002",
-          "note": "Crown jewel \u2014 DC takeover"
-        },
         {
           "tactic": "credential_access",
           "technique": "T1003.006",
@@ -229,7 +231,7 @@
     {
       "id": "ca01",
       "type": "server",
-      "label": "Certificate Authority",
+      "label": "Certificate authority",
       "position": {
         "x": 220,
         "y": 260
@@ -240,7 +242,8 @@
         "hostname": "CA01",
         "cves": [],
         "roles": [
-          "sysmon"
+          "certificate-authority",
+          "domain-joined"
         ],
         "memory_mb": 2048,
         "cpus": 2,
@@ -249,37 +252,40 @@
           "password": "CaLab2025"
         },
         "vlan": null,
-        "gateway": "192.168.70.1"
+        "gateway": "192.168.70.1",
+        "start_after": [
+          "DC01"
+        ]
       },
       "attack_tags": [
         {
           "tactic": "privilege_escalation",
           "technique": "T1649",
-          "note": "ESC1/ESC8 cert template abuse"
+          "note": "A template that lets anyone name any user (ESC1)"
         }
       ]
     },
     {
-      "id": "exch01",
+      "id": "mail01",
       "type": "server",
-      "label": "Exchange Server",
+      "label": "Mail server",
       "position": {
         "x": 540,
         "y": 0
       },
       "config": {
-        "os": "windows_server_2019",
+        "os": "ubuntu_2204",
         "ip": "192.168.70.30",
-        "hostname": "EXCH01",
+        "hostname": "MAIL01",
         "cves": [],
         "roles": [
-          "sysmon"
+          "company-mail"
         ],
-        "memory_mb": 2048,
-        "cpus": 2,
+        "memory_mb": 1024,
+        "cpus": 1,
         "credentials": {
-          "username": "Administrator",
-          "password": "ExchLab2025"
+          "username": "vagrant",
+          "password": "MailLab2025"
         },
         "vlan": null,
         "gateway": "192.168.70.1"
@@ -288,12 +294,7 @@
         {
           "tactic": "collection",
           "technique": "T1114.002",
-          "note": "Mailbox harvesting"
-        },
-        {
-          "tactic": "exfiltration",
-          "technique": "T1048.003",
-          "note": "Data exfil via SMTP"
+          "note": "The finance director's mailbox"
         }
       ]
     }
@@ -303,44 +304,33 @@
       "id": "e-kali-fw",
       "source": "kali01",
       "target": "fw01",
-      "protocol": "tcp",
-      "port": null,
-      "label": "Un-authenticated attack path",
-      "attack_tags": [
-        {
-          "tactic": "reconnaissance",
-          "technique": "T1595",
-          "note": "External-facing scan"
-        }
-      ]
+      "protocol": "http",
+      "port": 80,
+      "label": "Portal"
     },
     {
-      "id": "e-fw-dns",
-      "source": "fw01",
+      "id": "e-kali-dns",
+      "source": "kali01",
       "target": "dns01",
-      "protocol": "udp",
+      "protocol": "dns",
       "port": 53,
-      "label": "DNS",
-      "attack_tags": [
-        {
-          "tactic": "discovery",
-          "technique": "T1018"
-        }
-      ]
+      "label": "Public DNS"
     },
     {
       "id": "e-fw-iis",
       "source": "fw01",
       "target": "iis01",
-      "protocol": "https",
-      "port": 443,
-      "label": "HTTPS (auth path)",
-      "attack_tags": [
-        {
-          "tactic": "initial_access",
-          "technique": "T1190"
-        }
-      ]
+      "protocol": "http",
+      "port": 80,
+      "label": "Published portal"
+    },
+    {
+      "id": "e-iis-sql",
+      "source": "iis01",
+      "target": "mssql01",
+      "protocol": "tcp",
+      "port": 1433,
+      "label": "Customer data"
     },
     {
       "id": "e-iis-dc",
@@ -348,101 +338,64 @@
       "target": "dc01",
       "protocol": "kerberos",
       "port": 88,
-      "label": "Kerberos",
-      "attack_tags": [
-        {
-          "tactic": "lateral_movement",
-          "technique": "T1021.002"
-        }
-      ]
+      "label": "Domain"
     },
     {
-      "id": "e-dc-mssql",
-      "source": "dc01",
-      "target": "mssql01",
-      "protocol": "tcp",
-      "port": 1433,
-      "label": "MSSQL service",
-      "attack_tags": [
-        {
-          "tactic": "credential_access",
-          "technique": "T1003.002"
-        }
-      ]
+      "id": "e-sql-dc",
+      "source": "mssql01",
+      "target": "dc01",
+      "protocol": "kerberos",
+      "port": 88,
+      "label": "Domain"
     },
     {
-      "id": "e-dc-ca",
-      "source": "dc01",
-      "target": "ca01",
-      "protocol": "tcp",
-      "port": 135,
-      "label": "AD CS RPC",
-      "attack_tags": [
-        {
-          "tactic": "privilege_escalation",
-          "technique": "T1649"
-        }
-      ]
-    },
-    {
-      "id": "e-dc-exch",
-      "source": "dc01",
-      "target": "exch01",
+      "id": "e-ca-dc",
+      "source": "ca01",
+      "target": "dc01",
       "protocol": "ldap",
       "port": 389,
-      "label": "LDAP / mail relay",
-      "attack_tags": [
-        {
-          "tactic": "collection",
-          "technique": "T1114.002"
-        }
-      ]
+      "label": "Certificates",
+      "bidirectional": true
     },
     {
-      "id": "e-exch-out",
-      "source": "exch01",
-      "target": "kali01",
-      "protocol": "smb",
-      "port": 445,
-      "label": "Exfiltration path",
-      "attack_tags": [
-        {
-          "tactic": "exfiltration",
-          "technique": "T1048.003"
-        }
-      ]
+      "id": "e-mail-dc",
+      "source": "mail01",
+      "target": "dc01",
+      "protocol": "ldap",
+      "port": 389,
+      "label": "Mail logins"
     }
   ],
   "zones": [
     {
-      "id": "z-trust-zone",
-      "label": "Internal trust zone",
-      "shape": "rectangle",
-      "position": {
-        "x": -200,
-        "y": -340
-      },
-      "size": {
-        "width": 900,
-        "height": 700
-      },
-      "color": "#22d3ee",
-      "opacity": 0.08
-    },
-    {
       "id": "z-edge",
-      "label": "Edge / DMZ",
+      "label": "Outside",
       "shape": "rectangle",
       "position": {
-        "x": -480,
-        "y": -340
+        "x": -520,
+        "y": -380
       },
       "size": {
-        "width": 220,
-        "height": 700
+        "width": 260,
+        "height": 780
       },
       "color": "#f59e0b",
       "opacity": 0.1
+    },
+    {
+      "id": "z-inside",
+      "label": "Company",
+      "shape": "rectangle",
+      "position": {
+        "x": -200,
+        "y": -380
+      },
+      "size": {
+        "width": 920,
+        "height": 780
+      },
+      "color": "#22d3ee",
+      "opacity": 0.08
     }
   ],
   "experimental": true,

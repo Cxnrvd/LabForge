@@ -48,6 +48,7 @@ _PLATFORM_OVERRIDES: dict[tuple[str, str], str] = {
     ("help-desk-accounts", "windows"): REAL,
     ("affiliate-accounts", "windows"): REAL,
     ("project-share", "windows"): REAL,
+    ("telecom-accounts", "windows"): REAL,
     # Joins the computer to the domain; on Linux it is only a marker.
     ("domain-joined", "windows"): REAL,
 }

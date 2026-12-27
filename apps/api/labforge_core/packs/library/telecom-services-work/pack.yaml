@@ -1,0 +1,49 @@
+id: telecom-services-work
+kind: baseline
+title: Every server of the phone company does its job
+description: >
+  Read-only checks for the Telecom AD Red Team Range, run on Kali: public DNS, the portal behind the
+  firewall, SQL Server, the domain, the certificate authority and the mail server.
+fidelity: real
+check_only: true
+verify:
+  - type: command
+    name: Public DNS knows the portal
+    command: "dig +short +time=10 @DNS01 www.northtel.example | grep -qx \"$(getent hosts fw01 | awk '{print $1; exit}')\" && echo works"
+    expect_regex: '^works$'
+    timeout: 40
+  - type: command
+    name: IIS serves the portal through the firewall
+    command: "curl -s -m 40 -D - http://fw01/ | grep -E '^Server: Microsoft-IIS|Northtel customer portal' | wc -l"
+    expect_regex: '^2$'
+    timeout: 60
+  - type: command
+    name: The portal finds a customer in the database
+    command: "curl -s -m 60 'http://fw01/customer.aspx?number=1002'"
+    expect_regex: 'Harbour Taxis +Fleet 40'
+    timeout: 80
+  - type: command
+    name: SQL Server accepts the portal's login
+    command: "timeout 80 nxc mssql MSSQL01 --local-auth -u portal -p Portal-Desk-7"
+    expect_regex: '\[\+\].*portal'
+    timeout: 100
+  - type: command
+    name: The domain accepts the billing login
+    command: "timeout 60 smbclient '//DC01/NETLOGON' -t 30 -U 'LABFORGE/svc-billing%Bill-Export-44' -c quit && echo works"
+    expect_regex: '^works$'
+    timeout: 80
+  - type: command
+    name: The domain refuses a wrong password
+    command: "timeout 60 smbclient '//DC01/NETLOGON' -t 30 -U 'LABFORGE/svc-billing%wrong' -c quit 2>&1 | grep -o NT_STATUS_LOGON_FAILURE | head -1"
+    expect_regex: '^NT_STATUS_LOGON_FAILURE$'
+    timeout: 80
+  - type: command
+    name: The certificate authority offers the partner template to everyone
+    command: "cd /tmp && timeout 100 certipy-ad find -u svc-billing@labforge.local -p Bill-Export-44 -dc-ip \"$(getent hosts DC01 | awk '{print $1; exit}')\" -vulnerable -stdout"
+    expect_regex: '^ +ESC1 '
+    timeout: 120
+  - type: command
+    name: Dana can read mail with the Windows password
+    command: "curl -s -m 30 -u 'dana.reid:Princess1' 'imap://MAIL01/INBOX;UID=1'"
+    expect_regex: '^Subject: Roaming contract'
+    timeout: 50

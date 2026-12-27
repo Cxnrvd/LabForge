@@ -4,11 +4,15 @@ from __future__ import annotations
 
 import base64
 import json
+import os
 import re
+import shutil
+import subprocess
 from pathlib import Path
 
 import pytest
 
+from labforge_core.provisioners import role_installers
 from labforge_core.services import generator, startup_order
 from labforge_core.services.template_loader import get_template, list_templates
 
@@ -121,3 +125,45 @@ def test_red_team_range_opens_one_way_in():
     assert "LAB-NIGHTJAR-7741" in made["provision_dc01.ps1"]
     # The firewall waits for the logins, since Kali cannot reach the domain.
     assert len(re.findall(r"(?m)^wait_login \S+ \S+ ", made["provision_fw01.sh"])) == 3
+
+
+def test_telecom_range_builds_what_its_exercise_uses():
+    topology = get_template("telecom-ad-rts")
+    made = generator.generate_artifacts(topology).provisioner_scripts
+    nodes = {n.config.hostname: n.config for n in topology.nodes}
+    # Joining the domain restarts the machine, so it has to come last.
+    for host in ("IIS01", "MSSQL01", "CA01"):
+        assert nodes[host].roles[-1] == "domain-joined" and "DC01" in nodes[host].start_after
+    # Kali waits for all of it, so the lab only counts as running when the whole path works.
+    assert set(nodes["kali"].start_after) == set(nodes) - {"kali"}
+    assert "Server=MSSQL01;Database=northtel;User Id=portal;Password=Portal-Desk-7" in made["provision_iis01.ps1"]
+    assert "CREATE LOGIN portal WITH PASSWORD = 'Portal-Desk-7'" in made["provision_mssql01.ps1"]
+    assert '"svc-billing", "Bill-Export-44"' in made["provision_dc01.ps1"]
+    assert "DOMAIN_PASSWORD=Bill-Export-44" in made["provision_mssql01.ps1"]
+    assert "LabForgeDcCert" in made["provision_dc01.ps1"]
+    assert "www IN A 192.168.70.2" in made["provision_dns01.sh"]
+    assert "LAB-ROAMING-5582" in made["provision_mail01.sh"]
+    # A lab without a certificate authority does not wait for one.
+    other = generator.generate_artifacts(get_template("basic-ad")).provisioner_scripts
+    assert "LabForgeDcCert" not in other["provision_dc01.ps1"]
+
+
+@pytest.mark.skipif(not shutil.which("bash") or os.name == "nt", reason="needs bash")
+def test_wazuh_password_is_found_in_any_folder(tmp_path):
+    """The installer leaves its archive where it ran, which is not always /root."""
+    script = role_installers.LINUX_INSTALLERS["wazuh-manager"].script
+    part = script[script.index("TARFILE=\n"):script.index("# Out of the box")]
+    part = part.replace("/var/log/labforge-wazuh-password", str(tmp_path / "password"))
+    files = tmp_path / "wazuh-install-files"
+    files.mkdir()
+    (files / "wazuh-passwords.txt").write_text("  indexer_username: 'admin'\n  indexer_password: 'a+B*c.1'\n")
+    subprocess.run(["tar", "-cf", "wazuh-install-files.tar", "wazuh-install-files"], cwd=tmp_path, check=True)
+    subprocess.run(["bash", "-euo", "pipefail", "-c", part + "\necho end"], cwd=tmp_path, check=True)
+    assert (tmp_path / "password").read_text() == "a+B*c.1\n"
+
+
+def test_domain_controller_asks_again_when_windows_wants_a_restart_first():
+    dc = _scripts()["provision_dc01.ps1"]
+    stage2 = dc[dc.index("$stage2 = @'"):dc.index("\n'@")]
+    assert stage2.index("DomainRole -lt 4") < stage2.index("Install-ADDSForest") < stage2.index("$domainUp = $false")
+    assert "$tries -le 3" in stage2

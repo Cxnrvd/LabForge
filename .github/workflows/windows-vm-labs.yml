@@ -6,6 +6,7 @@ name: windows-vm-labs
 #   dfir:   dfir-lab, with the runner itself as the Splunk server.
 #   the others: the whole lab, with each Ubuntu machine in a virtual machine of its own
 #           (red-team-range without its two office computers).
+#   telecom: the whole lab with all four Windows servers.
 on:
   push:
     branches: [beta]
@@ -28,6 +29,9 @@ on:
       - "scripts/e2e/steps/qilin-affiliate-replay.json"
       - "packages/schema/templates/red-team-range.json"
       - "scripts/e2e/steps/red-team-range.json"
+      - "packages/schema/templates/telecom-ad-rts.json"
+      - "scripts/e2e/steps/telecom-ad-rts.json"
+      - "apps/api/labforge_core/packs/library/telecom-services-work/**"
       - "apps/api/labforge_core/services/segmentation.py"
       - "apps/api/labforge_core/provisioners/assets/wazuh_vm_*.xml"
       - ".github/workflows/windows-vm-labs.yml"
@@ -42,7 +46,7 @@ jobs:
   lab:
     name: ${{ matrix.test }}
     runs-on: ubuntu-latest
-    timeout-minutes: 160
+    timeout-minutes: 220
     strategy:
       fail-fast: false
       matrix:
@@ -53,6 +57,7 @@ jobs:
           - {test: edge-breach, run: vm_lab_test.py edge-breach-to-ransom}
           - {test: qilin, run: vm_lab_test.py qilin-affiliate-replay}
           - {test: red-team-range, run: vm_lab_test.py red-team-range}
+          - {test: telecom, run: vm_lab_test.py telecom-ad-rts --all-windows}
     steps:
       - uses: actions/checkout@v4
       - name: Free disk space
@@ -77,4 +82,7 @@ jobs:
           sudo chmod 666 /dev/kvm
           sudo apt-get update -qq
           sudo apt-get install -y -qq qemu-system-x86 qemu-utils cloud-image-utils smbclient
+          sudo mkdir -p /mnt/vm-lab && sudo chown "$USER" /mnt/vm-lab
+          # Four Windows servers nearly fill the memory.
+          sudo fallocate -l 8G /mnt/lab.swap && sudo chmod 600 /mnt/lab.swap && sudo mkswap /mnt/lab.swap && sudo swapon /mnt/lab.swap
           python -u scripts/ci/${{ matrix.run }}

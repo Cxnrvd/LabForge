@@ -3,10 +3,11 @@
 
 Every machine gets the address it has in the lab and runs the script LabForge writes for it: the
 domain controller in a Windows guest, each Ubuntu machine in a virtual machine, Kali in a container.
-Then the lab's checks, its exercise and its break. A computer that joins the domain is left out, since the
-runner has no memory for it: nothing waits for it, and checks that name it are shown as skipped.
+Then the lab's checks, its exercise and its break. A computer that joins the domain is left out, unless
+--all-windows is given: nothing waits for it, and checks that name it are shown as skipped. With
+--all-windows every machine is on the lab's network itself, since joining a domain needs that.
 
-    python scripts/ci/vm_lab_test.py <slug> [--workdir /tmp/vm-lab] [--minutes 100]
+    python scripts/ci/vm_lab_test.py <slug> [--workdir /tmp/vm-lab] [--minutes 100] [--all-windows]
 """
 
 from __future__ import annotations
@@ -20,13 +21,14 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from linux_guest import LinuxGuest
-from windows_guest import Guest, kali, make_network, play
+from windows_guest import Guest, kali, make_network, play, sh
 
 from labforge_core.packs.render import parse_verify_output
 from labforge_core.services import generator
 from labforge_core.services.template_loader import get_template
 
 REPO = Path(__file__).resolve().parents[2]
+ISO = "https://go.microsoft.com/fwlink/p/?linkid=2195167&clcid=0x409&culture=en-us&country=us"  # Windows Server 2019, trial
 
 
 def main() -> int:
@@ -34,6 +36,7 @@ def main() -> int:
     ap.add_argument("slug")
     ap.add_argument("--workdir", type=Path, default=Path("/tmp/vm-lab"))
     ap.add_argument("--minutes", type=int, default=100)
+    ap.add_argument("--all-windows", action="store_true")
     args = ap.parse_args()
     topology = get_template(args.slug)
     made = generator.generate_artifacts(topology)
@@ -41,18 +44,32 @@ def main() -> int:
     os_of = {h: c.os.value for h, c in nodes.items()}
     (attacker,) = [h for h in nodes if os_of[h].startswith("kali")]
     (dc,) = [n.config.hostname for n in topology.nodes if n.type.value == "domain_controller"]
-    absent = [h for h in nodes if os_of[h].startswith("windows") and h != dc]
+    joined = [h for h in nodes if os_of[h].startswith("windows") and h != dc]
+    absent = [] if args.all_windows else joined
     gateway = nodes[dc].gateway
     make_network(topology.network_cidr, gateway, nodes[attacker].ip)
 
-    guest = Guest(args.workdir, version="2019", hostname=dc, lab_ip=nodes[dc].ip, ip=nodes[dc].ip, ram="5G",
-                  setup=made.provisioner_scripts[f"provision_{dc.lower()}.ps1"],
-                  login=f"Administrator%{nodes[dc].credentials.password}")
+    windows: dict[str, Guest] = {}
+    if args.all_windows:
+        args.workdir.mkdir(parents=True, exist_ok=True)
+        iso = args.workdir / "server2019.iso"
+        print(sh("curl", "-fsSL", "--retry", "3", "-o", str(iso), ISO).stderr, sh("ls", "-l", str(iso)).stdout)
+        # Two disks on the runner share the load.
+        rooms = [args.workdir, *([Path("/mnt/vm-lab")] if Path("/mnt/vm-lab").is_dir() else [])]
+        for i, h in enumerate([dc, *joined]):
+            windows[h] = Guest(rooms[i % len(rooms)], version="2019", hostname=h, lab_ip=nodes[h].ip, ip=nodes[h].ip,
+                               ram=f"{nodes[h].memory_mb}M", setup=made.provisioner_scripts[f"provision_{h.lower()}.ps1"],
+                               login=f"Administrator%{nodes[h].credentials.password}", bridged_to=gateway, iso=iso)
+        guest = windows[dc]
+    else:
+        guest = Guest(args.workdir, version="2019", hostname=dc, lab_ip=nodes[dc].ip, ip=nodes[dc].ip, ram="5G",
+                      setup=made.provisioner_scripts[f"provision_{dc.lower()}.ps1"],
+                      login=f"Administrator%{nodes[dc].credentials.password}")
     linux = {h: LinuxGuest(args.workdir / "linux", hostname=h, ip=c.ip, gateway=gateway, ram_mb=c.memory_mb, cpus=2)
-             for h, c in nodes.items() if h not in (attacker, dc, *absent)}
+             for h, c in nodes.items() if h not in (attacker, dc, *joined)}
 
     def on(host: str, script: str):
-        return kali(script) if host == attacker else linux[host].run(script)
+        return kali(script, timeout=5400) if host == attacker else linux[host].run(script)
 
     def setup(host: str) -> bool:
         if host != attacker and not linux[host].ready():
@@ -71,11 +88,30 @@ def main() -> int:
     others = [h for h in linux if h not in wazuh + after_dc]
     with ThreadPoolExecutor() as pool:
         ok = all(list(pool.map(setup, wazuh))) and all(list(pool.map(setup, others)))
+    if args.all_windows:
+        end = time.monotonic() + 60 * args.minutes
+        while not guest.go() and time.monotonic() < end:
+            time.sleep(20)
     finished = ok and guest.wait(args.minutes, "ad-ready.flag")
     guest.show_logs()
+    print(sh("df", "-h", "/", "/mnt").stdout, sh("free", "-m").stdout, flush=True)
+    if finished and args.all_windows:
+        # As in the lab, the joined computers are set up once the domain is there.
+        def join(host: str) -> bool:
+            end = time.monotonic() + 1800
+            while not windows[host].go() and time.monotonic() < end:
+                time.sleep(20)
+            return windows[host].wait(60, "provision.log", "=== LabForge provisioner complete")
+
+        with ThreadPoolExecutor() as pool:
+            finished = all(list(pool.map(join, joined)))
+        for h in joined:
+            windows[h].show_logs()
     if not finished or not all(setup(h) for h in [*after_dc, attacker]):
         print(f"FAIL setup: Linux machines {ok}, domain controller {finished}")
-        guest.show_logs(("net.log",))
+        for g in windows.values() if windows else [guest]:
+            g.wait(1, "nothing")
+            g.show_logs(("ca-stage2.log", "net.log"))
         return 1
 
     def prove(show: bool = True) -> list[str]:
@@ -98,7 +134,7 @@ def main() -> int:
     failed += play(exercise["steps"], on)
 
     if "stop" in exercise["break"]:
-        linux[exercise["break"]["stop"]].stop()
+        ({**linux, **windows})[exercise["break"]["stop"]].stop()
         broken = 0
     else:
         broken = on(exercise["break"]["on_node"], exercise["break"]["command"]).returncode

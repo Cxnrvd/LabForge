@@ -162,11 +162,15 @@ fi
 # password is gone for good. The file below is re-readable on demand any
 # time the VM is up, by the API's own wazuh-password endpoint — it does
 # not depend on log retention at all.
-if [ -f /root/wazuh-install-files.tar ] || [ -f ./wazuh-install-files.tar ]; then
-  TARFILE=$(ls /root/wazuh-install-files.tar ./wazuh-install-files.tar 2>/dev/null | head -1)
-  ADMIN_PASS=$(tar -xzOf "$TARFILE" wazuh-install-files/wazuh-passwords.txt 2>/dev/null \
+TARFILE=
+for f in ./wazuh-install-files.tar /root/wazuh-install-files.tar; do
+  if [ -f "$f" ]; then TARFILE=$f; break; fi
+done
+if [ -n "$TARFILE" ]; then
+  # Not finding the password must not end the setup here: the warning below says so.
+  ADMIN_PASS=$(tar -xOf "$TARFILE" wazuh-install-files/wazuh-passwords.txt 2>/dev/null \
     | grep -A1 "indexer_username: 'admin'" | grep indexer_password \
-    | sed "s/.*: '\\(.*\\)'/\\1/")
+    | sed "s/.*: '\\(.*\\)'/\\1/") || true
   if [ -n "$ADMIN_PASS" ]; then
     echo "[labforge] Wazuh dashboard login: admin / $ADMIN_PASS"
     printf '%s\n' "$ADMIN_PASS" > /var/log/labforge-wazuh-password
@@ -764,6 +768,156 @@ printf 'strict_chain\nquiet_mode\ntcp_read_time_out 15000\ntcp_connect_time_out 
   > /etc/proxychains-lab.conf
 """,
     ),
+    "ad-cert-tools": _bash(
+        "ad-cert-tools",
+        "Certipy, for Active Directory certificates, and dig",
+        _APT_PREAMBLE + "apt-get install -y certipy-ad dnsutils openssl curl smbclient\n",
+    ),
+    "public-dns": _bash(
+        "public-dns",
+        "The company's public name server (BIND), which hands its whole zone to anyone who asks",
+        _APT_PREAMBLE + r"""
+{% set fws = (topology.nodes | selectattr("type.value", "equalto", "firewall") | list) %}
+apt-get install -y bind9 dnsutils
+cat > /etc/bind/named.conf.options <<'BIND'
+options {
+  directory "/var/cache/bind";
+  listen-on { any; };
+  listen-on-v6 { none; };
+  recursion no;
+  allow-query { any; };
+};
+BIND
+cat > /etc/bind/named.conf.local <<'BIND'
+// The mistake: anyone may copy the whole zone, internal names included.
+zone "northtel.example" { type primary; file "/etc/bind/db.northtel.example"; allow-transfer { any; }; };
+BIND
+cat > /etc/bind/db.northtel.example <<'ZONE'
+$TTL 300
+@ IN SOA ns1.northtel.example. hostmaster.northtel.example. ( 1 3600 600 86400 300 )
+@ IN NS ns1.northtel.example.
+@ IN MX 10 mail.northtel.example.
+ns1 IN A {{ node.config.ip }}
+{% for fw in fws %}
+www IN A {{ fw.config.ip }}
+{% endfor %}
+{% for n in topology.nodes if n.type.value not in ("attacker", "firewall") and n.id != node.id %}
+{{ n.config.hostname | lower }} IN A {{ n.config.ip }}
+{% if "company-mail" in n.config.roles %}
+mail IN A {{ n.config.ip }}
+{% endif %}
+{% endfor %}
+ZONE
+named-checkconf
+named-checkzone northtel.example /etc/bind/db.northtel.example
+systemctl enable named
+systemctl restart named
+""",
+    ),
+    "company-mail": _bash(
+        "company-mail",
+        "A small mail server (Postfix and Dovecot). People log in with their Windows password",
+        _APT_PREAMBLE + r"""
+{% set dcs = (topology.nodes | selectattr("type.value", "equalto", "domain_controller") | list) %}
+echo "postfix postfix/main_mailer_type string Internet Site" | debconf-set-selections
+echo "postfix postfix/mailname string northtel.example" | debconf-set-selections
+apt-get install -y postfix dovecot-core dovecot-imapd dovecot-lmtpd dovecot-ldap curl
+id vmail >/dev/null 2>&1 || useradd -r -u 5000 -d /var/vmail -s /usr/sbin/nologin vmail
+install -d -o vmail -g vmail -m 750 /var/vmail
+postconf -e "mydestination = localhost" "inet_interfaces = all" "inet_protocols = ipv4" \
+  "virtual_mailbox_domains = northtel.example" "virtual_mailbox_maps = hash:/etc/postfix/mailboxes" \
+  "virtual_transport = lmtp:unix:private/dovecot-lmtp" "smtpd_relay_restrictions = permit_mynetworks, reject_unauth_destination"
+printf 'dana.reid@northtel.example ok\nomar.diaz@northtel.example ok\n' > /etc/postfix/mailboxes
+postmap /etc/postfix/mailboxes
+cat > /etc/dovecot/local.conf <<'DOVE'
+protocols = imap lmtp
+listen = *
+# A lab: logins are allowed without encryption, so they can be watched on the network.
+disable_plaintext_auth = no
+ssl = no
+mail_location = maildir:/var/vmail/%n
+auth_username_format = %Ln
+service lmtp {
+  unix_listener /var/spool/postfix/private/dovecot-lmtp {
+    mode = 0600
+    user = postfix
+    group = postfix
+  }
+}
+DOVE
+# Passwords are checked by the domain controller, so they are the same as for Windows.
+cat > /etc/dovecot/dovecot-ldap.conf.ext <<'DOVE'
+hosts = {{ dcs[0].config.ip if dcs else "127.0.0.1" }}
+ldap_version = 3
+auth_bind = yes
+auth_bind_userdn = %n@labforge.local
+base = dc=labforge,dc=local
+DOVE
+chmod 600 /etc/dovecot/dovecot-ldap.conf.ext
+cat > /etc/dovecot/conf.d/auth-system.conf.ext <<'DOVE'
+passdb {
+  driver = ldap
+  args = /etc/dovecot/dovecot-ldap.conf.ext
+}
+userdb {
+  driver = static
+  args = uid=vmail gid=vmail home=/var/vmail/%n allow_all_users=yes
+}
+DOVE
+systemctl enable dovecot postfix
+systemctl restart dovecot postfix
+# Two mails to start with. All names, companies and numbers are made up.
+if [ ! -f /var/lib/labforge-mail-sent ]; then
+  sendmail -f omar.diaz@northtel.example dana.reid@northtel.example <<'MAIL'
+From: Omar Diaz <omar.diaz@northtel.example>
+To: Dana Reid <dana.reid@northtel.example>
+Subject: Roaming contract, final numbers
+
+Dana, these are the numbers for the roaming contract with Coastline Mobile.
+We pay 0.014 per megabyte from April. Please keep this between us until it is signed.
+Reference: LAB-ROAMING-5582
+
+Omar
+MAIL
+  sendmail -f dana.reid@northtel.example omar.diaz@northtel.example <<'MAIL'
+From: Dana Reid <dana.reid@northtel.example>
+To: Omar Diaz <omar.diaz@northtel.example>
+Subject: Re: Roaming contract, final numbers
+
+Thanks Omar. I sign on Friday.
+MAIL
+  for _ in $(seq 1 30); do
+    [ -n "$(find /var/vmail/dana.reid/new /var/vmail/dana.reid/cur -type f 2>/dev/null)" ] && break
+    sleep 1
+  done
+  [ -n "$(find /var/vmail/dana.reid/new /var/vmail/dana.reid/cur -type f 2>/dev/null)" ] || {
+    echo 'ERROR: the first mail did not arrive'; mailq; exit 1; }
+  touch /var/lib/labforge-mail-sent
+fi
+""",
+    ),
+    "telecom-ready": _bash(
+        "telecom-ready",
+        "Waits until the portal, its database, the certificate authority and the mail logins work",
+        r"""
+# The Windows machines restart after their setup, and the certificate authority is installed after
+# that. This machine is built last and waits, so the lab only counts as running when all of it works.
+DC=$(getent hosts DC01 | awk '{print $1; exit}')
+wait_for() {  # what, command
+  for _ in $(seq 1 80); do
+    if timeout 90 bash -c "$2" >/tmp/telecom-ready.log 2>&1; then echo "[+] $1 works"; return 0; fi
+    sleep 15
+  done
+  echo "ERROR: $1 still does not work. The last answer:"
+  tail -20 /tmp/telecom-ready.log
+  exit 1
+}
+wait_for "the portal with its database" "curl -s -m 60 'http://fw01/customer.aspx?number=1002' | grep -q 'Harbour Taxis'"
+wait_for "the mail login" "curl -s -m 30 -u 'dana.reid:Princess1' 'imap://MAIL01/INBOX;UID=1' | grep -q LAB-ROAMING"
+wait_for "the certificate authority" "cd /tmp && certipy-ad find -u svc-billing@labforge.local -p Bill-Export-44 -dc-ip $DC -vulnerable -stdout | grep -q ESC1"
+rm -f /tmp/telecom-ready.log
+""",
+    ),
     "domain-ready": _bash(
         "domain-ready",
         "Waits until the lab's domain, its accounts and its joined computers accept logins",
@@ -801,6 +955,9 @@ wait_login {{ dc.config.ip | bash_q }} liam.cho Winter-Coat-41
 {% endif %}
 {% if "affiliate-accounts" in dc.config.roles %}
 wait_login {{ dc.config.ip | bash_q }} svc-vpn 'VpnBind!2024'
+{% endif %}
+{% if "telecom-accounts" in dc.config.roles %}
+wait_login {{ dc.config.ip | bash_q }} svc-billing Bill-Export-44
 {% endif %}
 {% endfor %}
 {% for pc in pcs if "domain-joined" in pc.config.roles %}
@@ -2233,6 +2390,170 @@ Enable-NetFirewallRule -DisplayGroup "Remote Desktop"
         "Marker — Office isn't auto-installable due to licensing",
         '# office: install manually if needed.' + "\n",
     ),
+    "customer-portal": _pwsh(
+        "customer-portal",
+        "IIS with the customer portal, whose search is open to SQL injection",
+        r"""
+{%- set dbs = (topology.nodes | selectattr("type.value", "equalto", "database") | list) %}
+Install-WindowsFeature Web-Server, Web-Asp-Net45, Web-Mgmt-Console -ErrorAction Stop | Out-Null
+$site = "C:\inetpub\wwwroot"
+Remove-Item "$site\iisstart.*" -Force -ErrorAction SilentlyContinue
+@'
+<html><head><title>Northtel</title></head><body><h1>Northtel customer portal</h1>
+<form action="customer.aspx"><input name="number"> <button>Find my contract</button></form></body></html>
+'@ | Set-Content -Encoding ASCII "$site\default.htm"
+# The mistake: the number goes into the query as it is.
+@'
+<%@ Page Language="C#" ValidateRequest="false" %>
+<%@ Import Namespace="System.Data.SqlClient" %>
+<html><head><title>Northtel</title></head><body><h1>Your contract</h1><pre><%
+using (var db = new SqlConnection("Server={{ dbs[0].config.hostname if dbs else "localhost" }};Database=northtel;User Id=portal;Password=Portal-Desk-7;Connect Timeout=20")) {
+    db.Open();
+    var cmd = new SqlCommand("SELECT name, plan_name FROM customers WHERE number = '" + Request["number"] + "'", db);
+    using (var rows = cmd.ExecuteReader()) {
+        do {
+            while (rows.Read()) {
+                for (int i = 0; i < rows.FieldCount; i++) Response.Write(Server.HtmlEncode(rows[i].ToString()) + "  ");
+                Response.Write("\n");
+            }
+        } while (rows.NextResult());
+    }
+}
+%></pre></body></html>
+'@ | Set-Content -Encoding ASCII "$site\customer.aspx"
+New-NetFirewallRule -DisplayName "LabForge: customer portal" -Direction Inbound -Protocol TCP -LocalPort 80 -Action Allow -Profile Any | Out-Null
+Set-Service W3SVC -StartupType Automatic
+Start-Service W3SVC -ErrorAction Stop
+$home_page = Invoke-WebRequest -UseBasicParsing http://localhost/
+if ($home_page.Content -notlike "*Northtel customer portal*") { throw "customer-portal: IIS does not serve the portal" }
+""",
+    ),
+    "mssql-express": _pwsh(
+        "mssql-express",
+        "SQL Server 2019 Express with the portal's database; the portal's login has too many rights",
+        r"""
+$ProgressPreference = "SilentlyContinue"
+if (-not (Get-Service MSSQLSERVER -ErrorAction SilentlyContinue)) {
+    $exe = "$env:TEMP\SQLEXPR_x64_ENU.exe"
+    Invoke-WebRequest -UseBasicParsing -Uri "https://download.microsoft.com/download/7/c/1/7c14e92e-bdcb-4f89-b7cf-93543e7112d1/SQLEXPR_x64_ENU.exe" -OutFile $exe
+    if ((Get-FileHash $exe -Algorithm SHA256).Hash -ne "bea033e778048748eb1c87bf57597f7f5449b6a15bac55ddc08263c57f7a1ca8") { throw "mssql-express: the download is damaged" }
+    $p = Start-Process $exe -Wait -PassThru -ArgumentList '/q /x:C:\SQLSetup'
+    if ($p.ExitCode -ne 0) { throw "mssql-express: unpacking ended with code $($p.ExitCode)" }
+    $sa = {{ node.config.credentials.password | ps_q }}
+    $p = Start-Process C:\SQLSetup\setup.exe -Wait -PassThru -ArgumentList ('/Q /ACTION=Install /IACCEPTSQLSERVERLICENSETERMS /FEATURES=SQLEngine /INSTANCENAME=MSSQLSERVER ' +
+        '/SECURITYMODE=SQL /SAPWD="' + $sa + '" /SQLSYSADMINACCOUNTS=BUILTIN\Administrators /TCPENABLED=1 /UPDATEENABLED=0 /SQLSVCSTARTUPTYPE=Automatic')
+    if ($p.ExitCode -ne 0 -and $p.ExitCode -ne 3010) {
+        Get-Content "C:\Program Files\Microsoft SQL Server\150\Setup Bootstrap\Log\Summary.txt" -TotalCount 40 -ErrorAction SilentlyContinue | Write-Host
+        throw "mssql-express: setup ended with code $($p.ExitCode)"
+    }
+    Remove-Item -Recurse -Force C:\SQLSetup, $exe -ErrorAction SilentlyContinue
+}
+New-NetFirewallRule -DisplayName "LabForge: SQL Server" -Direction Inbound -Protocol TCP -LocalPort 1433 -Action Allow -Profile Any | Out-Null
+Start-Service MSSQLSERVER -ErrorAction Stop
+# The export script of the billing team, with a password in it. Every program here can read it.
+New-Item -ItemType Directory -Force C:\Billing | Out-Null
+"rem nightly export, runs as the billing login`r`nset DOMAIN_USER=LABFORGE\svc-billing`r`nset DOMAIN_PASSWORD=Bill-Export-44`r`nsqlcmd -d northtel -Q ""SELECT * FROM customers"" -o C:\Billing\customers.txt" |
+    Set-Content -Encoding ASCII C:\Billing\export.cmd
+$db = New-Object System.Data.SqlClient.SqlConnection("Server=localhost;User Id=sa;Password=" + {{ node.config.credentials.password | ps_q }} + ";Connect Timeout=60")
+$db.Open()
+foreach ($q in @(
+    "IF DB_ID('northtel') IS NULL CREATE DATABASE northtel",
+    "IF OBJECT_ID('northtel.dbo.customers') IS NULL CREATE TABLE northtel.dbo.customers (number varchar(12) PRIMARY KEY, name varchar(64), plan_name varchar(64))",
+    "IF NOT EXISTS (SELECT 1 FROM northtel.dbo.customers) INSERT northtel.dbo.customers VALUES ('1001','Mill Bakery','Office 10'),('1002','Harbour Taxis','Fleet 40'),('1003','Lamp and Son','Office 5')",
+    "IF SUSER_ID('portal') IS NULL CREATE LOGIN portal WITH PASSWORD = 'Portal-Desk-7', CHECK_POLICY = OFF, DEFAULT_DATABASE = northtel",
+    # The mistake: a login for reading a few names is an administrator of the whole database server.
+    "ALTER SERVER ROLE sysadmin ADD MEMBER portal",
+    "EXEC sp_configure 'show advanced options', 1; RECONFIGURE; EXEC sp_configure 'xp_cmdshell', 1; RECONFIGURE; EXEC sp_configure 'max server memory (MB)', 1024; RECONFIGURE")) {
+    $cmd = $db.CreateCommand(); $cmd.CommandText = $q; $cmd.ExecuteNonQuery() | Out-Null
+}
+$db.Close()
+""",
+    ),
+    "certificate-authority": _pwsh(
+        "certificate-authority",
+        "Active Directory Certificate Services, with one template that lets anyone name any user (ESC1)",
+        r"""
+{%- set dc = (topology.nodes | selectattr("type.value", "equalto", "domain_controller") | list) %}
+{%- if not dc %}
+throw "certificate-authority: this lab has no domain controller"
+{%- else %}
+Install-WindowsFeature ADCS-Cert-Authority -IncludeManagementTools -ErrorAction Stop | Out-Null
+# An enterprise certificate authority needs the domain, so the rest runs after the restart that joins it.
+if (-not (Test-Path C:\Labforge)) { New-Item -ItemType Directory -Path C:\Labforge | Out-Null }
+$stage2 = @'
+Start-Transcript -Path C:\Labforge\ca-stage2.log -Append | Out-Null
+$ErrorActionPreference = "Stop"
+$dcName = {{ dc[0].config.hostname | ps_q }} + ".labforge.local"
+$pw = {{ dc[0].config.credentials.password | ps_q }}
+$admin = "LABFORGE\" + {{ dc[0].config.credentials.username | ps_q }}
+try {
+    if (-not (Get-CimInstance Win32_ComputerSystem).PartOfDomain) { throw "not in the domain yet" }
+    if (-not (Get-Service CertSvc -ErrorAction SilentlyContinue) -or -not (Test-Path HKLM:\SYSTEM\CurrentControlSet\Services\CertSvc\Configuration\Northtel-CA)) {
+        $cred = New-Object System.Management.Automation.PSCredential($admin, (ConvertTo-SecureString $pw -AsPlainText -Force))
+        Install-AdcsCertificationAuthority -CAType EnterpriseRootCa -CACommonName Northtel-CA -KeyLength 2048 -HashAlgorithmName SHA256 `
+            -CryptoProviderName "RSA#Microsoft Software Key Storage Provider" -ValidityPeriod Years -ValidityPeriodUnits 10 -Credential $cred -Force | Out-String | Write-Host
+    }
+    function Get-Entry([string]$Dn) {
+        $e = New-Object System.DirectoryServices.DirectoryEntry("LDAP://$dcName/$Dn", $admin, $pw); $e.RefreshCache(); return $e
+    }
+    $pks = "CN=Public Key Services,CN=Services,CN=Configuration,DC=labforge,DC=local"
+    $templates = Get-Entry "CN=Certificate Templates,$pks"
+    $there = @($templates.Children | Where-Object { $_.Name -eq "CN=NorthtelPartner" })
+    if ($there.Count -eq 0) {
+        $oids = Get-Entry "CN=OID,$pks"
+        $last = Get-Random -Minimum 1000000 -Maximum 9999999
+        $oid = [string]$oids.Properties["msPKI-Cert-Template-OID"].Value + ".7741." + $last
+        $o = $oids.Children.Add("CN=$last." + [guid]::NewGuid().ToString("N").ToUpper(), "msPKI-Enterprise-Oid")
+        $o.Properties["displayName"].Value = "Northtel Partner"
+        $o.Properties["flags"].Value = 1
+        $o.Properties["msPKI-Cert-Template-OID"].Value = $oid
+        $o.CommitChanges()
+        $t = $templates.Children.Add("CN=NorthtelPartner", "pKICertificateTemplate")
+        $values = [ordered]@{
+            "displayName" = "Northtel Partner"; "flags" = 131642; "revision" = 100
+            "msPKI-Template-Schema-Version" = 2; "msPKI-Template-Minor-Revision" = 1; "msPKI-Cert-Template-OID" = $oid
+            # The mistake: whoever asks may write any name in the certificate, and it works for logging in.
+            "msPKI-Certificate-Name-Flag" = 1; "msPKI-Enrollment-Flag" = 0; "msPKI-RA-Signature" = 0
+            "msPKI-Private-Key-Flag" = 16842768; "msPKI-Minimal-Key-Size" = 2048
+            "pKIDefaultKeySpec" = 1; "pKIMaxIssuingDepth" = 0; "pKICriticalExtensions" = "2.5.29.15"
+            "pKIDefaultCSPs" = "1,Microsoft Enhanced Cryptographic Provider v1.0"
+            "pKIExtendedKeyUsage" = "1.3.6.1.5.5.7.3.2"; "msPKI-Certificate-Application-Policy" = "1.3.6.1.5.5.7.3.2"
+        }
+        foreach ($k in $values.Keys) { $t.Properties[$k].Value = $values[$k] }
+        $t.Properties["pKIKeyUsage"].Value = [byte[]](0xA0, 0)
+        $t.Properties["pKIExpirationPeriod"].Value = [byte[]](0, 64, 57, 135, 46, 225, 254, 255)
+        $t.Properties["pKIOverlapPeriod"].Value = [byte[]](0, 128, 166, 10, 255, 222, 255, 255)
+        $t.CommitChanges()
+        # Every employee may ask for one.
+        $who = (New-Object System.Security.Principal.NTAccount("LABFORGE\Domain Users")).Translate([System.Security.Principal.SecurityIdentifier])
+        $t.RefreshCache()
+        $t.Options.SecurityMasks = "Dacl"
+        $t.ObjectSecurity.AddAccessRule((New-Object System.DirectoryServices.ActiveDirectoryAccessRule($who, "ExtendedRight", "Allow", [guid]"0e10c968-78fb-11d2-90d4-00c04f79dc55")))
+        $t.ObjectSecurity.AddAccessRule((New-Object System.DirectoryServices.ActiveDirectoryAccessRule($who, "GenericRead", "Allow")))
+        $t.CommitChanges()
+    }
+    $ca = Get-Entry "CN=Northtel-CA,CN=Enrollment Services,$pks"
+    if (@($ca.Properties["certificateTemplates"]) -notcontains "NorthtelPartner") {
+        [void]$ca.Properties["certificateTemplates"].Add("NorthtelPartner")
+        $ca.CommitChanges()
+    }
+    Get-NetFirewallRule -Group "@%systemroot%\system32\certocm.dll,-501" -ErrorAction SilentlyContinue | Set-NetFirewallRule -Enabled True -Profile Any
+    Restart-Service CertSvc
+    "ready" | Set-Content C:\Labforge\ca-ready.flag
+    Unregister-ScheduledTask -TaskName LabForgeCAStage2 -Confirm:$false
+} catch {
+    # The domain controller may still be busy. The task runs again in two minutes.
+    Write-Host ("[!] ca-stage2: " + $_ + " " + $_.InvocationInfo.PositionMessage)
+}
+Stop-Transcript | Out-Null
+'@
+Set-Content -Path C:\Labforge\ca-stage2.ps1 -Value $stage2 -Force
+$when = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(2) -RepetitionInterval (New-TimeSpan -Minutes 2) -RepetitionDuration (New-TimeSpan -Days 2)
+Register-ScheduledTask -TaskName LabForgeCAStage2 -Trigger $when -Force -User SYSTEM -RunLevel Highest `
+    -Action (New-ScheduledTaskAction -Execute powershell.exe -Argument "-NoProfile -ExecutionPolicy Bypass -File C:\Labforge\ca-stage2.ps1") | Out-Null
+{%- endif %}
+""",
+    ),
     "domain-joined": _pwsh(
         "domain-joined",
         "Point DNS at the lab DC, wait for the domain, then Add-Computer + reboot",
@@ -2289,6 +2610,15 @@ if (-not $seen) {
 Get-NetFirewallRule -Group "@FirewallAPI.dll,-28502" -ErrorAction SilentlyContinue |
     Set-NetFirewallRule -Enabled True -Profile Any
 
+# Only the lab address goes into the domain's DNS. The other adapter is the way to the internet, and
+# no other machine should be sent there.
+$labIf = (Get-NetIPAddress -IPAddress {{ node.config.ip | ps_q }} -ErrorAction SilentlyContinue).InterfaceIndex
+if ($labIf) {
+    foreach ($i in Get-NetIPInterface -AddressFamily IPv4 | Where-Object { $_.InterfaceAlias -notlike "Loopback*" }) {
+        Set-DnsClient -InterfaceIndex $i.InterfaceIndex -RegisterThisConnectionsAddress ($i.InterfaceIndex -eq $labIf) -ErrorAction SilentlyContinue
+    }
+}
+
 $cs = Get-CimInstance Win32_ComputerSystem
 if (-not $cs.PartOfDomain -or $cs.Domain -ne "labforge.local") {
     $securePw = ConvertTo-SecureString $dcPw -AsPlainText -Force
@@ -2341,6 +2671,27 @@ if ($existing -ne "labforge.local") {
     # reboot so the scheduled task finds it.
     $stage2 = @'
 Start-Transcript -Path C:\Labforge\ad-stage2.log -Append | Out-Null
+# Windows refuses the promotion while an earlier change still waits for a restart ("Role change is in
+# progress or this computer needs to be restarted"). This is after a restart, so ask again, three times
+# at most. DomainRole 4 and 5 are domain controllers.
+if ((Get-CimInstance Win32_ComputerSystem).DomainRole -lt 4) {
+    $tries = 1 + @(Get-Content C:\Labforge\promotion-tries.txt -ErrorAction SilentlyContinue).Count
+    if ($tries -le 3) {
+        Add-Content C:\Labforge\promotion-tries.txt (Get-Date -Format s)
+        Write-Host "[!] ad-stage2: not a domain controller yet; promotion, try $tries of 3 after a restart."
+        try {
+            Import-Module ADDSDeployment
+            $dsrm = ConvertTo-SecureString {{ node.config.credentials.password | ps_q }} -AsPlainText -Force
+            Install-ADDSForest -DomainName "labforge.local" -DomainNetbiosName "LABFORGE" -InstallDns `
+                -SafeModeAdministratorPassword $dsrm -Force -NoRebootOnCompletion -ErrorAction Stop | Out-String | Write-Host
+        } catch {
+            Write-Host ("[!] ad-stage2: promotion failed: " + $_)
+        }
+        Stop-Transcript | Out-Null
+        shutdown /r /t 5 /c "LabForge: restart for the domain controller."
+        exit 0
+    }
+}
 $domainUp = $false
 $deadline = (Get-Date).AddMinutes(15)
 while ((Get-Date) -lt $deadline) {
@@ -2460,6 +2811,36 @@ try {
     $missing += "project-share"
 }
 {% endif %}
+{% if "telecom-accounts" in node.config.roles %}
+
+# telecom-accounts: two employees with a mailbox, and the login of the nightly billing export.
+try {
+    foreach ($s in @(@("dana.reid", "Princess1", "Dana Reid", "Finance director"),
+                     @("omar.diaz", "Tall-Mast-Signal-8", "Omar Diaz", "Network planning"),
+                     @("svc-billing", "Bill-Export-44", "svc-billing", "Nightly billing export"))) {
+        if (-not (Get-ADUser -Filter "SamAccountName -eq '$($s[0])'")) {
+            New-ADUser -Name $s[2] -SamAccountName $s[0] -UserPrincipalName ($s[0] + "@labforge.local") -Description $s[3] `
+                -Enabled $true -PasswordNeverExpires $true `
+                -AccountPassword (ConvertTo-SecureString $s[1] -AsPlainText -Force) -ErrorAction Stop
+        }
+    }
+} catch {
+    Write-Host ("[!] ad-stage2: telecom-accounts failed: " + $_)
+    $missing += "telecom-accounts"
+}
+{% endif %}
+{% for ca in topology.nodes if "certificate-authority" in ca.config.roles %}
+
+# The certificate authority is built after this machine. Ask it for this domain controller's own
+# certificate until it answers, since logging in with a certificate needs one here too.
+@('$c = Get-ChildItem Cert:\LocalMachine\My | Where-Object { $_.Issuer -like "CN=Northtel-CA*" }',
+  'if ($c) { Restart-Service kdc -Force; "ready" | Set-Content C:\Labforge\dc-cert.flag; Unregister-ScheduledTask -TaskName LabForgeDcCert -Confirm:$false; exit }',
+  'gpupdate /target:computer /force; certutil -pulse; certreq -enroll -machine -q DomainController') |
+    Set-Content -Encoding ASCII C:\Labforge\dc-cert.ps1
+$certTask = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1) -RepetitionInterval (New-TimeSpan -Minutes 2) -RepetitionDuration (New-TimeSpan -Days 2)
+Register-ScheduledTask -TaskName LabForgeDcCert -Trigger $certTask -Force -User SYSTEM -RunLevel Highest `
+    -Action (New-ScheduledTaskAction -Execute powershell.exe -Argument "-NoProfile -ExecutionPolicy Bypass -File C:\Labforge\dc-cert.ps1") | Out-Null
+{% endfor %}
 {% if "affiliate-accounts" in node.config.roles %}
 
 # affiliate-accounts: the VPN's login has far too many rights, and a script holds a password.
@@ -2592,6 +2973,11 @@ Stop-Transcript | Out-Null
         "help-desk-accounts",
         "Marker (AD-Domain-Services creates two employees, a finance share and the portal's login)",
         '# help-desk-accounts: created by the AD-Domain-Services stage that runs after the restart.' + "\n",
+    ),
+    "telecom-accounts": _pwsh(
+        "telecom-accounts",
+        "Marker (AD-Domain-Services creates two employees and the login of the billing export)",
+        '# telecom-accounts: created by the AD-Domain-Services stage that runs after the restart.' + "\n",
     ),
     "project-share": _pwsh(
         "project-share",
