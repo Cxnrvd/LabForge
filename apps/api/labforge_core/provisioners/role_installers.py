@@ -510,7 +510,8 @@ apt-get update -y && apt-get install -y zeek
 apt-get install -y samba samba-vfs-modules
 U={{ node.config.credentials.username | bash_q }}
 P={{ node.config.credentials.password | bash_q }}
-id -u "$U" >/dev/null 2>&1 || useradd -M -s /usr/sbin/nologin "$U"
+if getent group "$U" >/dev/null; then GROUP="-g $U"; else GROUP=""; fi
+id -u "$U" >/dev/null 2>&1 || useradd -M -s /usr/sbin/nologin $GROUP "$U"
 printf '%s\n%s\n' "$P" "$P" | smbpasswd -s -a "$U"
 {
   printf '[global]\n  workgroup = LABFORGE\n  security = user\n  map to guest = never\n'
@@ -1106,7 +1107,9 @@ unset MYSQL_PWD
 {% set dcs = (topology.nodes | selectattr("type.value", "equalto", "domain_controller") | list) %}
 apt-get install -y openssh-server sudo
 U={{ node.config.credentials.username | bash_q }}
-id -u "$U" >/dev/null 2>&1 || useradd -m -s /bin/bash "$U"
+# Ubuntu's images already have a group "admin", and useradd refuses to make a second one.
+if getent group "$U" >/dev/null; then GROUP="-g $U"; else GROUP=""; fi
+id -u "$U" >/dev/null 2>&1 || useradd -m -s /bin/bash $GROUP "$U"
 printf '%s:%s\n' "$U" {{ node.config.credentials.password | bash_q }} | chpasswd
 usermod -aG sudo "$U"
 # The first value wins in sshd, so this file has to sort before the ones of the image.

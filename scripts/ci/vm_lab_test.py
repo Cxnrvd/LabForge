@@ -80,6 +80,8 @@ def main() -> int:
             script = re.sub(rf"(?m)^wait_login '?{re.escape(nodes[h].ip)}'? .*$", "", script)
         done = on(host, script)
         print(f"===== {host}: exit {done.returncode}\n{done.stdout[-3500:]}{done.stderr[-1500:]}", flush=True)
+        for failure in list(re.finditer(r"FAILED with exit code", done.stdout))[:3]:
+            print(f"----- {host}, before the failure\n{done.stdout[max(0, failure.start() - 2500):failure.end() + 10]}", flush=True)
         return done.returncode == 0
 
     # As in the lab: first the Wazuh server, then what reports to it, and what needs the domain last.
