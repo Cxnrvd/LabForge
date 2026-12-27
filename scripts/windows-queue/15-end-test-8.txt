@@ -1,0 +1,18 @@
+# Windows step 15: end test 8 and go on with the Docker labs
+
+This goes before everything else. Do it at once: test 8 is only waiting. The build of dfir-lab ended with
+an error at 05:17, the app showed that, but the test script kept waiting for "Running". Both are being
+fixed. The owner agreed today that the tests may be rearranged to save time.
+
+1. Save first, into the report folder of test 8: the lab's `build.log`, `.build.exit`, `topology.json`,
+   `Vagrantfile`, the newest log of the app, and the command line, start time and parent of every running
+   `vagrant` and `ruby` process.
+2. End the run of test 8: only the processes that this test started. basic-ad must not start after it.
+3. In `C:\LabForge-test\workspaces\dfir-lab-1` run `vagrant destroy -f`. It removes the machines that this
+   test itself made. No Vagrant box is removed, and no other folder is touched. Check with `vmrun list`.
+   If a machine stays, stop and report it.
+4. Write test 8 down as failed (dfir-lab: build) and not run (basic-ad).
+5. Go on with test 11 (Docker labs, commit `420edf0`). Then wait for a new queue file: tests 9, 12 and 14
+   need the fix for VMware first, so do not start them on their old commits.
+6. Report in your session: the whole `build.log` from the line "splunk01" boots to the end, and the list
+   of processes from step 1.
