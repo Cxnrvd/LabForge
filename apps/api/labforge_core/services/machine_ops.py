@@ -95,6 +95,7 @@ def restart(workspace: Path, hostname: str, *, use_docker: bool) -> None:
         if not result.ok:
             raise MachineOpError(result.error or f"Could not restart {hostname}")
         return
+    _require_created(workspace, hostname)
     proc = _vagrant(workspace, ["reload", hostname, "--no-provision"], timeout=300)
     if proc.returncode != 0:
         raise MachineOpError(_tail(proc) or f"vagrant reload {hostname} failed")
@@ -114,15 +115,25 @@ def reprovision(workspace: Path, hostname: str, *, use_docker: bool) -> None:
         if proc.returncode != 0:
             raise MachineOpError(_tail(proc) or f"Could not re-create {hostname}")
         return
+    _require_created(workspace, hostname)
     proc = _vagrant(workspace, ["provision", hostname], timeout=900)
     if proc.returncode != 0:
         raise MachineOpError(_tail(proc) or f"vagrant provision {hostname} failed")
 
 
+def _require_created(workspace: Path, hostname: str) -> None:
+    """A Vagrant command for a machine that is still being copied would delete the copy."""
+    from labforge_core.services import build_runner
+
+    if not build_runner.machine_created(workspace, hostname):
+        raise MachineOpError(f"{hostname} has not been created yet")
+
+
 def _vagrant(workspace: Path, args: list[str], *, timeout: int) -> subprocess.CompletedProcess[str]:
+    from labforge_core.services import build_runner
+
     try:
-        return subprocess.run(["vagrant", *args], cwd=str(workspace), capture_output=True, text=True,
-                              timeout=timeout, check=False)
+        return build_runner._run_killtree(["vagrant", *args], cwd=str(workspace), timeout=timeout)
     except FileNotFoundError as exc:
         raise MachineOpError("vagrant is not on PATH") from exc
     except subprocess.TimeoutExpired as exc:

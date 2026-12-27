@@ -114,6 +114,49 @@ def _guest_lock(workspace: Path, hostname: str) -> threading.Lock:
         return _GUEST_LOCKS.setdefault(key, threading.Lock())
 
 
+# Commands running right now, by process id, with the folder they run in. A lab that is being
+# deleted must not leave one behind: see _end_commands_in.
+_RUNNING: dict[int, str] = {}
+
+
+def _kill_tree(pid: int) -> None:
+    if hostenv.is_windows():
+        subprocess.call(
+            ["taskkill", "/F", "/T", "/PID", str(pid)],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        )
+    else:
+        with contextlib.suppress(ProcessLookupError, PermissionError):
+            os.killpg(pid, signal.SIGKILL)  # type: ignore[attr-defined,unused-ignore]
+
+
+def _end_commands_in(workspace: Path) -> None:
+    """End the commands LabForge still runs in this folder.
+
+    A new lab can get the same folder a moment later. A `vagrant` that started for the old lab
+    then finds a machine it thinks is gone, and empties the folder of the new one (see
+    machine_created).
+    """
+    for pid, cwd in list(_RUNNING.items()):
+        if cwd == str(workspace):
+            _kill_tree(pid)
+
+
+def machine_created(workspace: Path, hostname: str) -> bool:
+    """True once Vagrant has written down that this machine exists.
+
+    Vagrant deletes everything under ``.vagrant/machines/<name>/<provider>`` when it loads a
+    machine that has no id. While `vagrant up` is still making the copy there is no id yet, so
+    any other `vagrant` command for that machine (ssh, ssh-config, snapshot list) deletes the
+    copy, and the build ends with "No such file or directory ... .vmx". Ask this first.
+    """
+    try:
+        ids = list((workspace / ".vagrant" / "machines" / hostname).glob("*/id"))
+        return any(f.read_text(encoding="utf-8", errors="replace").strip() for f in ids)
+    except OSError:
+        return False
+
+
 def _run_killtree(
     argv: list[str], *, cwd: str | None = None, timeout: float,
 ) -> subprocess.CompletedProcess:
@@ -134,20 +177,17 @@ def _run_killtree(
         text=True, errors="replace",
         start_new_session=not hostenv.is_windows(),
     )
+    if cwd:
+        _RUNNING[proc.pid] = cwd
     try:
         out, err = proc.communicate(timeout=timeout)
     except subprocess.TimeoutExpired:
-        if hostenv.is_windows():
-            subprocess.call(
-                ["taskkill", "/F", "/T", "/PID", str(proc.pid)],
-                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-            )
-        else:
-            with contextlib.suppress(ProcessLookupError, PermissionError):
-                os.killpg(proc.pid, signal.SIGKILL)  # type: ignore[attr-defined,unused-ignore]
+        _kill_tree(proc.pid)
         with contextlib.suppress(Exception):
             proc.communicate(timeout=5)
         raise
+    finally:
+        _RUNNING.pop(proc.pid, None)
     return subprocess.CompletedProcess(argv, proc.returncode, out, err)
 
 
@@ -896,7 +936,10 @@ def _stop_daemon(workspace: Path) -> None:
         with contextlib.suppress(ValueError, OSError):
             pid = int(pid_file.read_text().strip())
             if pid > 0 and is_pid_alive(pid):
-                os.kill(pid, signal.SIGTERM)
+                if hostenv.is_windows():
+                    _kill_tree(pid)  # with the vagrant or vmrun it may be waiting for
+                else:
+                    os.kill(pid, signal.SIGTERM)
 
 
 def _wait_for_daemon_exit(workspace: Path, *, timeout: float = 5.0) -> None:
@@ -1003,7 +1046,7 @@ def _ssh_info(workspace: Path, hostname: str, *, refresh: bool = False) -> dict 
             cache = {}
         if hostname in cache:
             return cache[hostname]
-    if not vagrant_available():
+    if not vagrant_available() or not machine_created(workspace, hostname):
         return None
     try:
         proc = _run_killtree(["vagrant", "ssh-config", hostname], cwd=str(workspace), timeout=90)
@@ -1088,9 +1131,10 @@ def guest_exec(workspace: Path, hostname: str, script: str, timeout: int = 60) -
                     return proc
                 if "UNPROTECTED PRIVATE KEY" in (proc.stderr or ""):
                     break  # a key-permission problem, not a stale port: re-resolving won't help
-        return _run_killtree(
-            ["vagrant", "ssh", hostname, "-c", script], cwd=str(workspace), timeout=max(timeout, 90),
-        )
+        argv = ["vagrant", "ssh", hostname, "-c", script]
+        if not machine_created(workspace, hostname):
+            return subprocess.CompletedProcess(argv, 255, "", f"{hostname} has not been created yet")
+        return _run_killtree(argv, cwd=str(workspace), timeout=max(timeout, 90))
 
 
 def node_log(
@@ -1494,6 +1538,8 @@ def fetch_node_file(
     else:
         if not vagrant_available():
             return None, "vagrant is not on PATH"
+        if not machine_created(workspace, hostname):
+            return None, f"{hostname} has not been created yet"
         argv = ["vagrant", "ssh", hostname, "-c", f"sudo base64 '{remote_path}' 2>&1"]
     try:
         if use_docker:
@@ -1535,6 +1581,7 @@ def destroy_lab(lab: Lab, session: Session, *, force: bool = False) -> None:
             if read_build_status(workspace)["phase"] == "running":
                 stop_build(workspace, halt_containers=False)
             _stop_daemon(workspace)
+            _end_commands_in(workspace)
             is_docker_lab = runtime_of(workspace) == "docker"
             if is_docker_lab:
                 result = docker_runtime.teardown(workspace)

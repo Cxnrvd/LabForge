@@ -29,6 +29,9 @@ def test_parsers_read_vagrant_and_docker_output():
 
 
 def test_vm_snapshots_use_vagrant_verbs(monkeypatch, tmp_path):
+    folder = tmp_path / ".vagrant" / "machines" / "web01" / "vmware_desktop"
+    folder.mkdir(parents=True)
+    (folder / "id").write_text("C:/x/machine.vmx")
     seen: list[list[str]] = []
 
     def fake(ws, args, timeout):

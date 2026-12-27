@@ -11,8 +11,14 @@ import re
 import subprocess
 from pathlib import Path
 
-from labforge_core.services import docker_runtime
-from labforge_core.services.machine_ops import MachineOpError, _tail, _vagrant, check_hostname
+from labforge_core.services import build_runner, docker_runtime
+from labforge_core.services.machine_ops import (
+    MachineOpError,
+    _require_created,
+    _tail,
+    _vagrant,
+    check_hostname,
+)
 
 _NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,40}$")
 _OVERRIDE = "snapshot-override.yml"
@@ -78,6 +84,8 @@ def list_snapshots(workspace: Path, hostname: str, *, use_docker: bool) -> list[
     if use_docker:
         proc = _docker(workspace, ["image", "ls", _repo(_project(workspace), hostname), "--format", "{{json .}}"], timeout=30)
         return parse_image_list(proc.stdout or "") if proc.returncode == 0 else []
+    if not build_runner.machine_created(workspace, hostname):
+        return []
     proc = _vagrant(workspace, ["snapshot", "list", hostname], timeout=60)
     return parse_vagrant_list(proc.stdout or "") if proc.returncode == 0 else []
 
@@ -95,6 +103,7 @@ def take(workspace: Path, hostname: str, name: str, *, use_docker: bool) -> None
             raise MachineOpError(f"{hostname} is not running, so there is nothing to snapshot")
         proc = _docker(workspace, ["commit", "--pause=false", cid[0], f"{_repo(project, hostname)}:{name}"], timeout=300)
     else:
+        _require_created(workspace, hostname)
         proc = _vagrant(workspace, ["snapshot", "save", hostname, name], timeout=600)
     if proc.returncode != 0:
         raise MachineOpError(_tail(proc) or f"Could not snapshot {hostname}")
@@ -120,6 +129,7 @@ def restore(workspace: Path, hostname: str, name: str, *, use_docker: bool) -> N
         finally:
             override.unlink(missing_ok=True)
     else:
+        _require_created(workspace, hostname)
         proc = _vagrant(workspace, ["snapshot", "restore", hostname, name, "--no-provision"], timeout=900)
     if proc.returncode != 0:
         raise MachineOpError(_tail(proc) or f"Could not restore {hostname}")
@@ -131,6 +141,7 @@ def delete(workspace: Path, hostname: str, name: str, *, use_docker: bool) -> No
     if use_docker:
         proc = _docker(workspace, ["image", "rm", f"{_repo(_project(workspace), hostname)}:{name}"], timeout=60)
     else:
+        _require_created(workspace, hostname)
         proc = _vagrant(workspace, ["snapshot", "delete", hostname, name], timeout=300)
     if proc.returncode != 0:
         raise MachineOpError(_tail(proc) or f"Could not delete snapshot {name}")

@@ -30,6 +30,9 @@ def test_non_windows_uses_path_ssh(monkeypatch):
 
 
 def test_rejected_key_goes_straight_to_vagrant_without_a_slow_refresh(monkeypatch, tmp_path):
+    folder = tmp_path / ".vagrant" / "machines" / "ap-target" / "vmware_desktop"
+    folder.mkdir(parents=True)
+    (folder / "id").write_text("C:/x/machine.vmx")
     refreshes: list[bool] = []
 
     def fake_info(ws, host, *, refresh=False):

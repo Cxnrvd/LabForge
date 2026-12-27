@@ -12,6 +12,13 @@ from labforge_core.services import machine_ops
 from tests.shell_helpers import needs_posix_sh
 
 
+def _created(workspace, hostname):
+    """What Vagrant leaves in the lab folder once a machine exists."""
+    folder = workspace / ".vagrant" / "machines" / hostname / "vmware_desktop"
+    folder.mkdir(parents=True)
+    (folder / "id").write_text("C:/x/machine.vmx")
+
+
 def _proc(out: str = "", rc: int = 0, err: str = "") -> subprocess.CompletedProcess[str]:
     return subprocess.CompletedProcess([], rc, out, err)
 
@@ -68,6 +75,7 @@ def test_restart_and_reprovision_use_the_right_verbs(monkeypatch, tmp_path):
     machine_ops.restart(tmp_path, "web01", use_docker=True)
     assert seen == [["restart", "web01"]]
 
+    _created(tmp_path, "web01")
     vagrant: list[list[str]] = []
     monkeypatch.setattr(machine_ops, "_vagrant", lambda ws, args, timeout: (vagrant.append(args), _proc())[1])
     machine_ops.restart(tmp_path, "web01", use_docker=False)
@@ -82,6 +90,7 @@ def test_restart_and_reprovision_use_the_right_verbs(monkeypatch, tmp_path):
 
 
 def test_a_failed_vagrant_command_is_reported(monkeypatch, tmp_path):
+    _created(tmp_path, "web01")
     monkeypatch.setattr(machine_ops, "_vagrant", lambda ws, args, timeout: _proc("", 1, "boom"))
     with pytest.raises(machine_ops.MachineOpError, match="boom"):
         machine_ops.restart(tmp_path, "web01", use_docker=False)

@@ -12,12 +12,17 @@ import signal
 import subprocess
 import sys
 import time
+import uuid
 from collections import deque
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Iterable
 
 import httpx
+
+
+# Which monitor this lab folder belongs to (see _replaced).
+MONITOR_ID = ".labforge-daemon.id"
 
 
 def _run_killtree(argv: list[str], *, cwd: str | None, timeout: float) -> subprocess.CompletedProcess:
@@ -164,6 +169,28 @@ def _vmware_status(workspace: Path) -> tuple[str, list[dict]] | None:
     return _summarise(vms)
 
 
+def _any_machine_created(workspace: Path) -> bool:
+    try:
+        return any(
+            f.read_text(encoding="utf-8", errors="replace").strip()
+            for f in (workspace / ".vagrant" / "machines").glob("*/*/id")
+        )
+    except OSError:
+        return False
+
+
+def _replaced(workspace: Path) -> bool:
+    """True when this folder now belongs to another monitor: the lab was started again, or it was
+    deleted and a new lab got the same folder."""
+    mine = os.environ.get("LABFORGE_MONITOR_ID")
+    if not mine:
+        return False  # started by hand
+    try:
+        return (workspace / MONITOR_ID).read_text(encoding="utf-8").strip() != mine
+    except OSError:
+        return True
+
+
 def _vagrant_status(workspace: Path) -> tuple[str, list[dict]]:
     """Per-VM state of a Vagrant lab: ``vmrun list`` for VMware, else ``vagrant status``.
 
@@ -172,6 +199,12 @@ def _vagrant_status(workspace: Path) -> tuple[str, list[dict]]:
     fast = _vmware_status(workspace)
     if fast is not None:
         return fast
+    if not _any_machine_created(workspace):
+        # Nothing to ask about, and asking does harm: Vagrant empties the folder of a machine
+        # that has no id, also when a build is just copying that machine into it.
+        return _summarise([
+            {"hostname": host, "state": "not_created"} for host in _expected_vagrant_hosts(workspace)
+        ])
     try:
         proc = _run_killtree(
             ["vagrant", "status", "--machine-readable"],
@@ -785,7 +818,7 @@ def run(
 
     try:
         while True:
-            if not workspace.exists() or stop_file.exists():
+            if not workspace.exists() or stop_file.exists() or _replaced(workspace):
                 break
 
             try:
@@ -868,7 +901,9 @@ def spawn_detached(
     fh = log_path.open("w", encoding="utf-8")
     fh.write(f"--- daemon start {datetime.now(UTC).isoformat()} ---\n")
     fh.flush()
-    env = {**os.environ}
+    monitor_id = uuid.uuid4().hex
+    (workspace / MONITOR_ID).write_text(monitor_id, encoding="utf-8")
+    env = {**os.environ, "LABFORGE_MONITOR_ID": monitor_id}
     if api_token:
         env["LABFORGE_API_TOKEN"] = api_token
     popen_kwargs: dict = {}
