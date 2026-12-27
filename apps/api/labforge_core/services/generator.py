@@ -538,10 +538,14 @@ def generate_artifacts(
     vagrant_nodes = []
     provider_name = vagrant_provider_name(topology.provider)
     # NAT pinning (S48): when the host has a known vmnet8 NAT subnet,
-    # give each Windows VM a stable NAT MAC + NAT IP and set m.winrm.host
-    # to that IP. Vagrant then skips the plugin's racy dhcplease-by-MAC
-    # lookup entirely for WinRM. A downloaded zip without a host context
-    # (host_nat_subnet=None) leaves these out.
+    # give each VM a stable NAT MAC + NAT IP, and set m.winrm.host to that IP
+    # on Windows. Vagrant then skips the plugin's racy dhcplease-by-MAC
+    # lookup entirely for WinRM. Linux needs it as well: after Vagrant has set
+    # the hostname, VMware's lease file can hold two leases for one MAC with
+    # different names. The utility then refuses both ("Multiple valid lease
+    # entries") and Vagrant says "not yet ready for SSH" until one runs out.
+    # With a reservation it falls back to the reserved address. A downloaded
+    # zip without a host context (host_nat_subnet=None) leaves these out.
     nat_pinning_available = (
         provider_name == "vmware_desktop"
         and host_nat_subnet is not None
@@ -572,33 +576,33 @@ def generate_artifacts(
             main_mac = _lab_mac(topology.name, node.config.hostname, leg_counter, lab_id=lab_id)
             vmware_lab_nics.append({"mac": main_mac, "ip": node.config.ip, "prefix": main_prefix})
             node_main_mac: str | None = main_mac
-            if nat_pinning_available:
-                # Keep the NAT MAC off any lab MAC the build already pinned.
-                candidate_mac = _nat_mac(topology.name, node.config.hostname, lab_id=lab_id)
-                # One re-roll attempt with leg_counter hashed in, in the
-                # unlikely case the NAT and lab OUI hashes collide.
-                if candidate_mac == main_mac or candidate_mac in nat_taken_macs:
-                    candidate_mac = _nat_mac(
-                        topology.name, node.config.hostname + "/retry", lab_id=lab_id
-                    )
-                node_nat_mac = candidate_mac
-                nat_taken_macs.add(node_nat_mac)
-                node_nat_ip = _nat_ip(
-                    host_nat_subnet or "",
-                    host_nat_prefix or 24,
-                    topology.name,
-                    node.config.hostname,
-                    nat_taken_ips,
-                    lab_id=lab_id,
-                )
-                if node_nat_ip:
-                    nat_taken_ips.add(node_nat_ip)
-                else:
-                    # NAT subnet too small to pin; leave the plugin on its
-                    # default lookup for this host, same as a download zip.
-                    node_nat_mac = None
         else:
             node_main_mac = None
+        if nat_pinning_available:
+            # Keep the NAT MAC off any lab MAC the build already pinned.
+            candidate_mac = _nat_mac(topology.name, node.config.hostname, lab_id=lab_id)
+            # One re-roll attempt with leg_counter hashed in, in the
+            # unlikely case the NAT and lab OUI hashes collide.
+            if candidate_mac == node_main_mac or candidate_mac in nat_taken_macs:
+                candidate_mac = _nat_mac(
+                    topology.name, node.config.hostname + "/retry", lab_id=lab_id
+                )
+            node_nat_mac = candidate_mac
+            nat_taken_macs.add(node_nat_mac)
+            node_nat_ip = _nat_ip(
+                host_nat_subnet or "",
+                host_nat_prefix or 24,
+                topology.name,
+                node.config.hostname,
+                nat_taken_ips,
+                lab_id=lab_id,
+            )
+            if node_nat_ip:
+                nat_taken_ips.add(node_nat_ip)
+            else:
+                # NAT subnet too small to pin; leave the plugin on its
+                # default lookup for this host, same as a download zip.
+                node_nat_mac = None
         for leg in node_legs:
             if leg.ip == node.config.ip:
                 continue

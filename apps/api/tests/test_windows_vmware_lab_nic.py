@@ -231,3 +231,20 @@ def test_vmware_windows_emits_nat_pinning_with_host_subnet():
     assert "v.base_mac" not in v_zip
     assert "v.base_address" not in v_zip
     assert "m.winrm.host" not in v_zip
+
+
+def test_vmware_linux_gets_a_reserved_address_too():
+    # the-beacon and dfir-lab on a Windows computer: "not yet ready for SSH" right after the hostname was set.
+    import re
+
+    from labforge_core.services.generator import generate_artifacts
+    from labforge_core.services.template_loader import get_template
+
+    for name in ("the-beacon", "dfir-lab", "qilin-affiliate-replay"):
+        topo = get_template(name)
+        v = generate_artifacts(topo, lab_id=3, host_nat_subnet="192.168.28.0", host_nat_prefix=24).vagrantfile
+        machines = v.count("config.vm.define ")
+        macs = re.findall(r'v\.base_mac = "([^"]+)"', v)
+        ips = re.findall(r'v\.base_address = "([^"]+)"', v)
+        assert machines == len(set(macs)) == len(set(ips)) >= 1, name
+        assert "v.base_address" not in generate_artifacts(topo, lab_id=3).vagrantfile
