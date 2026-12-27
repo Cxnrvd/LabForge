@@ -47,7 +47,7 @@
       "verify": {
         "kind": "exec",
         "on_node": "kali",
-        "command": "timeout 40 proxychains4 -q -f /etc/proxychains-lab.conf nc -z -w 20 DC01 445"
+        "command": "timeout 40 proxychains4 -q -f /etc/proxychains-lab.conf bash -c '</dev/tcp/DC01/445'"
       }
     },
     {

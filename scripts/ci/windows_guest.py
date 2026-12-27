@@ -94,7 +94,8 @@ def make_network(subnet: str = "", gateway: str = "", kali_ip: str = "") -> str:
     With the lab's own subnet, every machine can have the address it has in the lab."""
     sh("docker", "network", "create", *(["--subnet", subnet, "--gateway", gateway] if subnet else []), NET)
     fixed = ["--ip", kali_ip] if kali_ip else []
-    print(sh("docker", "run", "-d", "--name", KALI, "--network", NET, *fixed, "kalilinux/kali-rolling", "sleep", "infinity").stderr)
+    # Kali's nmap does not start without this right, which every virtual machine has.
+    print(sh("docker", "run", "-d", "--name", KALI, "--network", NET, *fixed, "--cap-add", "NET_ADMIN", "kalilinux/kali-rolling", "sleep", "infinity").stderr)
     print(kali("apt-get update -qq && apt-get install -y -qq smbclient sudo iproute2 curl >/dev/null 2>&1; echo kali $?").stdout)
     return sh("docker", "network", "inspect", "-f", "{{(index .IPAM.Config 0).Gateway}}", NET).stdout.strip()
 
