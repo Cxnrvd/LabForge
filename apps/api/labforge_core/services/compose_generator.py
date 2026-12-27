@@ -415,7 +415,7 @@ def _windows_service(
         "volumes": [f"{host}-storage:/storage", f"{host}-shared:{windows_oem.SHARED_DIR}"],
         # Windows installs on the first start, which takes 30 to 60 minutes.
         "healthcheck": {
-            "test": ["CMD-SHELL", f"test -f {windows_oem.SHARED_DIR}/{windows_oem.READY_FILE}"],
+            "test": ["CMD-SHELL", f"{windows_oem.OPEN_FILE_SHARING}; test -f {windows_oem.SHARED_DIR}/{windows_oem.READY_FILE}"],
             "interval": "10s",
             "timeout": "5s",
             "retries": 30,

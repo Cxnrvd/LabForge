@@ -42,6 +42,16 @@ SYSMON_CONFIG = """<Sysmon schemaversion="4.90">
 READY_FILE = "labforge-ready.txt"
 SHARED_DIR = "/shared"
 
+#: The image keeps ports 139 and 445 of the container for its own shared folder, so other machines of
+#: the lab cannot reach the file sharing of the guest. Without these rules the ports go to the guest
+#: like all others; the guest itself still reaches the shared folder. The image writes the rules again
+#: at every start, so this belongs to the health check, which runs at every start too.
+_KEEP = "QEMU_DNAT -p tcp --dport {port} -m comment --comment QEMU_DNAT -j RETURN"
+OPEN_FILE_SHARING = "; ".join(
+    f"iptables -t nat -C {rule} 2>/dev/null && iptables -t nat -D {rule}"
+    for rule in (_KEEP.format(port=port) for port in (139, 445))
+)
+
 
 def install_bat(*, with_setup: bool, with_report: bool = False) -> str:
     lines = [
@@ -52,6 +62,10 @@ def install_bat(*, with_setup: bool, with_report: bool = False) -> str:
         'echo Q3 freight invoices - fictional lab data > "%D%\\invoices-q3.txt"',
         'echo Payroll summary - fictional lab data > "%D%\\payroll-summary.txt"',
         'echo Customer contracts - fictional lab data > "%D%\\contracts.txt"',
+        'net share Finance="%D%" /remark:"Fictional lab data"',
+        # Windows 10 only lets its own subnet in, and the lab reaches it through its container.
+        "powershell -NoProfile -Command \"Get-NetFirewallRule -Group '@FirewallAPI.dll,-28502' | "
+        "Set-NetFirewallRule -Enabled True -Profile Any -RemoteAddress Any\"",
         'echo LabForge guest ready > "C:\\labforge-ready.txt"',
     ]
     if with_report:

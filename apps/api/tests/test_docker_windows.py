@@ -143,7 +143,10 @@ def test_a_windows_guest_is_only_healthy_once_its_setup_has_ended():
     doc = yaml.safe_load(files["docker-compose.yml"])
     svc = doc["services"][host]
     assert f"{host}-shared:/shared" in svc["volumes"] and f"{host}-shared" in doc["volumes"]
-    assert svc["healthcheck"]["test"][1] == "test -f /shared/labforge-ready.txt"
+    health = svc["healthcheck"]["test"][1]
+    assert health.endswith("; test -f /shared/labforge-ready.txt")
+    assert "--dport 445" in health and "--dport 139" in health  # the guest's file sharing, not the image's
     bat = files[f"oem/{host}/install.bat"].decode()
     assert 'echo ready > "\\\\host.lan\\Data\\labforge-ready.txt"' in bat
     assert bat.index("report.bat") < bat.index("host.lan")
+    assert 'net share Finance="%D%"' in bat and "-RemoteAddress Any" in bat

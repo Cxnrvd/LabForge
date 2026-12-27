@@ -39,6 +39,26 @@
         "on_node": "analyst",
         "command": "curl -s -G \"$ES_URL/winlogbeat-labforge-*/_count\" --data-urlencode 'q=host.lab_name:\"ws-ops-003\" AND winlog.event_id:1 AND winlog.event_data.CommandLine:*labforge-mark-ws-ops-003*' | jq -e '.count > 0'"
       }
+    },
+    {
+      "title": "Take a file from the shared folder of ws-acc-014",
+      "on_node": "kali",
+      "command": "for i in 1 2 3; do rm -f /tmp/ws-acc-014.txt; netexec smb ws-acc-014 -u labadmin -p 'LabForge!2026' --local-auth --share Finance --get-file invoices-q3.txt /tmp/ws-acc-014.txt; test -s /tmp/ws-acc-014.txt && break; sleep 10; done",
+      "verify": {
+        "kind": "exec",
+        "on_node": "kali",
+        "command": "grep -q 'fictional lab data' /tmp/ws-acc-014.txt"
+      }
+    },
+    {
+      "title": "Take a file from the shared folder of ws-ops-003",
+      "on_node": "kali",
+      "command": "for i in 1 2 3; do rm -f /tmp/ws-ops-003.txt; netexec smb ws-ops-003 -u labadmin -p 'LabForge!2026' --local-auth --share Finance --get-file invoices-q3.txt /tmp/ws-ops-003.txt; test -s /tmp/ws-ops-003.txt && break; sleep 10; done",
+      "verify": {
+        "kind": "exec",
+        "on_node": "kali",
+        "command": "grep -q 'fictional lab data' /tmp/ws-ops-003.txt"
+      }
     }
   ],
   "break": {
