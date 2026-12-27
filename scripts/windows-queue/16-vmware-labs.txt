@@ -1,12 +1,13 @@
 # Windows test 16: all VMware labs, on one commit
 
-Commit to test: `35e622e`
+Commit to test: `1ed047c`
 
 This replaces tests 8, 9, 12 and 14: do not start those any more. Start it when test 11 has ended. If
 machines of an earlier test are still there, stop and report them first.
 
 What changed: a machine that VMware loses for a moment after it booted (what ended dfir-lab in test 8) is
-set up again and the build goes on. The test script now stops ten minutes after a failed build.
+set up again and the build goes on. A domain controller whose new role is undone by the first restart gets it back.
+If this test already runs on `35e622e`, let the lab that is running finish and go on from there on this commit. The test script now stops ten minutes after a failed build.
 
 Same setup as test 8: `VAGRANT_HOME` stays unset, at least 100 GB free on C:, all Vagrant boxes stay.
 Update the test folder to this commit as usual (install, web build), then run these one after the other,
