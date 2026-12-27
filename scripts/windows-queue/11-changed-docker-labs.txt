@@ -1,0 +1,21 @@
+# Windows test 11: eight Docker labs that changed
+
+Commit to test: `420edf0`
+
+Start this when test 9 has ended (or was not started), before test 10. Virtual machines of an earlier
+test that are still there: stop and report them first.
+
+All of these passed in test 7. After that GitHub found three faults that show up only now and then, and
+the fixes changed the machines of these labs, so they count again only on this commit. It passed on
+GitHub in the app window and in the Docker test.
+
+Update the test folder to this commit as usual (install, web build), then run from the repository
+folder:
+
+```powershell
+node scripts/e2e/run_labs.js --run-dir <reports folder>\batch11 frr-smoke-lab wan-sim account-compromise-chain beast-ransomware-walkthrough linux-kill-chain-phantom splunk-walkthrough-lab smart-factory llm-red-team-range
+```
+
+- Run it as one background command. The list carries on after a failure.
+- Stop if a lab leaves containers, networks or volumes of its own behind, and report them.
+- Report `summary.txt`. For a FAIL, add the last 20 lines of that run's `driver.log`.
