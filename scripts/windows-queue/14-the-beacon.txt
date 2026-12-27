@@ -1,0 +1,17 @@
+# Windows test 14: The Beacon on VMware
+
+Commit to test: `5d64d04`
+
+Start this when test 9 has ended (or was not started), before test 11: it is one small Ubuntu machine,
+so it is quick. It passed on GitHub on this commit. No Cobalt Strike server is needed: the exercise uses
+a harmless stand-in that LabForge's own test makes and removes.
+
+Same setup as test 8: `VAGRANT_HOME` stays unset, at least 100 GB free on C:, all Vagrant boxes stay.
+
+```powershell
+node scripts/e2e/run_labs.js --build-seconds 7200 --run-dir <reports folder>\batch14 the-beacon
+```
+
+- Run it as one background command: two rounds with the exercise, one with a deliberate break.
+- Report `summary.txt`, `vmrun list` and anything left behind. For a FAIL, add the last 40 lines of
+  that run's `driver.log` and the last 80 lines of the lab's `build.log`.
