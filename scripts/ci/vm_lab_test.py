@@ -75,6 +75,7 @@ def main() -> int:
     guest.show_logs()
     if not finished or not all(setup(h) for h in [*after_dc, attacker]):
         print(f"FAIL setup: Linux machines {ok}, domain controller {finished}")
+        guest.show_logs(("net.log",))
         return 1
 
     def prove(show: bool = True) -> list[str]:

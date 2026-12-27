@@ -24,7 +24,9 @@ Get-NetFirewallRule -Name 'WINRM-HTTP-In-TCP*' | Set-NetFirewallRule -Enabled Tr
 'schtasks /delete /tn LabForgeSetup /f
 powershell -NoProfile -ExecutionPolicy Bypass -File C:\Labforge\setup.ps1' | Set-Content -Encoding ASCII C:\Labforge\setup.cmd
 schtasks /create /tn LabForgeSetup /sc onstart /ru SYSTEM /rl HIGHEST /tr C:\Labforge\setup.cmd /f
-'for %%f in (provision.log ad-stage2.log ad-ready.flag) do copy /y C:\Labforge\%%f \\host.lan\Data\' | Set-Content -Encoding ASCII C:\Labforge\logs.cmd
+'(netsh advfirewall show currentprofile & netstat -ano -p tcp | findstr LISTENING | findstr /r ":88 :135 :139 :389 :445 :5985"
+wevtutil qe Security /c:4 /rd:true /f:text /q:"*[System[(EventID=4625)]]") > C:\Labforge\net.log 2>&1
+for %%f in (provision.log ad-stage2.log ad-ready.flag net.log) do copy /y C:\Labforge\%%f \\host.lan\Data\' | Set-Content -Encoding ASCII C:\Labforge\logs.cmd
 schtasks /create /tn LabForgeLogs /sc minute /mo 1 /ru SYSTEM /tr C:\Labforge\logs.cmd /f
 Rename-Computer -NewName @HOSTNAME@ -Force
 Restart-Computer -Force
@@ -115,7 +117,7 @@ class Guest:
             print(f"{time.strftime('%T')} shared: [{names}] {(last.stdout + last.stderr).strip()[:160]}", flush=True)
         return False
 
-    def show_logs(self) -> None:
-        for log in ("first.log", "provision.log", "ad-stage2.log"):
+    def show_logs(self, logs: tuple[str, ...] = ("first.log", "provision.log", "ad-stage2.log")) -> None:
+        for log in logs:
             if (self.shared / log).exists():
                 print(f"===== {log}\n{text(self.shared / log)[-6000:]}")

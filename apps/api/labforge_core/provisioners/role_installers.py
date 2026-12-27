@@ -785,7 +785,10 @@ wait_login() {
     if domain_login "$@"; then echo "[+] $2 can log in on $1"; return 0; fi
     sleep 15
   done
-  echo "ERROR: $2 still cannot log in on $1"
+  echo "ERROR: $2 still cannot log in on $1. The last answer:"
+  if command -v nxc >/dev/null; then timeout 40 nxc smb "$1" -d labforge.local -u "$2" -p "$3" 2>&1 | tail -3
+  else timeout 40 smbclient "//$1/IPC$" -t 20 -U "LABFORGE/$2%$3" -c quit 2>&1 | tail -3; fi
+  timeout 5 bash -c "</dev/tcp/$1/445" 2>/dev/null && echo "port 445 answers" || echo "port 445 does not answer"
   exit 1
 }
 {% for dc in dcs %}
@@ -2494,6 +2497,11 @@ if ($missing.Count -gt 0) {
 $labIp = {{ node.config.ip | ps_q }}
 $hostName = $env:COMPUTERNAME
 $stale = @()
+# Let the lab's machines reach the shares and log in ("File and Printer Sharing", by its
+# language-independent name). A new domain controller can keep this closed.
+$smb = @(Get-NetFirewallRule -Group "@FirewallAPI.dll,-28502" -ErrorAction SilentlyContinue)
+Write-Host ("[+] ad-stage2: file sharing rules already open: " + @($smb | Where-Object { $_.Enabled -eq "True" }).Count + " of " + $smb.Count)
+$smb | Set-NetFirewallRule -Enabled True -Profile Any
 try {
     $records = Get-DnsServerResourceRecord -ZoneName "labforge.local" -Name $hostName -RRType A -ErrorAction Stop
     foreach ($rec in $records) {

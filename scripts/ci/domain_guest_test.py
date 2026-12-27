@@ -71,6 +71,7 @@ def main() -> int:
     print(done.stdout[-5000:], done.stderr[-2000:])
     if done.returncode:
         print("FAIL the Kali setup")
+        guest.show_logs(("net.log",))
         return 1
 
     # Checks and steps that need only the domain controller.
