@@ -1,0 +1,32 @@
+# Windows test 10: Windows computers inside Docker
+
+Commit to test: `3ac1de1`
+
+Start this last, when tests 7, 8 and 9 have ended or been reported as not started, and no virtual
+machine is running. That way it cannot disturb them.
+
+ransomware-intrusion-lab needs `/dev/kvm` inside Docker's own Linux system. The app has a fix for that
+behind its "Try to enable KVM" button. This is the same command. It loads modules that are already
+there, installs nothing, and is undone when Docker restarts. The owner has been asked and agreed to it,
+as long as nothing else is affected. If your permissions want the owner to confirm it, ask them.
+
+1. Write down `docker ps -a`, `docker network ls` and the number of volumes.
+2. Run this once:
+
+```powershell
+docker run --rm --privileged --pid=host alpine:3 nsenter -t 1 -m -u -n -i sh -c "modprobe kvm; modprobe kvm_intel || modprobe kvm_amd; ls -l /dev/kvm"
+```
+
+3. If it does not show `/dev/kvm`, stop and report the output. Do not try another way: no change to
+   `.wslconfig`, `wsl.conf`, Windows features or Docker settings, and no restart of WSL or Docker.
+4. Check that Docker still works and that step 1 gives the same lists. If not, stop and report.
+5. Run the lab as one background command:
+
+```powershell
+node scripts/e2e/run_labs.js --build-seconds 14400 --run-dir <reports folder>\batch10 ransomware-intrusion-lab
+```
+
+- It installs two Windows 10 computers in every round and can take several hours. It needs about 11 GB
+  of memory for Docker and 60 GB of free disk space. With less, do not start: report it.
+- Report the output of step 2, `summary.txt`, and the lists of step 1 again. For a FAIL, add the last 20
+  lines of `driver.log` and of `docker logs` of each Windows container.
