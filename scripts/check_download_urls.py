@@ -19,6 +19,7 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 import urllib.request
 
 sys.path.insert(0, "apps/api")
@@ -58,7 +59,18 @@ def _literal_urls() -> dict[str, set[str]]:
     return found
 
 
-def _check(url: str) -> tuple[bool, str]:
+def _check(url: str, waits: tuple[int, ...] = (10, 30, 60)) -> tuple[bool, str]:
+    """Ask again after a short wait if the server itself has a problem. A missing file fails at once."""
+    ok, detail = _check_once(url)
+    for wait in waits:
+        if ok or not re.match(r"HTTP (429|5\d\d)", detail):
+            break
+        time.sleep(wait)
+        ok, detail = _check_once(url)
+    return ok, detail
+
+
+def _check_once(url: str) -> tuple[bool, str]:
     for method in ("HEAD", "GET"):
         req = urllib.request.Request(url, method=method, headers={"User-Agent": "labforge-url-check"})
         try:
