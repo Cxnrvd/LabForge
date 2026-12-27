@@ -7,6 +7,9 @@ set -euo pipefail
 id -u "$LABFORGE_USER" >/dev/null 2>&1 || useradd -m -s /bin/bash "$LABFORGE_USER"
 echo "${LABFORGE_USER}:${LABFORGE_PASSWORD}" | chpasswd
 
+# The log must exist before the Wazuh agent starts: the agent looks for a missing file only about
+# once a minute, and logins until then would never reach Wazuh.
+[ -e /var/log/auth.log ] || install -o syslog -g adm -m 0640 /dev/null /var/log/auth.log
 /usr/sbin/rsyslogd
 if [ -n "${WAZUH_MANAGER_IP:-}" ]; then
     sed -i "s/<address>.*<\/address>/<address>${WAZUH_MANAGER_IP}<\/address>/" /var/ossec/etc/ossec.conf
@@ -16,6 +19,8 @@ if [ -n "${WAZUH_MANAGER_IP:-}" ]; then
   <localfile>
     <log_format>syslog</log_format>
     <location>/var/log/auth.log</location>
+    <!-- The agent restarts once after it first reaches the manager. Read what came in meanwhile. -->
+    <only-future-events>no</only-future-events>
   </localfile>
 </ossec_config>
 CONF

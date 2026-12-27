@@ -20,6 +20,10 @@ esac
 echo "${LAB_USER}:${LAB_PASS}" | chpasswd 2>/dev/null || true
 
 # rsyslog turns auth messages into /var/log/auth.log so the agent's localfile tail works.
+# The log must exist before the Wazuh agent starts: the agent looks for a missing file only about
+# once a minute, and logins until then would never reach Wazuh.
+[ -e /var/log/auth.log ] || install -o syslog -g adm -m 0640 /dev/null /var/log/auth.log
+touch /var/log/phantom.log
 /usr/sbin/rsyslogd 2>/dev/null || true
 
 # Stage 1: persistence. Copy the build-time no-op shared object (a real, valid ELF that does
@@ -101,10 +105,14 @@ if [ -n "$WAZUH_MANAGER_IP" ] && [ -x /var/ossec/bin/agent-auth ]; then
   <localfile>
     <log_format>syslog</log_format>
     <location>/var/log/auth.log</location>
+    <!-- The agent restarts once after it first reaches the manager. Read what came in meanwhile. -->
+    <only-future-events>no</only-future-events>
   </localfile>
   <localfile>
     <log_format>syslog</log_format>
     <location>/var/log/phantom.log</location>
+    <!-- The agent restarts once after it first reaches the manager. Read what came in meanwhile. -->
+    <only-future-events>no</only-future-events>
   </localfile>
   <!-- Processes whose name does not match the program they really run. The manager's
        labforge_rules.xml turns a hit into an alert. -->

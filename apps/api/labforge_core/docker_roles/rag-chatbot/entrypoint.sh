@@ -12,6 +12,8 @@ if [ -n "${WAZUH_MANAGER_IP:-}" ]; then
   <localfile>
     <log_format>json</log_format>
     <location>/var/log/chatbot.json</location>
+    <!-- The agent restarts once after it first reaches the manager. Read what came in meanwhile. -->
+    <only-future-events>no</only-future-events>
   </localfile>
 </ossec_config>
 CONF
