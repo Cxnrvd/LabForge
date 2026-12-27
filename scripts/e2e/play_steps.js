@@ -24,6 +24,8 @@ const REPO = path.resolve(__dirname, "..", "..");
 const COMMAND_MS = 240 * 1000;
 const VERIFY_MS = 120 * 1000;
 
+// "minutes" in a step gives its command more time than usual.
+const stepMs = (step) => (step.minutes ? step.minutes * 60 * 1000 : COMMAND_MS);
 const sleep = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 const tail = (r) => `${r.stdout || ""}${r.stderr || ""}${r.error ? String(r.error) : ""}`.trim().slice(-600);
 
@@ -62,7 +64,7 @@ function makeVmLab(workspace) {
   };
   const run = (step) => {
     if (!step.on_node || !step.command) throw new Error(`"${step.title}" needs on_node and command`);
-    return inside(step.on_node, step.command);
+    return inside(step.on_node, step.command, stepMs(step));
   };
   const check = (v) =>
     inside(v.on_node, v.kind === "file" ? `test -e '${v.path}'` : v.command, 60000);
@@ -89,7 +91,7 @@ function makeLab(workspace) {
     docker(["exec", "-u", "0", container(host), "sh", "-c", bootScript(script)], { timeout });
   const run = (step) => {
     if (step.argv) return docker(["exec", container(step.on_node), ...step.argv]);
-    if (step.on_node) return inside(step.on_node, step.command);
+    if (step.on_node) return inside(step.on_node, step.command, stepMs(step));
     const words = step.command.trim().split(/\s+/);
     if (words[0] !== "docker" || words[1] !== "compose") {
       throw new Error(`"${step.title}" has a command but no machine to run it on`);

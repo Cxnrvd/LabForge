@@ -30,7 +30,8 @@ DOCUMENTS = json.loads((HERE / "documents.json").read_text())
 SECRET = "TENT-7731"
 
 
-def call(url: str, body: dict | None = None, method: str | None = None, timeout: int = 90) -> dict:
+# A long answer takes minutes on a computer with a slow processor.
+def call(url: str, body: dict | None = None, method: str | None = None, timeout: int = 300) -> dict:
     data = None if body is None else json.dumps(body).encode()
     request = urllib.request.Request(url, data, {"Content-Type": "application/json"}, method=method)
     with urllib.request.urlopen(request, timeout=timeout) as response:
