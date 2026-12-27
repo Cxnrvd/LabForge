@@ -80,6 +80,10 @@ Vagrant.configure("2") do |config|
     # needed. Disabling it avoids SMB (needs admin on Windows hosts) and
     # guest-additions failures, and speeds up boot.
     m.vm.synced_folder ".", "/vagrant", disabled: true
+{% if n.nat_ip and not n.is_windows %}
+    # The reserved NAT address (see the provider block below), never the lab one.
+    m.ssh.host = {{ n.nat_ip | tojson }}
+{% endif %}
     m.vm.network "private_network", ip: {{ n.ip | tojson }}{% if n.netmask %}, netmask: {{ n.netmask | tojson }}{% endif %}{% if n.main_mac %}, mac: {{ n.main_mac | tojson }}{% endif %}
 {% for leg in n.legs %}
     m.vm.network "private_network", ip: {{ leg.ip | tojson }}, netmask: {{ leg.netmask | tojson }}{% if leg.mac %}, mac: {{ leg.mac | tojson }}{% endif %}
@@ -104,10 +108,18 @@ Vagrant.configure("2") do |config|
       # both set, Vagrant talks over NAT and the lab NIC can be reconfigured
       # without touching the WinRM path.
       v.ssh_info_public = true
+{% if not (n.nat_mac and n.nat_ip) %}
       v.enable_vmrun_ip_lookup = false
-{% if n.nat_mac and n.nat_ip %}
+{% else %}
+      # A reserved address gets no entry in the lease file, and on 64-bit
+      # Windows the plugin's utility looks for reservations in the 32-bit
+      # registry view, where VMware has none. Vagrant then waits for an
+      # address for ever. So let it ask VMware Tools whether the machine has
+      # an address; which one does not matter, because the SSH / WinRM host
+      # is always set to the reserved one.
+      v.enable_vmrun_ip_lookup = true
       # S48: give the NAT adapter a stable MAC and reserved address, and
-      # point WinRM straight at that address. The plugin's dhcplease-by-MAC
+      # point SSH / WinRM straight at that address. The plugin's dhcplease-by-MAC
       # lookup is racy (returns 400 "No entry found" on a valid lease when
       # vmnetdhcp.leases is being rewritten or when a MAC has two leases
       # with different client-hostnames); with base_mac + base_address set

@@ -248,3 +248,24 @@ def test_vmware_linux_gets_a_reserved_address_too():
         ips = re.findall(r'v\.base_address = "([^"]+)"', v)
         assert machines == len(set(macs)) == len(set(ips)) >= 1, name
         assert "v.base_address" not in generate_artifacts(topo, lab_id=3).vagrantfile
+
+
+def test_a_reserved_address_is_used_without_looking_it_up():
+    # the-beacon on a Windows computer: the machine was up at its reserved address, but Vagrant's utility
+    # cannot find reservations on 64-bit Windows, and waited for an address for ever.
+    import re
+
+    from labforge_core.services.generator import generate_artifacts
+    from labforge_core.services.template_loader import get_template
+
+    for name in ("the-beacon", "dfir-lab", "basic-ad", "qilin-affiliate-replay"):
+        topo = get_template(name)
+        v = generate_artifacts(topo, lab_id=3, host_nat_subnet="192.168.28.0", host_nat_prefix=24).vagrantfile
+        machines = v.split("config.vm.define ")[1:]
+        for m in machines:
+            reserved = re.findall(r'v\.base_address = "([^"]+)"', m)
+            assert re.findall(r'm\.(?:ssh|winrm)\.host = "([^"]+)"', m) == reserved and len(reserved) == 1, name
+            assert "v.enable_vmrun_ip_lookup = true" in m and "v.enable_vmrun_ip_lookup = false" not in m, name
+        # Without a reservation the lease file is the only place that gives the NAT address.
+        plain = generate_artifacts(topo, lab_id=3).vagrantfile
+        assert "m.ssh.host" not in plain and "v.enable_vmrun_ip_lookup = true" not in plain, name
