@@ -431,6 +431,13 @@ exit_path = os.path.join(ws, ".build.exit")
 # useful lines in tens of KB of noise. Keep one of them every 10 seconds.
 progress = re.compile(r"^[ \t]*[0-9a-f]{12}[ \t]+(Downloading|Extracting|Pulling fs layer|Waiting|Download complete|Verifying Checksum)")
 
+# A download that broke off halfway. Docker keeps the finished layers, so running the same
+# command again goes on where it stopped. Nothing else is repeated: any other error is final.
+broken_pull = re.compile(r"unexpected EOF|short read: expected|TLS handshake timeout|"
+                         r"(read|dial) tcp .*(connection reset by peer|i/o timeout)")
+PULL_TRIES = 3
+PULL_WAIT = float(os.environ.get("LABFORGE_PULL_WAIT", "15"))
+
 def _compose_project(av):
     # docker compose -p <project> up ...
     if not av or av[0] != "docker":
@@ -521,19 +528,31 @@ def _post_up_verify(project, workspace):
             return False
     return True
 
-try:
+def _run_once():
     proc = subprocess.Popen(argv, cwd=ws, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                             text=True, encoding="utf-8", errors="replace", bufsize=1)
     last = 0.0
+    broke_off = False
     for line in proc.stdout:
         if progress.match(line):
             now = time.time()
             if now - last < 10:
                 continue
             last = now
+        elif broken_pull.search(line):
+            broke_off = True
         sys.stdout.write(line)
         sys.stdout.flush()
-    rc = proc.wait()
+    return proc.wait(), broke_off
+
+try:
+    is_compose_up = "compose" in argv and "up" in argv
+    for attempt in range(1, PULL_TRIES + 1):
+        rc, broke_off = _run_once()
+        if rc == 0 or not broke_off or not is_compose_up or attempt == PULL_TRIES:
+            break
+        print(f"[labforge] a download broke off, trying again ({attempt + 1} of {PULL_TRIES})", flush=True)
+        time.sleep(PULL_WAIT * attempt)
     if rc == 0:
         project = _compose_project(argv)
         if project and not _post_up_verify(project, ws):
