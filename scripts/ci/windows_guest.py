@@ -74,6 +74,16 @@ OPEN_FILE_SHARING = """for port in 139 445; do
   iptables -t nat -D QEMU_DNAT -p tcp --dport $port -m comment --comment QEMU_DNAT -j RETURN || exit 1
 done
 """
+# What is on the guest's screen, asked from the emulator.
+PICTURE = """set -e
+sock=$(find /run /dev/shm /tmp -name monitor.sock 2>/dev/null | head -1)
+rm -f /tmp/screen.png
+(echo 'screendump /tmp/screen.png -f png'; sleep 3) | nc -N -U -w 5 "$sock" >/dev/null
+test -s /tmp/screen.png
+"""
+PICTURES = Path("ci-pictures")
+# A guest that shows nothing at all for this long does not come up any more (usual: under 15).
+SILENT_MINUTES = 45
 
 
 def sh(*argv: str, **kw) -> subprocess.CompletedProcess[str]:
@@ -182,9 +192,19 @@ class Guest:
     def stop(self) -> None:
         sh("docker", "stop", self.name)
 
+    def picture(self, label: str) -> None:
+        """Keep the guest's screen, for a setup that stops without a word."""
+        PICTURES.mkdir(exist_ok=True)
+        to = PICTURES / f"{self.name}-{label}.png"
+        made = sh("docker", "exec", self.name, "bash", "-c", PICTURE)
+        if made.returncode == 0:
+            made = sh("docker", "cp", f"{self.name}:/tmp/screen.png", str(to))
+        print(f"{self.name} screen: {to if made.returncode == 0 else 'no picture ' + (made.stderr or made.stdout).strip()[:300]}", flush=True)
+
     def wait(self, minutes: int, done: str, marker: str = "") -> bool:
         """Wait until the file ``done`` exists in the guest and contains ``marker``."""
-        end = time.monotonic() + minutes * 60
+        start = time.monotonic()
+        end, rounds, answer = start + minutes * 60, 0, ""
         while time.monotonic() < end:
             if (self.shared / done).exists() and marker in text(self.shared / done):
                 return True
@@ -203,9 +223,18 @@ class Guest:
                     if got.returncode == 0 and copy.exists():
                         sh("sudo", "mv", str(copy), str(self.shared / name))
                         break
+                    answer = (got.stdout + got.stderr).strip()
             names = ", ".join(sorted(p.name for p in self.shared.iterdir()))
             last = sh("docker", "logs", "--tail", "1", self.name)
             print(f"{time.strftime('%T')} {self.name} shared: [{names}] {(last.stdout + last.stderr).strip()[:160]}", flush=True)
+            rounds += 1
+            if not names and rounds % 10 == 0:
+                print(f"{self.name} says nothing yet; asked over SMB: {answer[-300:]}", flush=True)
+                self.picture(f"{rounds}-min")
+            if not names and time.monotonic() - start > SILENT_MINUTES * 60:
+                print(f"{self.name} said nothing for {SILENT_MINUTES} minutes, so it is given up", flush=True)
+                break
+        self.picture("end")
         return False
 
     def show_logs(self, logs: tuple[str, ...] = ("first.log", "provision.log", "ad-stage2.log", "ca-stage2.log")) -> None:

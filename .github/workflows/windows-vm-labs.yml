@@ -86,3 +86,9 @@ jobs:
           # Four Windows servers nearly fill the memory.
           sudo fallocate -l 8G /mnt/lab.swap && sudo chmod 600 /mnt/lab.swap && sudo mkswap /mnt/lab.swap && sudo swapon /mnt/lab.swap
           python -u scripts/ci/${{ matrix.run }}
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: ${{ matrix.test }}-pictures
+          path: ci-pictures
+          if-no-files-found: ignore
