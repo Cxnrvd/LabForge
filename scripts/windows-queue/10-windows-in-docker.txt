@@ -1,8 +1,9 @@
 # Windows test 10: Windows computers inside Docker
 
-Commit to test: `3ac1de1`
+Commit to test: `5d64d04` (changed on 27 December: Kali now reaches the shared folders of the two
+Windows machines, and the exercise tests it. This commit passed on GitHub.)
 
-Start this last, when tests 7, 8 and 9 have ended or been reported as not started, and no virtual
+Start this last, when tests 7, 8, 9, 11 and 12 have ended or been reported as not started, and no virtual
 machine is running. That way it cannot disturb them.
 
 ransomware-intrusion-lab needs `/dev/kvm` inside Docker's own Linux system. The app has a fix for that

@@ -12,3 +12,5 @@ Report in your session:
 4. If the build has printed nothing for more than 30 minutes, say so. Stop nothing.
 
 Afterwards add it to the list of finished files. The order of the tests stays the same.
+
+Also note: file 10 changed. It names a newer commit now, so read it again before that test starts.
