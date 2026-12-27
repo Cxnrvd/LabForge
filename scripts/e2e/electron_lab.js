@@ -447,9 +447,26 @@ async function clickLaunchLab(page) {
 }
 
 async function clickStartLab(page, seconds) {
-  await page.getByRole("button", { name: /Start lab/i }).click();
-  // A successful start navigates to /monitor/<id>.
-  await page.waitForURL(/\/monitor\/\d+/, { timeout: seconds * 1000 });
+  // The app can refuse, for example when an older lab still holds the same network. It says so
+  // in a message that goes away, so take the reason from the answer itself.
+  let refused = null;
+  const onResponse = async (res) => {
+    if (res.request().method() !== "POST" || !/\/labs\/build$/.test(new URL(res.url()).pathname)) return;
+    if (!res.ok()) refused = `HTTP ${res.status()} ${await res.text().catch(() => "")}`;
+  };
+  page.on("response", onResponse);
+  try {
+    await page.getByRole("button", { name: /Start lab/i }).click();
+    // A successful start navigates to /monitor/<id>.
+    const deadline = Date.now() + seconds * 1000;
+    while (!/\/monitor\/\d+/.test(page.url())) {
+      if (refused) throw new Error(`The app refused to start the lab: ${refused}`);
+      if (Date.now() > deadline) throw new Error(`The live view did not open within ${seconds}s of Start lab`);
+      await page.waitForTimeout(500);
+    }
+  } finally {
+    page.off("response", onResponse);
+  }
   const m = /\/monitor\/(\d+)/.exec(page.url());
   if (!m) throw new Error("monitor URL did not arrive");
   return Number(m[1]);
