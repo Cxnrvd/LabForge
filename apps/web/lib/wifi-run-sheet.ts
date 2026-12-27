@@ -124,11 +124,14 @@ export const SEGMENTS: Segment[] = [
   {
     id: "pmkid",
     title: "4. PMKID capture",
-    status: "live",
-    statusNote: "No deauth needed — contrast with segment 3",
+    status: "narrated",
+    statusNote:
+      "This access point does not give one away: hostapd leaves the PMKID out for a WPA2 passphrase, " +
+      "on purpose, so the capture ends without a hash. Many home routers do send it, and then no " +
+      "client and no deauth is needed. Contrast with segment 3.",
     target: "ap-target",
     steps: [
-      "hcxdumptool -o pmkid.pcapng -i <iface> --enable_status=1",
+      "hcxdumptool -i <iface> -w pmkid.pcapng  # against a router that sends a PMKID",
       "hcxpcapngtool -o hashes.22000 pmkid.pcapng",
       "hashcat -m 22000 hashes.22000 wordlist.txt",
     ],

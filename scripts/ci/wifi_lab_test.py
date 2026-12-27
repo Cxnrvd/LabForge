@@ -64,7 +64,8 @@ CLIENTS = {
     "wpa3": (SAE, "SAE"),
     "wpa3-transition": (SAE, "SAE"),
     "owe": (f"key_mgmt=OWE\n{PMF}", "OWE"),
-    "owe-transition": (f"key_mgmt=OWE\n{PMF}", "OWE"),
+    # By the open network's name, as a real device does: that network points it to the encrypted one.
+    "owe-transition": (f'ssid="LabForge-Open"\nkey_mgmt=OWE\n{PMF}', "OWE"),
     "wpa2-enterprise": (f"key_mgmt=WPA-EAP\n{PEAP}", "WPA2/IEEE 802.1X/EAP"),
     "wpa3-enterprise": (f"key_mgmt=WPA-EAP-SHA256\n{PEAP}\n{PMF}", "WPA2-EAP-SHA256"),
 }
@@ -138,13 +139,13 @@ def main() -> int:
 
     def join(client: str, mac: str = "") -> str:
         """Join, and return the state, the key exchange and what the portal says at any address."""
+        name = "" if client.startswith("ssid=") else 'ssid="LabForge-Demo-AP"\n'
         change = f"ip link set $W down; ip link set $W address {mac}\n" if mac else ""
         done = radio("station", f"""W=$(iw dev | awk '$1=="Interface"{{print $2; exit}}')
 {change}cat > /tmp/client.conf <<'CONF'
 ctrl_interface=/tmp/wpa-client
 network={{
-ssid="LabForge-Demo-AP"
-{client}
+{name}{client}
 }}
 CONF
 wpa_supplicant -B -i $W -c /tmp/client.conf -P /tmp/client.pid -f /tmp/client.log
