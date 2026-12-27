@@ -255,6 +255,6 @@
       }
     ]
   },
-  "experimental": true,
-  "experimental_reason": "Builds and deletes cleanly in our tests. Doesn't have an automatic check yet that proves it works as intended."
+  "experimental": false,
+  "experimental_reason": null
 }

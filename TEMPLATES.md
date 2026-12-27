@@ -3,8 +3,8 @@
 v1 gate: every row must have Build 1 / Build 2 / Prove it / Delete filled from real runs, not inference, before it can be marked supported. The smoke suite only tests single roles; it does not count as a template passing. Docker templates first.
 
 Six v1 points (count: 1/6 fully; 2/6 partly):
-1. Every supported template builds twice in a row from a clean install, passes "Prove it" and deletes cleanly. **Partly: 3 supported labs (account-compromise-chain, beast-ransomware-walkthrough, linux-kill-chain-phantom) each hit BUILDS ×2 + `proven` ×2 + clean delete on baa270a (docker-labs run 51862048742). The remaining 23 stay experimental until step 3 adds the real pack checks they need.**
-2. Every other template is marked experimental in the app and README. **Met at the schema level (23 of 26 templates are `experimental: true`; the three supported Wazuh labs are not); README lists the supported labs and a test keeps the list in sync with the flags. The gallery and preview dialog render the "Experimental" badge in the Next.js build. Visual verification inside the Electron app is still pending.**
+1. Every supported template builds twice in a row from a clean install, passes "Prove it" and deletes cleanly. **Partly: 11 of 26 labs are supported. Eight of them passed on GitHub, a Mac and a Windows computer on the same version (324a204): two builds, `proven` both times, the exercise, and a deliberate break that Prove it noticed. The other 15 stay experimental until they pass the same test.**
+2. Every other template is marked experimental in the app and README. **Met at the schema level (15 of 26 templates are `experimental: true`; the 11 supported labs are not); README lists the supported labs and a test keeps the list in sync with the flags. The gallery and preview dialog render the "Experimental" badge in the Next.js build. Visual verification inside the Electron app is still pending.**
 3. A failed or partial build never shows as running or succeeded. **S43 + S44 land this; no clean end-to-end verification yet.**
 4. On a freshly wiped Windows machine and a clean Mac folder, follow the README, run `pnpm desktop`, and build a supported Docker lab. **Not met. No packaged installer in v1; a real installer is on the v1.1 list.**
 5. Someone outside the project gets a lab running using only the README. **Not met.**
@@ -19,24 +19,24 @@ Needs column lists the hard prerequisites (RAM, provider, OS, extra hardware or 
 | account-compromise-chain | docker | 5.6 GB RAM | PASS (baa270a) | PASS (baa270a) | `proven` on both | clean | **supported** |
 | basic-ad | vagrant+vmware | Windows, 10 GB RAM, vmware_desktop | FAIL 1cf59c6 (S48): DC01 complete, WKS01 killed by rename-reboot race, WKS02 never started | FAIL f35e2cd (S49): DC01 rename returned Windows exit 267014, Vagrant treated as failed command | n/a | n/a | experimental |
 | beast-ransomware-walkthrough | docker | 8 GB RAM | PASS (baa270a) | PASS (baa270a) | `proven` on both | clean | **supported** |
-| caldera-lite-smoke-lab | docker | 1 GB RAM | PASS (6f3eeb1) | PASS (6f3eeb1) | `nothing_to_check` (no pack checks shipped) | clean | experimental (needs PROVEN check in step 3) |
-| cve-lab-log4shell | docker | 4 GB RAM | PASS (6f3eeb1) | PASS (6f3eeb1) | `partly` (only reachable verdict today) | clean | experimental (needs PROVEN check in step 3) |
+| caldera-lite-smoke-lab | docker | 1 GB RAM | PASS (324a204) | PASS (324a204) | `proven` on both | clean | **supported** |
+| cve-lab-log4shell | docker | 4 GB RAM | PASS (324a204) | PASS (324a204) | `proven` on both | clean | **supported** |
 | dfir-lab | vagrant+vmware | Windows, 10 GB RAM, vmware_desktop | not tested (blocked by basic-ad path) | not tested | not tested | not tested | experimental |
 | edge-breach-to-ransom | vagrant+vmware | Windows, 12 GB RAM, vmware_desktop | not tested | not tested | not tested | not tested | experimental |
 | frr-smoke-lab | docker | 384 MB RAM | PASS (6f3eeb1) | PASS (6f3eeb1) | `nothing_to_check` | clean | experimental (needs PROVEN check in step 3) |
-| honeypot-demo-lab | docker | 1.8 GB RAM | PASS (6f3eeb1) | PASS (6f3eeb1) | `nothing_to_check` | clean | experimental (needs PROVEN check in step 3) |
+| honeypot-demo-lab | docker | 1.8 GB RAM | PASS (324a204) | PASS (324a204) | `proven` on both | clean | **supported** |
 | identity-compromise-help-desk | vagrant+vmware | Windows, 13 GB RAM, vmware_desktop | not tested | not tested | not tested | not tested | experimental |
-| k8s-attack-range | docker | 5.6 GB RAM | PASS (6f3eeb1) | PASS (6f3eeb1) | `nothing_to_check` | clean | experimental (needs PROVEN check in step 3) |
+| k8s-attack-range | docker | 5.6 GB RAM | PASS (324a204) | PASS (324a204) | `proven` on both | clean | **supported** |
 | linux-kill-chain-phantom | docker | 5.9 GB RAM | PASS (baa270a) | PASS (baa270a) | `proven` on both | clean | **supported** |
 | llm-red-team-range | docker | 9 GB RAM | not tested | not tested | not tested | not tested | experimental |
-| malware-triage-lab | docker | 1 GB RAM | PASS (6f3eeb1) | PASS (6f3eeb1) | `nothing_to_check` | clean | experimental (needs PROVEN check in step 3) |
-| network-standin-smoke-lab | docker | 768 MB RAM, pfSense OVA stand-in | PASS (6f3eeb1) | PASS (6f3eeb1) | `nothing_to_check` | clean | experimental (needs PROVEN check in step 3) |
+| malware-triage-lab | docker | 1 GB RAM | PASS (324a204) | PASS (324a204) | `proven` on both | clean | **supported** |
+| network-standin-smoke-lab | docker | 768 MB RAM, pfSense OVA stand-in | PASS (324a204) | PASS (324a204) | `proven` on both | clean | **supported** |
 | qilin-affiliate-replay | vagrant+vmware | Windows, 12 GB RAM, vmware_desktop | not tested | not tested | not tested | not tested | experimental |
 | ransomware-intrusion-lab | docker | Windows container host, 10 GB RAM | not tested | not tested | not tested | not tested | experimental |
-| ransomware-intrusion-linux-lab | docker | 3 GB RAM | PASS (6f3eeb1) | PASS (6f3eeb1) | `nothing_to_check` | clean | experimental (needs PROVEN check in step 3) |
+| ransomware-intrusion-linux-lab | docker | 3 GB RAM | PASS (324a204) | PASS (324a204) | `proven` on both | clean | **supported** |
 | red-team-range | vagrant+vmware | Windows, 14.3 GB RAM, vmware_desktop | not tested | not tested | not tested | not tested | experimental |
 | smart-factory | docker | 10 GB RAM | not tested | not tested | not tested | not tested | experimental |
-| solarwinds-walkthrough-lab | docker | 1.8 GB RAM | PASS (6f3eeb1) | PASS (6f3eeb1) | `nothing_to_check` | clean | experimental (needs PROVEN check in step 3) |
+| solarwinds-walkthrough-lab | docker | 1.8 GB RAM | PASS (324a204) | PASS (324a204) | `proven` on both | clean | **supported** |
 | splunk-walkthrough-lab | docker | 5.6 GB RAM | PASS (6f3eeb1) | PASS (6f3eeb1) | `nothing_to_check` | clean | experimental (needs PROVEN check in step 3) |
 | telecom-ad-rts | vagrant+vmware | Windows, 15.5 GB RAM | not tested | not tested | not tested | not tested | experimental |
 | the-beacon | vagrant+vmware | 2 GB RAM, vmware_desktop | not tested | not tested | not tested | not tested | experimental |

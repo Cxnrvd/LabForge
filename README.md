@@ -79,10 +79,9 @@ stall and the dashboard has to repair a half-made index before it comes
 up. From the window:
 
 1. In the left sidebar, click **Templates**. The gallery loads 26 templates.
-2. Pick one of the three supported Docker labs: **Account Compromise Chain
-   (Docker)**, **Beast Ransomware Walkthrough**, or **Linux Kill Chain &mdash;
-   Phantom Dropper (Docker)**. Every other card shows an amber
-   **Experimental** badge; the one you picked does not.
+2. Pick a supported lab: a card without the amber **Experimental** badge, for
+   example **Account Compromise Chain (Docker)**. The
+   [bundled templates](#bundled-templates) section lists them all.
 3. On the lab's card, click **Use template**. The canvas opens with the
    topology loaded.
 4. Top right of the canvas, click **Generate lab**. The window switches to
@@ -97,10 +96,8 @@ up. From the window:
    **Delete lab**. The workspace folder, the lab's containers and its
    Docker networks and volumes all go in one step.
 
-Every other card in the gallery ships with an amber **Experimental** badge.
-The reason it ships that way is written on the card itself — some build
-but have no automatic check yet, others don't finish building on their
-own. See [TEMPLATES.md](TEMPLATES.md) for the live table.
+The cards with an amber **Experimental** badge have not passed the full test
+yet. The reason is written on the card itself. See [TEMPLATES.md](TEMPLATES.md) for the live table.
 
 > On Windows, Docker Desktop (WSL2) is the main path. Install Node 20, pnpm 9,
 > Python 3.12, `uv`, and Docker Desktop; VM labs also need Vagrant plus
@@ -200,26 +197,29 @@ from the API.
 
 Loaded from `packages/schema/templates/`.
 
-**Supported** templates are the ones that built twice in a row on a clean machine, passed Prove it both times and deleted with nothing left behind. See [TEMPLATES.md](TEMPLATES.md) for the live table.
+**Supported** templates are the ones that built twice in a row, passed Prove it both times and deleted with nothing left behind. See [TEMPLATES.md](TEMPLATES.md) for the live table.
 
 - `account-compromise-chain` — Wazuh SIEM watching an SSH victim with Atomic Red Team coverage (~6 GB, Docker-only)
 - `beast-ransomware-walkthrough` — Wazuh SIEM watching a Beast-shaped ransomware path (~8 GB, Docker-only)
 - `linux-kill-chain-phantom` — Wazuh SIEM watching a Linux kill-chain replay (~6 GB, Docker-only)
+- `caldera-lite-smoke-lab` — a trimmed Caldera server: web page, login and agent, without the attack library (~1 GB, Docker-only)
+- `cve-lab-log4shell` — Apache + Log4j 2.14 + Kali (~4 GB, Docker-only)
+- `honeypot-demo-lab` — Cowrie and Dionaea honeypots with a Kali attacker (~2 GB, Docker-only)
+- `k8s-attack-range` — Single-node k3s + Kubernetes Goat (22 scenarios) + Kali (~4 GB, Docker-only)
+- `malware-triage-lab` — isolated analysis container + fake-internet sandbox (~1 GB, Docker-only)
+- `network-standin-smoke-lab` — one router stand-in and one client (~1 GB, Docker-only)
+- `ransomware-intrusion-linux-lab` — Elastic/Kibana hunt over a synthetic double-extortion intrusion, without Windows guests (~3 GB, Docker-only)
+- `solarwinds-walkthrough-lab` — a supply-chain attack on a monitoring server, shaped like Sunburst (~2 GB, Docker-only)
 
-Every other template ships as **experimental**: it may build, but no automatic check yet confirms it works as intended on a clean machine. The gallery shows an "Experimental" badge on each; building isn't blocked, but a failed or partial result is a finding, not a regression.
+Every other template ships as **experimental**: it has not passed the full test yet. The gallery shows an "Experimental" badge on each; building isn't blocked, but a failed or partial result is a finding, not a regression.
 
-- `account-compromise-chain` — SSH victim + Wazuh SIEM; end-to-end account compromise detection with Atomic Red Team coverage (~6 GB, Docker-only)
 - `edge-breach-to-ransom` — weak VPN machine -> Windows domain controller -> file server, with Wazuh watching each stage, in VMware (~12 GB)
 - `identity-compromise-help-desk` — a help desk password reset in Keycloak that opens a real Windows domain, with Wazuh watching, in VMware (~13 GB)
-- `k8s-attack-range` — Single-node k3s + Kubernetes Goat (22 scenarios) + Kali (~4 GB, Docker-only)
 - `basic-ad` — DC + 2 Windows 10 workstations + Kali attacker, with weak accounts to attack, in VMware (~10 GB)
-- `cve-lab-log4shell` — Apache + Log4j 2.14 + Kali, Docker-only (~4 GB)
 - `dfir-lab` — Windows 10 with Sysmon, a Splunk server that receives its logs, and Kali, in VMware (~10 GB)
 - `llm-red-team-range` — shop chatbot on a local model, prompt injection, Wazuh alerts, in Docker (~9 GB, no API key)
-- `malware-triage-lab` — isolated analysis container + fake-internet sandbox, Docker-only (~1 GB)
 - `qilin-affiliate-replay` — VPN login, credential theft, share discovery and mass file changes shaped like a Qilin attack, one Wazuh alert per stage, in VMware (~12 GB)
 - `ransomware-intrusion-lab` — Elastic/Kibana SIEM hunt over a synthetic double-extortion intrusion, plus 2 real Windows victims, Docker-only (~10 GB)
-- `ransomware-intrusion-linux-lab` — same hunt, Linux-only fallback with no Windows guests, Docker-only (~3 GB)
 - `red-team-range` — firewall, a web shop with a known hole, a database and a Windows domain, with the connections on the canvas enforced, in VMware (~14 GB)
 - `smart-factory` — two OpenPLC controllers, a FUXA control screen, two test cameras, a firewall between the zones and Wazuh, in Docker (~10 GB)
 - `telecom-ad-rts` — a phone company to break into: IIS portal, SQL Server, certificate authority, public DNS, mail and a Windows domain, on VMware (~16 GB)

@@ -2,8 +2,8 @@
   "category": "DFIR",
   "difficulty": "advanced",
   "id": "k8s-attack-range",
-  "name": "Kubernetes Attack Range (Docker, k3s with Goat and Falco)",
-  "description": "Single-node k3s cluster seeded with Madhu Akula's Kubernetes Goat (22 deliberately misconfigured workloads covering RBAC abuse, SSRF, secrets exposure, kubelet attacks and sidecar injection) and a Kali attacker next to it. Everything runs on one Docker host; no cloud provider, no GPU. Open `docker exec -it <k3s-container> kubectl get pods -A` to work from inside the cluster, or exec into the Kali node and attack from outside. Falco is available as an optional `falco` role and works on Linux Docker hosts, but its scap engine fails on Docker Desktop / WSL2; add it by hand on a Linux host rather than bundling it. Not integration-tested against a live Docker engine.",
+  "name": "Kubernetes Attack Range (Docker, k3s with Goat)",
+  "description": "Single-node k3s cluster seeded with Madhu Akula's Kubernetes Goat (22 deliberately misconfigured workloads covering RBAC abuse, SSRF, secrets exposure, kubelet attacks and sidecar injection) and a Kali attacker next to it. Everything runs on one Docker host; no cloud provider, no GPU. Open `docker exec -it <k3s-container> kubectl get pods -A` to work from inside the cluster, or exec into the Kali node and attack from outside.",
   "network_cidr": "10.82.30.0/24",
   "provider": "docker",
   "version": "1.0",
@@ -125,6 +125,6 @@
       "label": "attacker -> k8s api"
     }
   ],
-  "experimental": true,
-  "experimental_reason": "Builds and deletes cleanly in our tests. Doesn't have an automatic check yet that proves it works as intended."
+  "experimental": false,
+  "experimental_reason": null
 }

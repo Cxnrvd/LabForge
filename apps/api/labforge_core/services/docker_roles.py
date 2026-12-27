@@ -427,16 +427,14 @@ _ROLES: tuple[DockerRole, ...] = (
             "/proc:/host/proc:ro",
         ),
         environment={"HOST_ROOT": "/host"},
-        # No in-container HC: the falco image is minimal and does not ship
-        # procps/pidof, so a process-level HC sits stuck in `starting`. The
-        # smoke's crash-loop fallback (45-s settle + RestartCount == 0) is what
-        # gates honesty here instead — a kernel-probe failure
-        # ('unable to configure the libpman state' etc.) makes the container
-        # exit, restart policy loops it, RestartCount climbs, the smoke fails.
+        # No in-container HC: the falco image has no procps/pidof.
+        smoke_skip=(
+            "Falco's probe has to load into the kernel of the computer. The kernel of the test runner "
+            "(7.0) refuses the one of 0.45.0: \"libbpf: prog 'signal_deliver': failed to load: -13\"."
+        ),
         note="Container runtime detection. Alerts stream to stdout; `docker logs -f` to read "
-             "them. Kernel probe path (modern_ebpf / eBPF / kmod) depends on the host kernel; "
-             "where the kernel does not cooperate the container crash-loops, which the smoke "
-             "catches via RestartCount. Not integration-tested on live kernels.",
+             "them. Its probe has to load into the kernel of the computer, and new kernels (seen on "
+             "7.0) refuse it: the container then stops. No lab uses it.",
     ),
     # Kubernetes Goat: 22 deliberately misconfigured workloads to attack inside a cluster. The
     # image is just a job that runs kubectl apply against the k3s node that this role is edged
