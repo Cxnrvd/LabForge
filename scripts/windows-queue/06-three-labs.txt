@@ -1,0 +1,28 @@
+# Windows test 6: the rest of test 5, and the first VMware lab
+
+Commit to test: `25b38bd`
+
+Test 5 stopped at llm-red-team-range. The report was right: the model is slow on that computer, and
+the chatbot gave up after 90 seconds. On this commit it waits up to five minutes for an answer, and the
+exercise has the time for that. The seven labs that passed in test 5 are not repeated.
+
+Update the test folder to this commit as usual (install, web build), then run from the repository
+folder, one after the other:
+
+```powershell
+node scripts/e2e/run_labs.js --run-dir <reports folder>\batch6 llm-red-team-range
+node scripts/e2e/run_labs.js --build-seconds 14400 --run-dir <reports folder>\batch6-windows ransomware-intrusion-lab
+node scripts/e2e/run_labs.js --build-seconds 14400 --run-dir <reports folder>\batch6-vmware dfir-lab
+```
+
+- Run each as one background command. These three do not depend on each other: start the next one when
+  the one before has ended, also after a failure. Stop if a lab leaves machines or networks of its own
+  behind, and report them.
+- Each lab gets two rounds with its exercise and one round with a deliberate break.
+- llm-red-team-range can take over an hour on a slow processor.
+- ransomware-intrusion-lab has two real Windows 10 computers inside Docker and can take several hours.
+  It needs about 11 GB of memory for Docker and about 60 GB of free disk space. If there is less, do not
+  change a setting: report it and go on with the next lab.
+- dfir-lab runs on VMware Workstation and downloads its Windows machine the first time. If VMware or
+  Vagrant is missing, do not install anything: report it.
+- Report the three `summary.txt` files. For a FAIL, add the last 20 lines of that run's `driver.log`.
