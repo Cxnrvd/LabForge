@@ -67,6 +67,12 @@ ip link set labtap master labbr
 ip link set labbr up; ip link set labtap up; ip link set "$dev" up
 exec /usr/bin/tini -s /run/entry.sh
 """
+# The image keeps file sharing (139 and 445) from outside for its own shared folder. In the lab the
+# other machines reach the guest's. The guest still gets to the shared folder.
+OPEN_FILE_SHARING = """for port in 139 445; do
+  iptables -t nat -D QEMU_DNAT -p tcp --dport $port -m comment --comment QEMU_DNAT -j RETURN || exit 1
+done
+"""
 
 
 def sh(*argv: str, **kw) -> subprocess.CompletedProcess[str]:
@@ -142,6 +148,7 @@ class Guest:
         if run.returncode:
             raise RuntimeError(run.stderr)
         self.ip = address(self.name)
+        self.shares_files = False
 
     def _bridged(self, storage: Path, oem: Path, version: str, ram: str, ip: str, iso: Path | None, hostname: str) -> None:
         way_out = sh("docker", "network", "inspect", "-f", "{{(index .IPAM.Config 0).Gateway}}", "bridge").stdout.strip()
@@ -161,6 +168,7 @@ class Guest:
             if done.returncode:
                 raise RuntimeError(f"{hostname}: {done.stderr}")
         self.ip = ip
+        self.shares_files = True
 
     def go(self) -> bool:
         """Let a bridged guest start its setup. False if it does not answer yet."""
@@ -179,6 +187,11 @@ class Guest:
             if (self.shared / done).exists() and marker in text(self.shared / done):
                 return True
             time.sleep(60)
+            if not self.shares_files:
+                # Refused until the container has set up its network.
+                opened = sh("docker", "exec", self.name, "bash", "-c", OPEN_FILE_SHARING)
+                self.shares_files = opened.returncode == 0
+                print(f"{self.name} file sharing from outside: {'open' if self.shares_files else opened.stderr.strip()}", flush=True)
             # Not every guest can write to the shared folder, so ask the guest over SMB as well.
             for name in ("provision.log", "ad-stage2.log", "ad-ready.flag", "ca-stage2.log", "net.log"):
                 # From the runner itself: a lab may keep Kali away from its Windows machines.
