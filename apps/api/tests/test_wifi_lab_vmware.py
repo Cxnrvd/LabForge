@@ -5,10 +5,12 @@ chipset-specific kernel upgrade + reboot ahead of provisioning."""
 from __future__ import annotations
 
 import json
+import subprocess
 from pathlib import Path
 
 from labforge_schema import LabConfig
 
+from labforge_core.provisioners import role_installers
 from labforge_core.services.generator import generate_artifacts
 
 TEMPLATE = Path(__file__).resolve().parents[3] / "packages" / "schema" / "templates" / "wifi-lab.json"
@@ -75,3 +77,17 @@ def test_vmware_gui_node_gets_both_cursor_fixes():
     kali_script = _artifacts().provisioner_scripts["provision_kali-wifi.sh"]
     assert "20-swcursor.conf" in kali_script
     assert 'Option "SWcursor" "true"' in kali_script
+
+
+def test_the_adapters_own_interface_is_used_when_there_are_two():
+    # `iw dev` lists the newest interface first, and the hostapd role adds wlan01 to wlan0.
+    listing = "phy#0\n\tInterface wlan01\n\t\ttype AP\n\tInterface mon.wlan0\n\tInterface wlan0\n\t\ttype AP\n"
+    script = f"iw() {{ printf '%s' '{listing}'; }}\n{role_installers._WIFI_IFACE}echo $IFACE"
+    done = subprocess.run(["bash", "-e", "-o", "pipefail", "-c", script], capture_output=True, text=True, check=True)
+    assert done.stdout == "wlan0\n"
+    for role in ("hostapd", "hostapd-second", "wifi-client", "captive-portal"):
+        assert role_installers._WIFI_IFACE in role_installers.LINUX_INSTALLERS[role].script
+
+
+def test_every_machine_has_checks():
+    assert set(_artifacts().verify_scripts) == {"kali-wifi", "ap-target", "ap-second", "radius", "siem"}

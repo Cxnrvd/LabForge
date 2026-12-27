@@ -1,0 +1,22 @@
+id: wifi-radius-works
+kind: baseline
+title: The RADIUS server knows its user
+description: >
+  Read-only checks for the RADIUS server of the WiFi lab: it lets the test user in, refuses a wrong password, and has its own certificates.
+fidelity: real
+check_only: true
+verify:
+  - type: command
+    name: The test user is let in
+    command: "radtest labforge LabForgeDemo123 127.0.0.1 0 testing123 | grep -o 'Received Access-Accept'"
+    expect_regex: '^Received Access-Accept$'
+    timeout: 40
+  - type: command
+    name: A wrong password is refused
+    command: "radtest labforge wrong 127.0.0.1 0 testing123 2>&1 | grep -o 'Received Access-Reject'"
+    expect_regex: '^Received Access-Reject$'
+    timeout: 40
+  - type: command
+    name: The client certificate comes from the lab's own authority
+    command: "cd /opt/labforge/freeradius-client-certs && openssl verify -CAfile ca.pem client.pem"
+    expect_regex: '^client.pem: OK$'

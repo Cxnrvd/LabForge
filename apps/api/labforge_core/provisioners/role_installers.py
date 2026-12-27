@@ -57,6 +57,13 @@ _APT_PREAMBLE = (
 )
 
 
+# The adapter's own interface. `iw dev` lists the newest one first, and the hostapd role adds a second
+# one (wlan01), so the first line is the wrong one from then on. The shortest name is the adapter's.
+_WIFI_IFACE = (
+    "IFACE=$(iw dev 2>/dev/null | awk '$1==\"Interface\" && $2 !~ /^mon\\./{print $2}' | sort | head -n 1) || true\n"
+)
+
+
 def _bash(role_id: str, description: str, script: str) -> RoleSnippet:
     return RoleSnippet(
         role_id=role_id,
@@ -1535,7 +1542,7 @@ apt-get update -y && apt-get install -y vault
             # start with "Driver does not support authentication/association
             # or connect commands" — reproduced live on ap-second's second
             # provisioning pass.\n"
-            "IFACE=$(iw dev 2>/dev/null | awk '$1==\"Interface\" && $2 !~ /^mon\\./{print $2; exit}') || true\n"
+            + _WIFI_IFACE +
             "if [ -z \"$IFACE\" ]; then\n"
             "  echo 'No wireless interface found yet — pass the USB adapter through "
             "(see README) then re-run: systemctl restart hostapd dnsmasq' \n"
@@ -1623,11 +1630,11 @@ apt-get update -y && apt-get install -y vault
         "hostapd-second",
         "hostapd + dnsmasq for a second, independent AP (distinct default SSID/subnet)",
         _APT_PREAMBLE + (
-            "apt-get install -y hostapd dnsmasq iw wireless-tools rfkill usbutils\n"
+            "apt-get install -y hostapd dnsmasq iw wireless-tools rfkill usbutils wpasupplicant\n"
             "rfkill unblock all || true\n"
             "systemctl unmask hostapd || true\n"
             "systemctl stop dnsmasq || true\n"
-            "IFACE=$(iw dev 2>/dev/null | awk '$1==\"Interface\" && $2 !~ /^mon\\./{print $2; exit}') || true\n"
+            + _WIFI_IFACE +
             "if [ -z \"$IFACE\" ]; then\n"
             "  echo 'No wireless interface found yet — pass the USB adapter through "
             "(see README) then re-run: systemctl restart hostapd dnsmasq' \n"
@@ -1692,7 +1699,7 @@ apt-get update -y && apt-get install -y vault
             # outright (nl80211 unavailable), and without `|| true` that
             # would abort this role under `set -e -o pipefail` before the
             # graceful message below ever runs.\n"
-            "IFACE=$(iw dev 2>/dev/null | awk '$1==\"Interface\" && $2 !~ /^mon\\./{print $2; exit}') || true\n"
+            + _WIFI_IFACE +
             "if [ -z \"$IFACE\" ]; then\n"
             "  echo 'No wireless interface found yet — pass a second USB adapter "
             "through to this node (see README) then re-run: "
@@ -1737,7 +1744,7 @@ apt-get update -y && apt-get install -y vault
         "freeradius",
         "FreeRADIUS AAA server for WPA2/WPA3-Enterprise (802.1x) against the hostapd role",
         _APT_PREAMBLE + (
-            "apt-get install -y freeradius\n"
+            "apt-get install -y freeradius freeradius-utils\n"
             "systemctl stop freeradius || true\n"
             "USERS=/etc/freeradius/3.0/users\n"
             "if [ -f \"$USERS\" ] && ! grep -q '^labforge ' \"$USERS\"; then\n"
@@ -2059,7 +2066,7 @@ apt-get update -y && apt-get install -y vault
             # rather than just succeed empty. Either way, `|| true` is what
             # keeps that reachable as a graceful skip instead of aborting
             # the role under `set -e -o pipefail`.\n"
-            "IFACE=$(iw dev 2>/dev/null | awk '$1==\"Interface\" && $2 !~ /^mon\\./{print $2; exit}') || true\n"
+            + _WIFI_IFACE +
             "if [ -n \"$IFACE\" ]; then\n"
             "  iptables -t nat -C PREROUTING -i \"$IFACE\" -p tcp --dport 80 -j REDIRECT "
             "--to-port 80 2>/dev/null || iptables -t nat -A PREROUTING -i \"$IFACE\" "

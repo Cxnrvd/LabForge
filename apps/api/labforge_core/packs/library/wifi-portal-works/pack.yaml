@@ -1,0 +1,18 @@
+id: wifi-portal-works
+kind: baseline
+title: The guest portal answers
+description: >
+  Read-only checks for the captive portal of the WiFi lab: its page is there and the admin page is closed to a normal visitor.
+fidelity: real
+check_only: true
+verify:
+  - type: command
+    name: The portal shows its page
+    command: "curl -s -m 20 http://127.0.0.1/ | grep -o '<h1>Lounge WiFi</h1>'"
+    expect_regex: 'Lounge WiFi'
+    timeout: 40
+  - type: command
+    name: The admin page refuses a normal visitor
+    command: "curl -s -m 20 -o /dev/null -w '%{http_code}' http://127.0.0.1/admin"
+    expect_regex: '^403$'
+    timeout: 40

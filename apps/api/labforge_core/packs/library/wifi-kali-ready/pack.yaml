@@ -1,0 +1,16 @@
+id: wifi-kali-ready
+kind: baseline
+title: Kali can work with Wi-Fi
+description: >
+  Read-only checks for Kali in the WiFi lab: the USB adapter is there and the attack tools are installed.
+fidelity: real
+check_only: true
+verify:
+  - type: command
+    name: Kali sees its Wi-Fi adapter
+    command: "iw dev | grep -c Interface"
+    expect_regex: '^[1-9]'
+  - type: command
+    name: The Wi-Fi tools are installed
+    command: "m=''; for t in aircrack-ng hcxdumptool hcxpcapngtool mdk4 eaphammer hostapd-wpe; do command -v $t >/dev/null || m=\"$m $t\"; done; echo \"missing:$m\""
+    expect_regex: '^missing:$'

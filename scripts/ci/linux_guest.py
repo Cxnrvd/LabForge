@@ -1,4 +1,4 @@
-"""An Ubuntu 22.04 virtual machine (KVM) on the Docker network of a Windows guest test."""
+"""An Ubuntu 22.04 (or other cloud image) virtual machine (KVM) on the Docker network of a Windows guest test."""
 
 from __future__ import annotations
 
@@ -20,13 +20,14 @@ def _run(*argv: str) -> None:
 class LinuxGuest:
     count = 0
 
-    def __init__(self, workdir: Path, *, hostname: str, ip: str, gateway: str, ram_mb: int, cpus: int) -> None:
+    def __init__(self, workdir: Path, *, hostname: str, ip: str, gateway: str, ram_mb: int, cpus: int,
+                 image: str = IMAGE) -> None:
         LinuxGuest.count += 1
         n, self.ip, self.hostname = LinuxGuest.count, ip, hostname
         workdir.mkdir(parents=True, exist_ok=True)
-        base, self.key = workdir / "jammy.img", workdir / "key"
+        base, self.key = workdir / image.rsplit("/", 1)[1], workdir / "key"
         if not base.exists():
-            _run("curl", "-fsSL", "--retry", "3", "-o", str(base), IMAGE)
+            _run("curl", "-fsSL", "--retry", "3", "-o", str(base), image)
             _run("ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", str(self.key))
         here = workdir / hostname
         here.mkdir()

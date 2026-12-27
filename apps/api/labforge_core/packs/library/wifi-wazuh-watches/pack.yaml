@@ -1,0 +1,25 @@
+id: wifi-wazuh-watches
+kind: baseline
+title: Wazuh watches both access points
+description: >
+  Read-only checks for the WiFi lab, run on the Wazuh server: its page answers and both access points send their logs.
+fidelity: real
+check_only: true
+telemetry:
+  - "Wazuh: /var/ossec/logs/alerts/alerts.json"
+verify:
+  - type: command
+    name: The Wazuh page answers
+    command: "curl -sk -m 20 -o /dev/null -w '%{http_code}' https://127.0.0.1/app/login"
+    expect_regex: '^(200|302)$'
+    timeout: 60
+  - type: command
+    name: The first access point is sending now
+    command: "/var/ossec/bin/agent_control -l | grep -i ' ap-target,'"
+    expect_regex: 'Active'
+    timeout: 60
+  - type: command
+    name: The second access point is sending now
+    command: "/var/ossec/bin/agent_control -l | grep -i ' ap-second,'"
+    expect_regex: 'Active'
+    timeout: 60

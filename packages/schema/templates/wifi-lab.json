@@ -34,7 +34,12 @@
         "gateway": "10.71.0.1",
         "usb_vendor_id": "0e8d",
         "usb_product_id": "7610",
-        "gui": true
+        "gui": true,
+        "packs": [
+          {
+            "id": "wifi-kali-ready"
+          }
+        ]
       }
     },
     {
@@ -66,7 +71,15 @@
         "gateway": "10.71.0.1",
         "usb_vendor_id": "0bda",
         "usb_product_id": "f179",
-        "gui": false
+        "gui": false,
+        "packs": [
+          {
+            "id": "wifi-ap-works"
+          },
+          {
+            "id": "wifi-portal-works"
+          }
+        ]
       }
     },
     {
@@ -97,7 +110,12 @@
         "gateway": "10.71.0.1",
         "usb_vendor_id": "007a",
         "usb_product_id": "888b",
-        "gui": false
+        "gui": false,
+        "packs": [
+          {
+            "id": "wifi-ap-works"
+          }
+        ]
       }
     },
     {
@@ -124,7 +142,12 @@
         },
         "vlan": null,
         "gateway": "10.71.0.1",
-        "gui": false
+        "gui": false,
+        "packs": [
+          {
+            "id": "wifi-radius-works"
+          }
+        ]
       }
     },
     {
@@ -151,7 +174,12 @@
         },
         "vlan": null,
         "gateway": "10.71.0.1",
-        "gui": false
+        "gui": false,
+        "packs": [
+          {
+            "id": "wifi-wazuh-watches"
+          }
+        ]
       }
     }
   ],

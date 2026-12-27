@@ -1,0 +1,45 @@
+name: wifi-lab
+
+# The WiFi lab with radios that the Linux kernel simulates: setup, checks, exercise, every scenario
+# button with a client that joins, and the break. The real USB adapters are tested on a computer.
+on:
+  push:
+    branches: [beta]
+    paths:
+      - "packages/schema/templates/wifi-lab.json"
+      - "scripts/e2e/steps/wifi-lab.json"
+      - "scripts/ci/wifi_lab_test.py"
+      - "scripts/ci/linux_guest.py"
+      - "apps/api/labforge_core/packs/library/wifi-*/**"
+      - "apps/api/labforge_core/provisioners/role_installers.py"
+      - "apps/api/labforge_core/templates/provision_linux.sh.j2"
+      - "apps/api/labforge_core/services/build_runner.py"
+      - ".github/workflows/wifi-lab.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: wifi-lab-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  simulated-radios:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: |
+          pip install -e packages/schema/python
+          pip install -e packages/agent
+          pip install -e "apps/api[dev]"
+      - name: Setup, checks, exercise and scenarios
+        run: |
+          sudo chmod 666 /dev/kvm
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq qemu-system-x86 qemu-utils cloud-image-utils
+          python -u scripts/ci/wifi_lab_test.py

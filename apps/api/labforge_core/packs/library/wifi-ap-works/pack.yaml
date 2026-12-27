@@ -1,0 +1,24 @@
+id: wifi-ap-works
+kind: baseline
+title: The access point is on the air
+description: >
+  Read-only checks for an access point of the WiFi lab: its adapter broadcasts the network and a client that joins would get an address.
+fidelity: real
+check_only: true
+verify:
+  - type: command
+    name: The adapter broadcasts a network
+    command: "iw dev | awk '/type AP/{ap=1} /ssid LabForge-/{ssid=1} END{if (ap && ssid) print \"broadcasting\"}'"
+    expect_regex: '^broadcasting$'
+  - type: command
+    name: hostapd is running
+    command: 'systemctl is-active hostapd'
+    expect_regex: '^active$'
+  - type: command
+    name: Clients can get an address
+    command: "systemctl is-active dnsmasq && ss -Hlun 'sport = :67' | wc -l"
+    expect_regex: '^[1-9]'
+  - type: command
+    name: The traffic is being recorded
+    command: "systemctl is-active labforge-wifi-capture && stat -c %s /var/log/labforge/capture.pcap"
+    expect_regex: '^[1-9][0-9]*$'
