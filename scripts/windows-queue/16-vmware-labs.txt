@@ -1,6 +1,6 @@
 # Windows test 16: all VMware labs, on one commit
 
-Commit to test: `1ed047c`
+Commit to test: `c8f52ba`
 
 This replaces tests 8, 9, 12 and 14: do not start those any more. Start it when test 11 has ended. If
 machines of an earlier test are still there, stop and report them first.
