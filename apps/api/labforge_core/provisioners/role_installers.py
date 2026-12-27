@@ -915,8 +915,8 @@ wait_for() {  # what, command
 }
 wait_for "the portal with its database" "curl -s -m 60 'http://fw01/customer.aspx?number=1002' | grep -q 'Harbour Taxis'"
 wait_for "the mail login" "curl -s -m 30 -u 'dana.reid:Princess1' 'imap://MAIL01/INBOX;UID=1' | grep -q LAB-ROAMING"
-wait_for "the certificate authority" "cd /tmp && certipy-ad find -u svc-billing@labforge.local -p Bill-Export-44 -dc-ip $DC -vulnerable -stdout | grep -q ESC1"
-rm -f /tmp/telecom-ready.log
+wait_for "the certificate authority" "cd /tmp && certipy-ad find -u svc-billing@labforge.local -p Bill-Export-44 -dc-ip $DC -vulnerable -stdout >ca.txt 2>&1; grep -q ESC1 ca.txt || { tail -15 ca.txt; false; }"
+rm -f /tmp/telecom-ready.log /tmp/ca.txt
 """,
     ),
     "domain-ready": _bash(
@@ -2501,8 +2501,10 @@ try {
     }
     $pks = "CN=Public Key Services,CN=Services,CN=Configuration,DC=labforge,DC=local"
     $templates = Get-Entry "CN=Certificate Templates,$pks"
-    $there = @($templates.Children | Where-Object { $_.Name -eq "CN=NorthtelPartner" })
-    if ($there.Count -eq 0) {
+    # A run can stop at any step and starts again two minutes later, so each step first looks at what is
+    # there. ".Name" would give the directory's name attribute, which has no "CN=" in front.
+    $t = $templates.Children | Where-Object { $_.Properties["cn"].Value -eq "NorthtelPartner" } | Select-Object -First 1
+    if (-not $t) {
         $oids = Get-Entry "CN=OID,$pks"
         $last = Get-Random -Minimum 1000000 -Maximum 9999999
         $oid = [string]$oids.Properties["msPKI-Cert-Template-OID"].Value + ".7741." + $last
@@ -2527,22 +2529,26 @@ try {
         $t.Properties["pKIExpirationPeriod"].Value = [byte[]](0, 64, 57, 135, 46, 225, 254, 255)
         $t.Properties["pKIOverlapPeriod"].Value = [byte[]](0, 128, 166, 10, 255, 222, 255, 255)
         $t.CommitChanges()
-        # Every employee may ask for one.
-        $who = (New-Object System.Security.Principal.NTAccount("LABFORGE\Domain Users")).Translate([System.Security.Principal.SecurityIdentifier])
-        $t.RefreshCache()
-        $t.Options.SecurityMasks = "Dacl"
-        $t.ObjectSecurity.AddAccessRule((New-Object System.DirectoryServices.ActiveDirectoryAccessRule($who, "ExtendedRight", "Allow", [guid]"0e10c968-78fb-11d2-90d4-00c04f79dc55")))
-        $t.ObjectSecurity.AddAccessRule((New-Object System.DirectoryServices.ActiveDirectoryAccessRule($who, "GenericRead", "Allow")))
-        $t.CommitChanges()
+        Write-Host "[+] ca-stage2: template created"
     }
+    # Every employee may ask for one. Adding a rule that is already there changes nothing.
+    $who = (New-Object System.Security.Principal.NTAccount("LABFORGE\Domain Users")).Translate([System.Security.Principal.SecurityIdentifier])
+    $t.RefreshCache()
+    $t.Options.SecurityMasks = "Dacl"
+    $t.ObjectSecurity.AddAccessRule((New-Object System.DirectoryServices.ActiveDirectoryAccessRule($who, "ExtendedRight", "Allow", [guid]"0e10c968-78fb-11d2-90d4-00c04f79dc55")))
+    $t.ObjectSecurity.AddAccessRule((New-Object System.DirectoryServices.ActiveDirectoryAccessRule($who, "GenericRead", "Allow")))
+    $t.CommitChanges()
+    Write-Host "[+] ca-stage2: every employee may use the template"
     $ca = Get-Entry "CN=Northtel-CA,CN=Enrollment Services,$pks"
     if (@($ca.Properties["certificateTemplates"]) -notcontains "NorthtelPartner") {
         [void]$ca.Properties["certificateTemplates"].Add("NorthtelPartner")
         $ca.CommitChanges()
+        Write-Host "[+] ca-stage2: the certificate authority offers the template"
     }
     Get-NetFirewallRule -Group "@%systemroot%\system32\certocm.dll,-501" -ErrorAction SilentlyContinue | Set-NetFirewallRule -Enabled True -Profile Any
     Restart-Service CertSvc
     "ready" | Set-Content C:\Labforge\ca-ready.flag
+    Write-Host "[+] ca-stage2: ready"
     Unregister-ScheduledTask -TaskName LabForgeCAStage2 -Confirm:$false
 } catch {
     # The domain controller may still be busy. The task runs again in two minutes.

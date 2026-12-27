@@ -167,3 +167,13 @@ def test_domain_controller_asks_again_when_windows_wants_a_restart_first():
     stage2 = dc[dc.index("$stage2 = @'"):dc.index("\n'@")]
     assert stage2.index("DomainRole -lt 4") < stage2.index("Install-ADDSForest") < stage2.index("$domainUp = $false")
     assert "$tries -le 3" in stage2
+
+
+def test_certificate_authority_setup_can_run_again():
+    """Its task repeats until all of it is there, so a template that exists must not stop it."""
+    script = generator.generate_artifacts(get_template("telecom-ad-rts")).provisioner_scripts["provision_ca01.ps1"]
+    create = script.index('Children.Add("CN=NorthtelPartner"')
+    look = script.index('$_.Properties["cn"].Value -eq "NorthtelPartner"')
+    rights = script.index("0e10c968-78fb-11d2-90d4-00c04f79dc55")
+    end_of_create = script.index("\n    }\n", create)
+    assert look < create < end_of_create < rights

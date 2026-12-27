@@ -6,6 +6,7 @@ restarted, as Vagrant does, and then runs the script LabForge wrote for that mac
 
 from __future__ import annotations
 
+import re
 import subprocess
 import time
 from pathlib import Path
@@ -209,4 +210,9 @@ class Guest:
     def show_logs(self, logs: tuple[str, ...] = ("first.log", "provision.log", "ad-stage2.log", "ca-stage2.log")) -> None:
         for log in logs:
             if (self.shared / log).exists():
-                print(f"===== {self.name} {log}\n{text(self.shared / log)[-6000:]}")
+                whole = text(self.shared / log)
+                print(f"===== {self.name} {log}\n{whole[-6000:]}")
+                # A task that runs again and again pushes its first error out of the end of the log.
+                early = dict.fromkeys(re.findall(r"(?m)^\[[!+]\] .*(?:\n(?!\*|\[).*){0,2}", whole[:-6000]))
+                if early:
+                    print(f"----- {self.name} {log}, messages before that\n" + "\n".join(early)[:4000])
