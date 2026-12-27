@@ -34,6 +34,7 @@ from labforge_schema import LabConfig
 
 from labforge_core.services import docker_runtime, preflight
 from labforge_core.services.compose_generator import WINDOWS_IMAGE, build_bundle, is_windows_guest
+from labforge_core.services.docker_roles import image_platform
 from labforge_core.services.template_loader import get_template, list_templates
 
 BASE_PREFIX = "labforge-win-base-"
@@ -579,7 +580,9 @@ def pull(image_id: str, *, force: bool = False) -> dict[str, Any]:
 
 
 def _pull_docker(job: Job, ref: str) -> None:
-    proc = subprocess.Popen(["docker", "pull", ref], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+    needs = image_platform(ref)
+    only = ["--platform", needs] if needs else []
+    proc = subprocess.Popen(["docker", "pull", *only, ref], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                             text=True, encoding="utf-8", errors="replace")
     layers = done = 0
     assert proc.stdout is not None

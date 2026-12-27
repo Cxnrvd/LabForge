@@ -42,6 +42,9 @@ from dataclasses import dataclass, field
 class DockerRole:
     role_id: str
     image: str | None = None
+    # Set for an image that exists for one processor type only. On another one (a Mac with an Apple
+    # chip) Docker then runs it translated. Without this it refuses to download the image.
+    platform: str | None = None
     # Directory under ``labforge_core/docker_roles`` holding a Dockerfile.
     build_dir: str | None = None
     command: tuple[str, ...] | None = None
@@ -186,7 +189,7 @@ _ROLES: tuple[DockerRole, ...] = (
     ),
     DockerRole("ollama", image="ollama/ollama:0.3.14", ports=(11434,)),
     DockerRole("mediamtx", image="bluenviron/mediamtx:1.9.3", ports=(8554, 8889)),
-    DockerRole("openplc", image="fdamador/openplc:latest", ports=(8080, 502),
+    DockerRole("openplc", image="fdamador/openplc:latest", platform="linux/amd64", ports=(8080, 502),
                note="Community-maintained OpenPLC_v3 image (no official image exists). "
                     "Tag is not pinned upstream."),
     DockerRole(
@@ -357,7 +360,7 @@ _ROLES: tuple[DockerRole, ...] = (
                         interval=10, retries=12, start=20),
         note="Neo4j sidecar for bloodhound-ce. Lab-internal only.",
     ),
-    DockerRole("metasploit", image="metasploitframework/metasploit-framework:latest", tty=True),
+    DockerRole("metasploit", image="metasploitframework/metasploit-framework:latest", platform="linux/amd64", tty=True),
     # dperson/samba: a small Alpine image that runs smbd/nmbd with an open 'labshare' share
     # exported from /share. The command bakes a single share into the container at start.
     # Used by edge-breach / qilin templates to stand in for a Linux file server (the 'ESXi
@@ -488,7 +491,7 @@ _ROLES: tuple[DockerRole, ...] = (
         # CALDERA_PASSWORD on the env is ignored by the :latest image: it rewrites conf/
         # local.yml with random red/blue credentials at first boot. Operators read them
         # with `docker logs <container> | grep -iE "red|blue"`.
-        image="mitre/caldera:latest",
+        image="mitre/caldera:latest", platform="linux/amd64",
         ports=(8888,),
         # The :latest image writes its own random red/blue credentials into conf/local.yml
         # at first boot and ignores CALDERA_PASSWORD, so there is nothing to set here.
@@ -525,7 +528,7 @@ _ROLES: tuple[DockerRole, ...] = (
     # template of elastic + kibana + suricata + zeek + friends rather than one role.
     DockerRole(
         "splunk-enterprise",
-        image="splunk/splunk:9.3",
+        image="splunk/splunk:9.3", platform="linux/amd64",
         ports=(8000, 8088, 8089, 9997),
         environment={
             "SPLUNK_START_ARGS": "--accept-license",
@@ -558,7 +561,7 @@ _ROLES: tuple[DockerRole, ...] = (
         # fails under python 3.13 (environ.py unparseable: "No inventory was parsed").
         # Bump this only after confirming the new tag's ansible works.
         "splunk-forwarder",
-        image="splunk/universalforwarder:9.3.2",
+        image="splunk/universalforwarder:9.3.2", platform="linux/amd64",
         environment={
             "SPLUNK_START_ARGS": "--accept-license",
             "SPLUNK_PASSWORD": "{password}",
@@ -869,7 +872,7 @@ _ROLES: tuple[DockerRole, ...] = (
     # enrols against the server's self-signed CA which is baked in at first boot.
     DockerRole(
         "velociraptor-server",
-        image="wlambert/velociraptor:0.76.3",
+        image="wlambert/velociraptor:0.76.3", platform="linux/amd64",
         ports=(8000, 8001, 8889),
         environment={
             "VELOX_USER": "admin",
@@ -940,7 +943,7 @@ _ROLES: tuple[DockerRole, ...] = (
     # /opt/dionaea/var/lib/dionaea/binaries.
     DockerRole(
         "dionaea",
-        image="dinotools/dionaea:latest",
+        image="dinotools/dionaea:latest", platform="linux/amd64",
         ports=(21, 69, 80, 135, 443, 445, 1433, 3306, 5061, 27017),
         volumes=("dionaea-data:/opt/dionaea/var",),
         verified=True,
@@ -1253,3 +1256,8 @@ def render_template(value: str, values: Mapping[str, str]) -> str:
         return values.get(key, match.group(0))
 
     return _PLACEHOLDER.sub(repl, value)
+
+
+def image_platform(image: str) -> str | None:
+    """The processor type an image needs, if it exists for one only."""
+    return next((r.platform for r in DOCKER_ROLES.values() if r.image == image and r.platform), None)

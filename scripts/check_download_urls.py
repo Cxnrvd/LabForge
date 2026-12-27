@@ -15,6 +15,7 @@ Usage: python scripts/check_download_urls.py
 
 from __future__ import annotations
 
+import json
 import re
 import shutil
 import subprocess
@@ -28,7 +29,7 @@ from labforge_core.provisioners.role_installers import (  # noqa: E402
     LINUX_INSTALLERS,
     WINDOWS_INSTALLERS,
 )
-from labforge_core.services.docker_roles import DOCKER_ROLES  # noqa: E402
+from labforge_core.services.docker_roles import DOCKER_ROLES, image_platform  # noqa: E402
 
 _URL = re.compile(r"https://[^\s\"'`)]+")
 # A template value, or an address on the lab machine itself (a health check, not a download).
@@ -112,6 +113,9 @@ def _check_image(image: str) -> tuple[bool, str]:
     except subprocess.TimeoutExpired:
         return False, "timeout"
     if result.returncode == 0:
+        built_for = {m.get("platform", {}).get("architecture") for m in json.loads(result.stdout).get("manifests", [])}
+        if built_for and "arm64" not in built_for and not image_platform(image):
+            return False, "not built for Apple chips: set platform on its role"
         return True, "ok"
     err = (result.stderr or result.stdout or "").strip().splitlines()
     tail = err[-1] if err else f"rc={result.returncode}"

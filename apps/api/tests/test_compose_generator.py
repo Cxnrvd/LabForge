@@ -166,3 +166,13 @@ def test_siem_splunk_without_collector_skips_injection():
     artifacts = render(topo)
     services = yaml.safe_load(artifacts.compose_yaml)["services"]
     assert "victim-shipper" not in services
+
+
+def test_images_for_one_processor_type_say_so():
+    """Docker on a Mac with an Apple chip refuses to download them otherwise."""
+    from labforge_core.services.template_loader import get_template
+
+    services = yaml.safe_load(render(get_template("splunk-walkthrough-lab")).compose_yaml)["services"]
+    needs = {s["image"]: s.get("platform") for s in services.values()}
+    assert needs.pop("splunk/splunk:9.3") == "linux/amd64"
+    assert needs and not any(needs.values())

@@ -56,6 +56,7 @@ from labforge_core.services.docker_roles import (
     OS_FALLBACK_BUILD,
     OS_FALLBACK_IMAGE,
     DockerRole,
+    image_platform,
     lookup,
     parse_role,
     render_template,
@@ -631,6 +632,8 @@ def render(
                 service["image"] = f"labforge/{primary.build_dir}:{_content_tag(built)}"
             else:
                 service["image"] = primary.image
+                if primary.platform:
+                    service["platform"] = primary.platform
             if primary.command:
                 service["command"] = [subst(part) for part in primary.command]
             if primary.entrypoint is not None:
@@ -713,6 +716,9 @@ def render(
         if node.config.compose_image:
             service["image"] = node.config.compose_image
             service.pop("build", None)
+            service.pop("platform", None)
+            if needs := image_platform(node.config.compose_image):
+                service["platform"] = needs
 
         service.setdefault("hostname", host)
         if service.pop("_no_init", False):
