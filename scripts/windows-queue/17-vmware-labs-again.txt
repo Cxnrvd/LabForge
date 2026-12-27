@@ -1,0 +1,45 @@
+# Windows test 17: all VMware labs again, on one commit
+
+Commit to test: `669507b`
+
+This replaces test 16. In test 16 Vagrant could not find the-beacon's machine any more after its name was
+set. The likely cause: VMware's lease file holds two leases for the same network card, and the Vagrant
+VMware utility then refuses both. Every Linux machine now gets a reserved address, like the Windows ones.
+
+First, while the machine of test 16 is still there, save this in `saved-beacon` and show it in your report:
+
+1. From `C:\ProgramData\VMware\vmnetdhcp.leases`: every lease entry with the MAC address of that machine's
+   `ethernet0` (it is in the `.vmx` file), with address, start, end and client-hostname. Also the time now, in UTC.
+2. `vagrant ssh-config` in the lab's folder: only the HostName and Port lines, or the error.
+3. `Test-NetConnection 192.168.28.171 -Port 22`
+
+Then remove what test 16 itself made: `vagrant destroy -f` in
+`C:\LabForge-test\workspaces\the-beacon-persistence-and-c2-detection-2`. No Vagrant box and no other folder is
+touched. Check with `vmrun list`. If a machine stays, stop and report it.
+
+Same setup as test 8: `VAGRANT_HOME` stays unset, at least 100 GB free on C:, all Vagrant boxes stay.
+Update the test folder to the commit above as usual (install, web build), then run these one after the
+other, each as one background command:
+
+```powershell
+node scripts/e2e/run_labs.js --build-seconds 14400 --run-dir <reports folder>\batch17-beacon the-beacon
+node scripts/e2e/run_labs.js --build-seconds 14400 --run-dir <reports folder>\batch17-dfir dfir-lab
+node scripts/e2e/run_labs.js --build-seconds 14400 --run-dir <reports folder>\batch17-ad basic-ad
+node scripts/e2e/run_labs.js --build-seconds 14400 --run-dir <reports folder>\batch17-help-desk identity-compromise-help-desk
+node scripts/e2e/run_labs.js --build-seconds 14400 --run-dir <reports folder>\batch17-edge edge-breach-to-ransom
+node scripts/e2e/run_labs.js --build-seconds 14400 --run-dir <reports folder>\batch17-red-team red-team-range
+node scripts/e2e/run_labs.js --build-seconds 14400 --run-dir <reports folder>\batch17-qilin qilin-affiliate-replay
+node scripts/e2e/run_labs.js --build-seconds 14400 --run-dir <reports folder>\batch17-telecom telecom-ad-rts
+```
+
+- The Beacon goes first because it is one small Ubuntu machine: if it fails, stop there and report it.
+- If basic-ad fails, stop there too: the five labs after it build the same kind of domain.
+- After any other failure go on with the next lab, unless its virtual machines are still there.
+- The labs need up to 16 GB of free memory. If the app says there is not enough, change no setting:
+  report what it says and go on with the next lab.
+- At every queue check, look at the newest line of the running lab's `build.log`. Nothing new for 45
+  minutes: report it, with its last 40 lines.
+- Report each `summary.txt` as soon as that lab has ended, and `vmrun list`. For a FAIL, add the last 40
+  lines of that run's `driver.log` and the last 80 lines of the lab's `build.log`.
+
+Test 10 comes after this one.
