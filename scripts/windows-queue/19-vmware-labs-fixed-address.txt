@@ -1,0 +1,33 @@
+# Windows test 19: end test 17, then all VMware labs on the fixed version
+
+Commit to test: `402fd2d`
+
+This replaces the rest of test 17. Your report 18 gave the cause: the machine is up at its reserved address,
+but the Vagrant utility looks for reservations in the 32-bit registry view, which does not exist there. The
+build now asks VMware Tools instead, and always connects to the reserved address.
+
+First end test 17:
+
+1. Save the lab's `build.log`, `Vagrantfile` and `topology.json` in `saved-beacon-17`.
+2. End only the processes that test 17 started. No other lab of test 17 may start.
+3. `vagrant destroy -f` in `C:\LabForge-test\workspaces\the-beacon-persistence-and-c2-detection-1`: it removes
+   the machine that this test itself made. No Vagrant box and no other folder is touched. Check with
+   `vmrun list`. If a machine stays, stop and report it.
+4. Write test 17 down as failed (the-beacon: build) and not run (the other seven).
+
+Then test 19. Same setup as test 17 (`VAGRANT_HOME` unset, at least 100 GB free on C:, all boxes stay), but
+again with a new database; leave the old ones where they are:
+`$env:LABFORGE_DATABASE_URL = "sqlite:///C:/LabForge-test/labforge-19.db"`
+
+Update the test folder to the commit above (install, web build). Run the same eight labs in the same order
+and with the same options as in file 17, with `batch19-...` as the run folders:
+the-beacon, dfir-lab, basic-ad, identity-compromise-help-desk, edge-breach-to-ransom, red-team-range,
+qilin-affiliate-replay, telecom-ad-rts.
+
+- All rules of file 17 stay: stop if the-beacon or basic-ad fails, or if virtual machines are left behind.
+- About 5 minutes after the start, look at `build.log` once and report its last 10 lines. The line after
+  "Waiting for the VM to receive an address..." shows if the fix works. If nothing came after it within 10
+  minutes, report that at once; do not wait 45 minutes.
+- At every queue check, say in one line which lab is running and which ones have passed or failed.
+
+Test 10 comes after this one.
