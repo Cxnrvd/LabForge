@@ -366,6 +366,6 @@
     }
   ],
   "experimental": true,
-  "experimental_reason": "The Windows machines don't finish setting up reliably yet. Planned for a later version.",
+  "experimental_reason": "Moved to virtual machines with a real domain. It still has to pass the full test on a Windows computer.",
   "enforce_edges": true
 }

@@ -49,5 +49,5 @@
   ],
   "edges": [],
   "experimental": true,
-  "experimental_reason": "VMware-based lab. We haven't tested the whole lab from build to delete on a clean machine yet. Planned for a later version."
+  "experimental_reason": "Needs your own Cobalt Strike server. The lab has not passed the full test with one yet."
 }

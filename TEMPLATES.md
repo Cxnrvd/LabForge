@@ -10,41 +10,37 @@ Six v1 points (count: 1/6 fully; 2/6 partly):
 5. Someone outside the project gets a lab running using only the README. **Not met.**
 6. CI green on the exact release commit. **ci.yml green on baa270a (S54). docker-labs.yml run 51862048742 (baa270a): all 13 Docker labs pass BUILDS twice + clean delete.**
 
-Verdict column: `experimental` while any of Build 1 / Build 2 / Prove it / Delete is missing or failed. `supported` only after two clean passes + Prove it + Delete on a single commit in CI. "Not tested" is a valid entry; "should work" is not.
+Verdict column: `experimental` while any of Build 1 / Build 2 / Prove it / Delete is missing or failed. `supported` only after two clean passes + Prove it + Delete on a single commit. "Not tested" is a valid entry; "should work" is not.
 
 Needs column lists the hard prerequisites (RAM, provider, OS, extra hardware or files). RAM is the sum of VM memory_mb (Docker templates still have memory_mb on their nodes for the Vagrant fallback, so the number is an upper bound).
 
 | ID | Runtime | Needs | B1 | B2 | Prove it | Delete | Verdict |
 |---|---|---|---|---|---|---|---|
 | account-compromise-chain | docker | 5.6 GB RAM | PASS (baa270a) | PASS (baa270a) | `proven` on both | clean | **supported** |
-| basic-ad | vagrant+vmware | Windows, 10 GB RAM, vmware_desktop | FAIL 1cf59c6 (S48): DC01 complete, WKS01 killed by rename-reboot race, WKS02 never started | FAIL f35e2cd (S49): DC01 rename returned Windows exit 267014, Vagrant treated as failed command | n/a | n/a | experimental |
+| basic-ad | vagrant+vmware | Windows, 10 GB RAM, vmware_desktop | not finished | not finished | not finished | not finished | experimental (machine setup passes on GitHub at e42a34f; whole lab still has to pass on VMware on Windows) |
 | beast-ransomware-walkthrough | docker | 8 GB RAM | PASS (baa270a) | PASS (baa270a) | `proven` on both | clean | **supported** |
 | caldera-lite-smoke-lab | docker | 1 GB RAM | PASS (324a204) | PASS (324a204) | `proven` on both | clean | **supported** |
 | cve-lab-log4shell | docker | 4 GB RAM | PASS (324a204) | PASS (324a204) | `proven` on both | clean | **supported** |
-| dfir-lab | vagrant+vmware | Windows, 10 GB RAM, vmware_desktop | not tested (blocked by basic-ad path) | not tested | not tested | not tested | experimental |
-| edge-breach-to-ransom | vagrant+vmware | Windows, 12 GB RAM, vmware_desktop | not tested | not tested | not tested | not tested | experimental |
-| frr-smoke-lab | docker | 384 MB RAM | PASS (6f3eeb1) | PASS (6f3eeb1) | `nothing_to_check` | clean | experimental (needs PROVEN check in step 3) |
+| dfir-lab | vagrant+vmware | Windows, 10 GB RAM, vmware_desktop | not finished | not finished | not finished | not finished | experimental (machine setup passes on GitHub at e42a34f; whole lab still has to pass on VMware on Windows) |
+| edge-breach-to-ransom | vagrant+vmware | Windows, 12 GB RAM, vmware_desktop | not finished | not finished | not finished | not finished | experimental (machine setup passes on GitHub at e42a34f; whole lab still has to pass on VMware on Windows) |
+| frr-smoke-lab | docker | 384 MB RAM | PASS on GitHub (420edf0) | PASS on GitHub (420edf0) | `proven` on both | clean | experimental (Mac and Windows rerun open) |
 | honeypot-demo-lab | docker | 1.8 GB RAM | PASS (324a204) | PASS (324a204) | `proven` on both | clean | **supported** |
-| identity-compromise-help-desk | vagrant+vmware | Windows, 13 GB RAM, vmware_desktop | not tested | not tested | not tested | not tested | experimental |
+| identity-compromise-help-desk | vagrant+vmware | Windows, 13 GB RAM, vmware_desktop | not finished | not finished | not finished | not finished | experimental (machine setup passes on GitHub at e42a34f; whole lab still has to pass on VMware on Windows) |
 | k8s-attack-range | docker | 5.6 GB RAM | PASS (324a204) | PASS (324a204) | `proven` on both | clean | **supported** |
 | linux-kill-chain-phantom | docker | 5.9 GB RAM | PASS (baa270a) | PASS (baa270a) | `proven` on both | clean | **supported** |
-| llm-red-team-range | docker | 9 GB RAM | not tested | not tested | not tested | not tested | experimental |
+| llm-red-team-range | docker | 9 GB RAM | PASS on GitHub (420edf0) | PASS on GitHub (420edf0) | `proven` on both | clean | experimental (Mac and Windows rerun open) |
 | malware-triage-lab | docker | 1 GB RAM | PASS (324a204) | PASS (324a204) | `proven` on both | clean | **supported** |
 | network-standin-smoke-lab | docker | 768 MB RAM, pfSense OVA stand-in | PASS (324a204) | PASS (324a204) | `proven` on both | clean | **supported** |
-| qilin-affiliate-replay | vagrant+vmware | Windows, 12 GB RAM, vmware_desktop | not tested | not tested | not tested | not tested | experimental |
-| ransomware-intrusion-lab | docker | Windows container host, 10 GB RAM | not tested | not tested | not tested | not tested | experimental |
+| qilin-affiliate-replay | vagrant+vmware | Windows, 12 GB RAM, vmware_desktop | not finished | not finished | not finished | not finished | experimental (machine setup passes on GitHub at e42a34f; whole lab still has to pass on VMware on Windows) |
+| ransomware-intrusion-lab | docker | Windows container host, 10 GB RAM | not finished | not finished | not finished | not finished | experimental (whole lab still has to pass on Windows) |
 | ransomware-intrusion-linux-lab | docker | 3 GB RAM | PASS (324a204) | PASS (324a204) | `proven` on both | clean | **supported** |
-| red-team-range | vagrant+vmware | Windows, 14.3 GB RAM, vmware_desktop | not tested | not tested | not tested | not tested | experimental |
-| smart-factory | docker | 10 GB RAM | not tested | not tested | not tested | not tested | experimental |
+| red-team-range | vagrant+vmware | Windows, 14.3 GB RAM, vmware_desktop | not finished | not finished | not finished | not finished | experimental (machine setup passes on GitHub at e42a34f; whole lab still has to pass on VMware on Windows) |
+| smart-factory | docker | 10 GB RAM | PASS on GitHub (420edf0) | PASS on GitHub (420edf0) | `proven` on both | clean | experimental (Mac and Windows rerun open) |
 | solarwinds-walkthrough-lab | docker | 1.8 GB RAM | PASS (324a204) | PASS (324a204) | `proven` on both | clean | **supported** |
-| splunk-walkthrough-lab | docker | 5.6 GB RAM | PASS (6f3eeb1) | PASS (6f3eeb1) | `nothing_to_check` | clean | experimental (needs PROVEN check in step 3) |
-| telecom-ad-rts | vagrant+vmware | Windows, 15.5 GB RAM | not tested | not tested | not tested | not tested | experimental |
-| the-beacon | vagrant+vmware | 2 GB RAM, vmware_desktop | not tested | not tested | not tested | not tested | experimental |
-| wan-sim | docker | 1.3 GB RAM | not tested | not tested | not tested | not tested | experimental |
-| wifi-lab | vagrant+vmware | 13.3 GB RAM, USB 2.0 wifi dongle, VirtualBox Extension Pack | not tested | not tested | not tested | not tested | experimental |
+| splunk-walkthrough-lab | docker | 5.6 GB RAM | PASS on GitHub (420edf0) | PASS on GitHub (420edf0) | `proven` on both | clean | experimental (Mac and Windows rerun open) |
+| telecom-ad-rts | vagrant+vmware | Windows, 15.5 GB RAM | not finished | not finished | not finished | not finished | experimental (machine setup passes on GitHub at e42a34f; whole lab still has to pass on VMware on Windows) |
+| the-beacon | vagrant+vmware | 2 GB RAM, vmware_desktop | not tested | not tested | not tested | not tested | experimental (needs a Cobalt Strike server) |
+| wan-sim | docker | 1.3 GB RAM | PASS on GitHub (420edf0) | PASS on GitHub (420edf0) | `proven` on both | clean | experimental (Mac and Windows rerun open) |
+| wifi-lab | vagrant+vmware | 13.3 GB RAM, vmware_desktop, three USB Wi-Fi adapters | not tested | not tested | not tested | not tested | experimental (needs the three adapters) |
 
-**Windows VMware retest campaign (basic-ad, hard limit reached):** two attempts used. S48 fixed the NAT WinRM lookup race and got DC01 to `LabForge provisioner complete`; S49 tried to drive the rename reboot from inside the provisioner and returned exit 267014. The Windows rename now uses Vagrant's own `reboot: true` provisioner option (S51) — the same pattern the Linux kernel-upgrade step uses — but no Windows run has exercised it. basic-ad / red-team-range / telecom-ad-rts / dfir-lab stay experimental until that one allowed run lands.
-
-**Next:** the Docker-whole-lab CI workflow (`.github/workflows/docker-labs.yml`) runs every lab twice on beta on demand and nightly; a lab that gets two clean passes + Prove it + Delete on a single commit moves to `supported`. Lightest Docker labs first (frr-smoke-lab 384 MB, caldera-lite-smoke-lab 1 GB, malware-triage-lab 1 GB, network-standin-smoke-lab 768 MB, honeypot-demo-lab 1.8 GB, solarwinds-walkthrough-lab 1.8 GB).
-
-A template that will not fit on a GitHub runner gets a note here and moves to a real-machine run.
+A lab becomes `supported` when two builds, Prove it, the exercise, a deliberate break and the delete pass on one commit on GitHub (`docker-labs.yml`, `electron-labs.yml`, `windows-vm-labs.yml`), on a Mac and on a Windows computer. A lab that a system cannot run says so here, and then has to pass on Windows.

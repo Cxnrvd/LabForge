@@ -192,5 +192,5 @@
   "category": "WiFi",
   "difficulty": "intermediate",
   "experimental": true,
-  "experimental_reason": "Needs a USB 2.0 Wi-Fi dongle on the host and the VirtualBox Extension Pack. We haven't tested the whole lab from build to delete on a clean machine yet. Planned for a later version."
+  "experimental_reason": "Needs three USB Wi-Fi adapters plugged into the computer. The lab has not passed the full test with that hardware yet."
 }

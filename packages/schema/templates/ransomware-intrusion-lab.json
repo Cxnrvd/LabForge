@@ -244,5 +244,5 @@
   "category": "DFIR",
   "difficulty": "intermediate",
   "experimental": true,
-  "experimental_reason": "Includes Windows machines. We haven't tested the whole lab from build to delete on a clean machine yet. Planned for a later version."
+  "experimental_reason": "Includes two real Windows machines. It still has to pass the full test on a Windows computer."
 }

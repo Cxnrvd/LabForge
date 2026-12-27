@@ -177,5 +177,5 @@
     }
   ],
   "experimental": true,
-  "experimental_reason": "The Windows domain has not passed the full test on a Windows computer yet."
+  "experimental_reason": "It still has to pass the full test on a Windows computer."
 }
