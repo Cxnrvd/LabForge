@@ -412,6 +412,8 @@ def _spawn_build(workspace: Path, argv: list[str], *, banner: str, env_extra: di
     ``.build.exit`` sentinel however the command ends. Output goes to
     ``build.log``.
     """
+    # What an earlier build left here says nothing about this one.
+    (workspace / BUILD_EXIT).unlink(missing_ok=True)
     log_path = workspace / BUILD_LOG
     log_path.write_text(
         f"--- build start {_utcnow().isoformat()} ---\n{banner}\n",
@@ -2610,6 +2612,11 @@ def reconcile_if_dead(workspace: Path) -> dict:
         # single transient pid-check miss flips a healthy slow build to
         # "failed".
         log_file = workspace / BUILD_LOG
+        if not pid_file.exists() and not log_file.exists():
+            # The lab's files are still being written: the build has not started, so it
+            # cannot have died. If the API itself stops here, reconcile_orphan_builds
+            # clears the lab at the next start.
+            return snap
         try:
             age = time.time() - log_file.stat().st_mtime
         except OSError:

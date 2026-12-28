@@ -5,11 +5,12 @@ from __future__ import annotations
 import time
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from sqlmodel import Session, SQLModel, create_engine
+from sqlmodel import Session, SQLModel, create_engine, select
 from sqlmodel.pool import StaticPool
 
 from labforge_core.api.routers import labs as labs_router
@@ -435,6 +436,59 @@ def test_reconcile_if_dead_leaves_a_live_build_alone(fake, session, tmp_path, mo
     snap = build_runner.reconcile_if_dead(ws)
     assert snap["phase"] == "running"
     assert not (ws / build_runner.BUILD_EXIT).exists()
+
+
+def test_a_look_at_the_lab_while_its_files_are_written_does_not_fail_the_build(
+    fake, session, tmp_path, monkeypatch
+):
+    """telecom-ad-rts, 28 December: the dashboard asked between the first file and the start of the
+    build, and a healthy build was marked as failed with exit code -2."""
+    app = FastAPI()
+    app.include_router(labs_router.router, prefix="/api/v1")
+    app.dependency_overrides[get_session] = lambda: session
+    client = TestClient(app)
+    write = build_runner._write_docker_bundle
+    seen = []
+
+    def write_and_look(topology, workspace, **kwargs):
+        result = write(topology, workspace, **kwargs)
+        assert not (workspace / build_runner.BUILD_LOG).exists()
+        lab = session.exec(select(Lab)).one()
+        seen.append(client.get(f"/api/v1/labs/{lab.id}/build/status").json()["phase"])
+        seen.append({row["id"]: row["status"] for row in client.get("/api/v1/labs").json()}[lab.id])
+        assert not (workspace / build_runner.BUILD_EXIT).exists()
+        return result
+
+    monkeypatch.setattr(build_runner, "_write_docker_bundle", write_and_look)
+    lab = _build(session, tmp_path)
+    assert seen == ["unknown", "building"]
+    assert build_runner.read_build_status(Path(lab.workspace_path))["phase"] == "running"
+
+
+def test_a_lab_whose_build_never_started_ends_up_failed(fake, session, tmp_path):
+    lab = _build(session, tmp_path)
+    ws = Path(lab.workspace_path)
+    for left_over in (build_runner.BUILD_PID, build_runner.BUILD_LOG, build_runner.BUILD_EXIT):
+        (ws / left_over).unlink(missing_ok=True)
+    app = FastAPI()
+    app.include_router(labs_router.router, prefix="/api/v1")
+    app.dependency_overrides[get_session] = lambda: session
+    client = TestClient(app)
+    for minutes, status in ((1, "building"), (11, "failed")):
+        lab.updated_at = datetime.now(UTC) - timedelta(minutes=minutes)
+        session.add(lab)
+        session.commit()
+        client.get(f"/api/v1/labs/{lab.id}/build/status")
+        session.refresh(lab)
+        assert lab.status == status
+
+
+def test_a_new_build_forgets_the_exit_code_of_an_earlier_one(tmp_path, monkeypatch):
+    left_over = tmp_path / build_runner.BUILD_EXIT
+    left_over.write_text("-2\n1\n", encoding="utf-8")
+    monkeypatch.setattr(build_runner.subprocess, "Popen", lambda *a, **k: SimpleNamespace(pid=4242))
+    assert build_runner._spawn_build(tmp_path, ["vagrant", "up"], banner="again") == 4242
+    assert not left_over.exists()
 
 
 def test_partial_heartbeat_clears_back_to_running_when_the_build_succeeded(

@@ -769,6 +769,15 @@ def build_log(
     return BuildLogChunk(**chunk)
 
 
+_PREPARE_LIMIT = timedelta(minutes=10)
+"""Writing a lab's files takes seconds. A lab with no build after this long never got one."""
+
+
+def _waited_too_long(lab: Lab) -> bool:
+    since = lab.updated_at if lab.updated_at.tzinfo else lab.updated_at.replace(tzinfo=UTC)
+    return datetime.now(UTC) - since > _PREPARE_LIMIT
+
+
 @router.get("/{lab_id}/build/status", response_model=BuildStatus)
 def build_status(
     lab_id: LabId,
@@ -836,11 +845,12 @@ def build_status(
         # earlier ones running, which otherwise kept the lab stuck on partial or running
         # even after the build exited non-zero.
         new_status = "failed"
-    elif snap["phase"] == "unknown" and lab.status == "building":
+    elif snap["phase"] == "unknown" and lab.status == "building" and _waited_too_long(lab):
         # No pid file, no exit sentinel: the shim never got as far as writing either (a
         # broken workspace, a host restart between the build dispatch and the shim start).
         # The lab is not actually building, so surface it as failed instead of leaving it
-        # stuck on 'building' until the next API restart's orphan sweep.
+        # stuck on 'building' until the next API restart's orphan sweep. A new lab looks the
+        # same for the moments in which its files are written, so that gets its time first.
         new_status = "failed"
     if new_status is not None and new_status != lab.status:
         lab.status = new_status
