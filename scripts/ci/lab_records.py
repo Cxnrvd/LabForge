@@ -51,7 +51,7 @@ for line in open('/var/ossec/logs/alerts/alerts.json', errors='replace'):
     try: a = json.loads(line)
     except ValueError: continue
     r = a['rule']
-    if r['level'] < 5: continue
+    if r['level'] < 5 or 'sca' in r.get('groups', []): continue
     key = (r['level'], r['id'], a['agent']['name'], r['description'])
     seen[key] += 1
     first.setdefault(key, (a['timestamp'][11:19], ','.join(r.get('mitre', {}).get('id', []))))
@@ -62,7 +62,7 @@ PY"""
 
 WAZUH = [
     ("siem", "alerts by rule", ALERTS),
-    ("siem", "own rules of the lab", "cat /var/ossec/etc/rules/local_rules.xml"),
+    ("siem", "own rules of the lab", "grep -l LabForge -r /var/ossec/etc/rules | xargs grep -L labforge_wifi | xargs cat"),
     ("siem", "agents", "/var/ossec/bin/agent_control -l"),
 ]
 
