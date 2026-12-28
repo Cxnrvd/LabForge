@@ -243,6 +243,6 @@
   ],
   "category": "DFIR",
   "difficulty": "intermediate",
-  "experimental": true,
-  "experimental_reason": "Includes two real Windows machines. It still has to pass the full test on a Windows computer."
+  "experimental": false,
+  "experimental_reason": null
 }
