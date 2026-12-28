@@ -1,0 +1,22 @@
+# Windows test 35: look inside the running edge-breach-to-ransom lab, then go on with 34abb60
+
+Thank you for the evidence: the 502 shows that file 34 had the wrong cause. The server itself could not destroy the
+help-desk lab, and the reason was not kept. `34abb60` tries again twice and writes the reason to electron-app.log. The time
+limit fixed in `d956fac` was a second fault.
+
+1. edge-breach-to-ransom of test 34 is running on `d956fac`. Let round 1 end, up to and including its destroy. If the lab is
+   built and still up now, first run these read-only looks, from the lab's folder (wait and repeat if a machine is locked):
+   - `vagrant ssh affiliate -c "cat /etc/hosts; ip -br -4 addr; pgrep -af 1080; tail -20 /tmp/dc.txt"`
+   - `vagrant ssh affiliate -c "timeout 25 sshpass -p admin ssh -v -N -D 127.0.0.1:1081 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null admin@vpn-edge 2>&1 | tail -30"`
+   - `vagrant ssh vpn-edge -c "sudo sshd -T | grep -iE 'forward|maxstartups|maxsessions'; cat /etc/hosts; ip -br -4 addr; sudo journalctl -u ssh --no-pager -n 40"`
+   - `vagrant ssh vpn-edge -c "for t in lab-dc/445 files/445; do timeout 8 bash -c \"</dev/tcp/$t\" && echo reached $t || echo no $t; done"`
+2. When round 1 has ended (screens has r1-09-destroyed, or the run ended with an error), end the test 34 run script and that
+   run, save the logs and remove only the machines of that lab. If the destroy failed, report the text after "The app
+   answered DELETE" in the edge summary.txt or run.json.
+3. Set up `34abb60` and run, same rules, `workspaces-35`, `labforge-35.db`, `batch35-...`: red-team-range,
+   qilin-affiliate-replay, telecom-ad-rts, identity-compromise-help-desk, edge-breach-to-ransom, basic-ad.
+4. For the help-desk destroy of test 30, if they exist: `saved-identity-compromise-help-desk\vagrant-destroy.txt`, and the list of
+   files still in the lab's old folder in `C:\LabForge-test\workspaces-30` (names only, first 20).
+5. At every queue check, as in test 32, point 5, and also: `Select-String electron-app.log -Pattern 'destroy|folder not removed'`.
+
+Test 33 stays last, after this one, on `34abb60`.
