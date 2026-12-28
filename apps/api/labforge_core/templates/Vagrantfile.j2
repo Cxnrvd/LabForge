@@ -182,6 +182,38 @@ unless defined?(LabForgeWindowsReady)
   WinRM::WSMV::CommandOutput.prepend(LabForgeShortQuestion)
   WinRM::WSMV::KeepAlive.prepend(LabForgeShortQuestion)
 
+  # When Windows restarts or changes its network while a question is open, as after joining a domain,
+  # the answer never comes, and Vagrant would wait 30 minutes for it. Windows answers these questions
+  # within ten seconds, so after a minute the answer is lost and the question is asked again. If the
+  # script is gone after a restart, Windows says so, and Vagrant runs the script once more. The scripts
+  # look first at what is already done.
+  module LabForgeLostAnswer
+    NOTHING_NEW = "2150858793"
+    PATIENCE = 600
+
+    def send_get_output_message(message)
+      lost_at = nil
+      begin
+        Timeout.timeout(ENV.fetch("LABFORGE_ANSWER_WAIT", "60").to_f, HTTPClient::ReceiveTimeoutError) do
+          @transport.send_request(message)
+        end
+      rescue WinRM::WinRMWSManFault => e
+        raise unless e.fault_code == NOTHING_NEW
+        lost_at = nil
+        retry
+      rescue HTTPClient::TimeoutError, HTTPClient::KeepAliveDisconnected, WinRM::WinRMAuthorizationError,
+             Errno::ECONNREFUSED, Errno::ECONNRESET, Errno::ETIMEDOUT, Errno::EHOSTUNREACH, Errno::ENETUNREACH => e
+        now = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+        puts "    Windows did not answer (#{e.class}), asking again" if lost_at.nil?
+        lost_at ||= now
+        raise if now - lost_at > PATIENCE
+        sleep(ENV.fetch("LABFORGE_ANSWER_PAUSE", "5").to_f)
+        retry
+      end
+    end
+  end
+  WinRM::WSMV::ReceiveResponseReader.prepend(LabForgeLostAnswer)
+
   # Two small scripts prepare Windows right after its first start, when it can still refuse things for
   # no lasting reason. Both look first at what is already done, so running one again is safe.
   require Vagrant.source_root.join("plugins/provisioners/shell/provisioner").to_s

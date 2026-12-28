@@ -311,6 +311,74 @@ def test_questions_for_output_are_short(windows_vmware_topology):
         assert f"WinRM::WSMV::{message}.prepend(LabForgeShortQuestion)" in vagrantfile
 
 
+LOST_ANSWER_CHECK = r"""
+require "timeout"
+class HTTPClient
+  TimeoutError = Class.new(RuntimeError)
+  ReceiveTimeoutError = Class.new(TimeoutError)
+  KeepAliveDisconnected = Class.new(StandardError)
+end
+module WinRM
+  WinRMAuthorizationError = Class.new(StandardError)
+  class WinRMWSManFault < StandardError
+    attr_reader :fault_code
+    def initialize(code) = (super(code); @fault_code = code)
+  end
+end
+MODULE
+class Reader
+  prepend LabForgeLostAnswer
+  def initialize(steps) = @transport = Struct.new(:steps, :asked) {
+    def send_request(_)
+      self.asked += 1
+      step = steps.shift
+      raise step if step.is_a?(Exception)
+      step == :silent ? sleep : step
+    end
+  }.new(steps, 0)
+  def ask
+    answer = begin
+      send_get_output_message("question")
+    rescue StandardError => e
+      "#{e.class} #{e.message}"
+    end
+    "#{answer} after #{@transport.asked}"
+  end
+end
+nothing_new = -> { WinRM::WinRMWSManFault.new("2150858793") }
+puts Reader.new([nothing_new.call, nothing_new.call, "output"]).ask
+puts Reader.new([:silent, Errno::ECONNREFUSED.new, WinRM::WinRMAuthorizationError.new, "output"]).ask
+puts Reader.new([:silent, WinRM::WinRMWSManFault.new("2150858843")]).ask
+puts Reader.new([RuntimeError.new("something else")]).ask
+"""
+
+
+def test_an_answer_that_got_lost_is_asked_for_again(windows_vmware_topology, tmp_path):
+    # basic-ad, 28 December: WKS02 restarted after joining the domain, and the build waited for the
+    # answer to a question from before the restart. "2150858843" is Windows saying the script is gone;
+    # that has to reach Vagrant, which then runs the script again.
+    with zipfile.ZipFile(io.BytesIO(generate_zip(windows_vmware_topology))) as zf:
+        vagrantfile = zf.read("Vagrantfile").decode("utf-8")
+    assert "WinRM::WSMV::ReceiveResponseReader.prepend(LabForgeLostAnswer)" in vagrantfile
+    ruby = shutil.which("ruby")
+    if not ruby:
+        pytest.skip("needs ruby")
+    start = vagrantfile.index("  module LabForgeLostAnswer")
+    module = vagrantfile[start:vagrantfile.index("  WinRM::WSMV::ReceiveResponseReader", start)]
+    script = tmp_path / "check.rb"
+    script.write_text(LOST_ANSWER_CHECK.replace("MODULE", module), encoding="utf-8")
+    env = {**os.environ, "LABFORGE_ANSWER_WAIT": "0.3", "LABFORGE_ANSWER_PAUSE": "0"}
+    out = subprocess.run([ruby, str(script)], env=env, capture_output=True, text=True, timeout=60)
+    assert out.returncode == 0, out.stderr
+    said = "    Windows did not answer (HTTPClient::ReceiveTimeoutError), asking again"
+    assert out.stdout.splitlines() == [
+        "output after 3",
+        said, "output after 4",
+        said, "WinRM::WinRMWSManFault 2150858843 after 2",
+        "RuntimeError something else after 1",
+    ]
+
+
 def test_a_slow_first_start_gets_one_restart_and_only_there(windows_vmware_topology):
     with zipfile.ZipFile(io.BytesIO(generate_zip(windows_vmware_topology))) as zf:
         vagrantfile = zf.read("Vagrantfile").decode("utf-8")
