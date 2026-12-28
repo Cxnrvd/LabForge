@@ -110,8 +110,8 @@
       "attack_tags": [
         {
           "tactic": "credential_access",
-          "technique": "T1003.001",
-          "note": "LSASS dump by affiliate after lateral SMB login"
+          "technique": "T1003.006",
+          "note": "DCSync with the VPN service account to copy the krbtgt hash; Wazuh rule 100254 fires"
         },
         {
           "tactic": "discovery",

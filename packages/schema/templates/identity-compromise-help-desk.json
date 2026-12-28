@@ -73,13 +73,13 @@
       "attack_tags": [
         {
           "tactic": "persistence",
-          "technique": "T1098.001",
-          "note": "Help-desk password reset and account-attribute change to persist as the targeted user"
+          "technique": "T1098",
+          "note": "The help desk resets the password of mia.hart for the caller; Wazuh rule 100250 fires"
         },
         {
-          "tactic": "credential_access",
-          "technique": "T1003.001",
-          "note": "LSASS dump once the reset account is interactively logged on"
+          "tactic": "initial_access",
+          "technique": "T1078.002",
+          "note": "Domain login as mia.hart with the reset password, then the Finance share"
         }
       ]
     },
