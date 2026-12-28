@@ -1,0 +1,15 @@
+# Windows file 31: a question about test 29, no new test
+
+Test 30 goes on as it is. Do not stop it for this.
+
+In test 29, two exercise steps of basic-ad failed in one round: "AS-REP roasting: ask for data encrypted with the password
+of svc-scan", and "Crack it", which needs the file of the first. The later steps passed. The reason is in the saved files.
+
+1. From `batch29-ad\202612280641248-basic-ad\driver.log`: the FAIL line of each of these two steps with the six lines after
+   it (they start with "output:" and hold what the command printed), and the two "ok" or "FAIL" lines of the same steps in
+   the other round. Say which round failed.
+2. From `run.json` in the same folder: for these two steps, the fields exit, output, check_output, error and seconds.
+3. From the saved build.log of that round, if there is one: lines with "ad-stage2", "weak-ad-accounts" or "svc-scan".
+4. If the same step fails in test 30, give the same lines at the next check.
+
+You can show the text of these files as it is: the accounts and passwords in them are made up for the lab.
