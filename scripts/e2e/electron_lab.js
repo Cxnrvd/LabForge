@@ -780,7 +780,7 @@ async function runOnce(app, args, screensDir, round, repo) {
     leakedVolume = leakLabelledVolume(project, "before-destroy");
   }
 
-  await destroyLab(page, isVm ? 20 : 2);
+  await destroyLab(page, isVm ? 45 : 2);
   await take(page, screensDir, `r${round}-09-destroyed`);
 
   // --leak after-destroy: create the labelled volume AFTER Destroy has

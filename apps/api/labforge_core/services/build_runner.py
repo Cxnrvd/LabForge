@@ -1612,7 +1612,17 @@ def destroy_lab(lab: Lab, session: Session, *, force: bool = False) -> None:
                 error = None if result.ok else (result.error or "teardown failed")
             else:
                 error = _vagrant_teardown(workspace)
+                # Another command of the app (a log, a check) can still hold a machine for a moment.
+                # Destroying twice is safe, so a refusal gets two more tries before it counts.
+                for _ in range(2):
+                    if not error:
+                        break
+                    _LOGGER.warning("lab %s: destroy did not work, trying again: %s", lab_id, error)
+                    time.sleep(10)
+                    _end_commands_in(workspace)
+                    error = _vagrant_teardown(workspace)
             if error and not force:
+                _LOGGER.error("lab %s: destroy failed: %s", lab_id, error)
                 lab.status = "destroy_failed"
                 lab.updated_at = _utcnow()
                 session.add(lab)
@@ -1630,8 +1640,12 @@ def destroy_lab(lab: Lab, session: Session, *, force: bool = False) -> None:
             # stays on the rmtree-with-retries path (no Docker fallback: the
             # host has no Docker) and names the blocking file on failure.
             root = Path(lab.workspace_path).parent if lab.workspace_path else None
-            ok, why = docker_runtime.force_clean_workspace(workspace, workspace_root=root)
+            # A command that ran in the folder of a VM lab can hold it open for longer than a log file.
+            _end_commands_in(workspace)
+            retries = 10 if is_docker_lab else 60
+            ok, why = docker_runtime.force_clean_workspace(workspace, workspace_root=root, rmtree_retries=retries)
             if not ok and not force:
+                _LOGGER.error("lab %s: folder not removed: %s", lab_id, why)
                 lab.status = "destroy_failed"
                 lab.updated_at = _utcnow()
                 session.add(lab)

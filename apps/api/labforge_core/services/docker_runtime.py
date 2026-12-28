@@ -280,7 +280,7 @@ def force_clean_workspace(
                 return True, f"removed via {image}"
         # try next image
     if not tried:
-        return False, "no lab-owned image available for root-owned cleanup"
+        return False, f"folder is held by a file that cannot be deleted: {_first_remaining_file(workspace)}"
     return False, f"folder still present after trying {len(tried)} lab image(s): {tried}"
 
 

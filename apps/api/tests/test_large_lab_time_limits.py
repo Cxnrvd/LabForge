@@ -6,7 +6,9 @@ import json
 import subprocess
 
 import pytest
+from sqlmodel import Session, SQLModel, create_engine
 
+from labforge_core.models import Lab
 from labforge_core.services import build_runner
 
 
@@ -42,3 +44,29 @@ def test_an_unreadable_topology_still_gets_a_limit(limits, tmp_path):
     build_runner._run_vagrant_lifecycle(tmp_path, "halt")
     assert build_runner._vagrant_teardown(tmp_path) is None
     assert limits["halt"] >= 180 and limits["destroy"] == 600
+
+
+@pytest.mark.parametrize(("answers", "gone"), [(["busy", None], True), (["busy", "busy", "busy", None], False)])
+def test_a_refused_destroy_is_tried_again_and_its_reason_logged(monkeypatch, tmp_path, caplog, answers, gone):
+    (tmp_path / "lab").mkdir()
+    ws = _lab(tmp_path / "lab", 1)
+    left = list(answers)
+    monkeypatch.setattr(build_runner, "_vagrant_teardown", lambda _ws: left.pop(0))
+    monkeypatch.setattr(build_runner, "_stop_daemon", lambda _ws: None)
+    monkeypatch.setattr(build_runner, "read_build_status", lambda _ws: {"phase": "succeeded"})
+    monkeypatch.setattr(build_runner, "runtime_of", lambda _ws: "vagrant")
+    monkeypatch.setattr(build_runner.time, "sleep", lambda _s: None)
+    engine = create_engine("sqlite://")
+    SQLModel.metadata.create_all(engine)
+    with Session(engine) as session:
+        lab = Lab(name="x", topology_slug="x", provider="vmware", workspace_path=str(ws), status="stopped")
+        session.add(lab)
+        session.commit()
+        if gone:
+            build_runner.destroy_lab(lab, session)
+        else:
+            with pytest.raises(build_runner.DestroyFailed, match="busy"):
+                build_runner.destroy_lab(lab, session)
+            assert lab.status == "destroy_failed"
+    assert ws.exists() is not gone
+    assert "busy" in caplog.text
