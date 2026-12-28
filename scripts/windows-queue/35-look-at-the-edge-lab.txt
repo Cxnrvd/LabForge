@@ -16,7 +16,8 @@ limit fixed in `d956fac` was a second fault.
 3. Set up `77bb5d2` and run, same rules, `workspaces-35`, `labforge-35.db`, `batch35-...`: in this order, the
    shorter labs first: identity-compromise-help-desk, qilin-affiliate-replay, edge-breach-to-ransom, basic-ad, red-team-range,
    telecom-ad-rts.
-   From now on every lab is built twice, not three times, as the owner asked: add `--twice` to run_labs.js. That is
+   From now on every lab is built twice, not three times, as the owner asked: add `--twice --stop-on-fail` to run_labs.js.
+   When the first run fails, the second build is skipped and the script goes on with the next lab at once. The two runs are
    one full round (build, exercise, Prove it, stop, destroy) and one break run on a second build (exercise, Prove it, break,
    Prove it again, stop, destroy). A pass shows "Proven" for the first and "Proven, after the break Not proven" for the second.
 4. For the help-desk destroy of test 30, if they exist: `saved-identity-compromise-help-desk\vagrant-destroy.txt`, and the list of
