@@ -1,0 +1,16 @@
+# Windows test 55: why telecom stopped after ten minutes, and what runs next
+
+Your report had the answer in it: .build.exit held -2 with the time the build began. That is not a left-over. The dashboard asked for
+the lab's state in the second between the first file and the start of the build, found no process and no log, and wrote "failed, -2"
+although nothing was wrong. The test script then gave the lab its ten minutes and stopped it. Telecom itself did nothing wrong, and
+nothing on the computer stopped it. Fixed in `2ca984e`. It can hit any lab, by chance.
+
+1. basic-ad (workspaces-55, on 8c7fc9b): look at its .build.exit now. If the file is not there, the run is fine: let it go on to the
+   end. If it is there with -2 and the time of the start, that run ends by itself for the same reason; it says nothing about basic-ad.
+2. After basic-ad has ended, pass or fail, with 0 machines in vmrun list: telecom-ad-rts on the whole commit `2ca984e`, `--twice
+   --stop-on-fail --build-seconds 14400`, workspaces-56, labforge-56.db, batch56-telecom, pictures as before.
+3. Only if basic-ad ended because of -2, or failed: after telecom, basic-ad again on `2ca984e`, same options, workspaces-57,
+   labforge-57.db, batch57-basic-ad.
+4. As before, tell me about every line "Windows did not answer (...), asking again", with the lines after it.
+
+Only touch labs that these tests made. Report point 1 straight away.
