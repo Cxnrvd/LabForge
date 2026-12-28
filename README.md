@@ -225,11 +225,11 @@ Loaded from `packages/schema/templates/`.
 - `dfir-lab` — Windows 10 with Sysmon, a Splunk server that receives its logs, and Kali, in VMware (~10 GB)
 - `identity-compromise-help-desk` — a help desk password reset in Keycloak that opens a real Windows domain, with Wazuh watching, in VMware (~13 GB)
 - `qilin-affiliate-replay` — VPN login, credential theft, share discovery and mass file changes shaped like a Qilin attack, one Wazuh alert per stage, in VMware (~12 GB)
+- `edge-breach-to-ransom` — weak VPN machine -> Windows domain controller -> file server, with Wazuh watching each stage, in VMware (~12 GB)
 - `wifi-lab` — real `hostapd` AP on passed-through hardware; switch live between open/WEP/WPA2/WPA3/WPS/hidden-SSID/MAC-filter/Enterprise scenarios from the dashboard, with a Wazuh SIEM watching (~11 GB, VMware, three USB Wi-Fi adapters)
 
 Every other template ships as **experimental**: it has not passed the full test yet. The gallery shows an "Experimental" badge on each; building isn't blocked, but a failed or partial result is a finding, not a regression.
 
-- `edge-breach-to-ransom` — weak VPN machine -> Windows domain controller -> file server, with Wazuh watching each stage, in VMware (~12 GB)
 - `basic-ad` — DC + 2 Windows 10 workstations + Kali attacker, with weak accounts to attack, in VMware (~10 GB)
 - `ransomware-intrusion-lab` — Elastic/Kibana SIEM hunt over a synthetic double-extortion intrusion, plus 2 real Windows victims, Docker-only (~10 GB)
 - `red-team-range` — firewall, a web shop with a known hole, a database and a Windows domain, with the connections on the canvas enforced, in VMware (~14 GB)
