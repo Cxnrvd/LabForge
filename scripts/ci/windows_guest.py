@@ -94,6 +94,11 @@ def kali(script: str, timeout: int = 1800) -> subprocess.CompletedProcess[str]:
     return sh("docker", "exec", "-i", KALI, "bash", "-s", input=script, timeout=timeout)
 
 
+def as_the_app(checks: str) -> str:
+    """The app runs the check scripts with sh, and dash is not bash: its echo changes backslashes."""
+    return f"sh <<'END_OF_CHECKS'\n{checks}\nEND_OF_CHECKS\n"
+
+
 def address(container: str) -> str:
     return sh("docker", "inspect", "-f", "{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}", container).stdout.strip()
 

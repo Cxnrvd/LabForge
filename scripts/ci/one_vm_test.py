@@ -12,7 +12,7 @@ import time
 from pathlib import Path
 
 from linux_guest import LinuxGuest
-from windows_guest import NET, play, sh
+from windows_guest import NET, as_the_app, play, sh
 
 from labforge_core.packs.render import parse_verify_output
 from labforge_core.services import generator
@@ -37,7 +37,7 @@ def main(slug: str) -> int:
         return vm.run(script)
 
     def prove() -> list[str]:
-        checks = parse_verify_output(vm.run(made.verify_scripts[host]).stdout)
+        checks = parse_verify_output(vm.run(as_the_app(made.verify_scripts[host])).stdout)
         for c in checks:
             print(c["status"], c["check"], c["detail"])
         return [c["check"] for c in checks if c["status"] != "ok"] if checks else ["no checks ran"]

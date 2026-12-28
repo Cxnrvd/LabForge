@@ -16,7 +16,7 @@ import sys
 import time
 from pathlib import Path
 
-from windows_guest import KALI, Guest, address, kali, make_network, play, sh
+from windows_guest import KALI, Guest, address, as_the_app, kali, make_network, play, sh
 
 from labforge_core.packs.render import parse_verify_output
 from labforge_core.services import generator
@@ -65,7 +65,7 @@ def main() -> int:
         return 1
 
     def prove(show: bool = True) -> list[str]:
-        checks = [c for host, script in made.verify_scripts.items() for c in parse_verify_output(on(host, script).stdout)]
+        checks = [c for host, script in made.verify_scripts.items() for c in parse_verify_output(on(host, as_the_app(script)).stdout)]
         for c in checks if show else []:
             print(c["status"], c["check"], c["detail"])
         return [c["check"] for c in checks if c["status"] != "ok"] if checks else ["no checks ran"]

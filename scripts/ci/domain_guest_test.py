@@ -17,7 +17,7 @@ import re
 import sys
 from pathlib import Path
 
-from windows_guest import Guest, kali, make_network
+from windows_guest import Guest, as_the_app, kali, make_network
 
 from labforge_core.packs.render import parse_verify_output
 from labforge_core.services import generator
@@ -76,7 +76,7 @@ def main() -> int:
 
     # Checks and steps that need only the domain controller.
     computers = [n.config.hostname for n in get_template(SLUG).nodes if "domain-joined" in n.config.roles]
-    checks = parse_verify_output(kali(verify.replace(lab_ip, ip)).stdout)
+    checks = parse_verify_output(kali(as_the_app(verify.replace(lab_ip, ip))).stdout)
     for c in checks:
         if c["check"].startswith("WKS"):
             continue

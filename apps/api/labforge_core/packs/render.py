@@ -551,10 +551,10 @@ lf_check() {
     done
     _ms=$(( ($(lf_now) - _t0) / 1000000 ))
     if [ "$_ok" = 1 ]; then
-        printf 'LFVERIFY\t%s\t%s\tok\t%s\t%s\t%s\n' "$_p" "$_c" "$_ms" "$_try" "$(echo "$_d" | head -c 200 | tr '\t\n' '  ')"
+        printf 'LFVERIFY\t%s\t%s\tok\t%s\t%s\t%s\n' "$_p" "$_c" "$_ms" "$_try" "$(printf '%s\n' "$_d" | head -c 200 | tr '\t\n' '  ')"
     else
         LF_FAILS=$((LF_FAILS + 1))
-        printf 'LFVERIFY\t%s\t%s\tfail\t%s\t%s\t%s\n' "$_p" "$_c" "$_ms" "$_try" "$(echo "$_d" | head -c 200 | tr '\t\n' '  ')"
+        printf 'LFVERIFY\t%s\t%s\tfail\t%s\t%s\t%s\n' "$_p" "$_c" "$_ms" "$_try" "$(printf '%s\n' "$_d" | head -c 200 | tr '\t\n' '  ')"
     fi
 }
 lf_http() {
@@ -584,14 +584,15 @@ lf_tcp() {
 }
 lf_file() {
     [ -e "$1" ] || { echo "$1 missing"; return 1; }
-    if [ -n "$2" ] && ! grep -Eq -- "$2" "$1"; then echo "$1 does not match /$2/"; return 1; fi
+    if [ -n "$2" ] && ! grep -Eq -- "$2" "$1"; then printf '%s\n' "$1 does not match /$2/"; return 1; fi
     echo "$1 ok"
 }
 lf_cmd() {
     _o=$(lf_timeout "$3" sh -c "$1" 2>&1); _rc=$?
-    [ "$_rc" -eq 0 ] || { echo "exit $_rc: $_o"; return 1; }
-    if [ -n "$2" ] && ! echo "$_o" | grep -Eq -- "$2"; then echo "output does not match /$2/: $_o"; return 1; fi
-    echo "$_o"
+    [ "$_rc" -eq 0 ] || { printf '%s\n' "exit $_rc: $_o"; return 1; }
+    # printf, because echo in dash turns "LAB\alice" into a bell character and "lice".
+    if [ -n "$2" ] && ! printf '%s\n' "$_o" | grep -Eq -- "$2"; then printf '%s\n' "output does not match /$2/: $_o"; return 1; fi
+    printf '%s\n' "$_o"
 }
 lf_service() {
     if command -v systemctl >/dev/null 2>&1 && systemctl is-active --quiet "$1" 2>/dev/null; then echo "$1 active"; return 0; fi

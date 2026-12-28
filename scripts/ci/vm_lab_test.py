@@ -21,7 +21,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from linux_guest import LinuxGuest
-from windows_guest import Guest, kali, make_network, play, sh
+from windows_guest import Guest, as_the_app, kali, make_network, play, sh
 
 from labforge_core.packs.render import parse_verify_output
 from labforge_core.services import generator
@@ -119,7 +119,7 @@ def main() -> int:
     def prove(show: bool = True) -> list[str]:
         failed = []
         for host, script in made.verify_scripts.items():
-            checks = parse_verify_output(on(host, script).stdout)
+            checks = parse_verify_output(on(host, as_the_app(script)).stdout)
             for c in [c for c in checks if any(f"on {h}" in c["check"] for h in absent)]:
                 checks.remove(c)
                 print("skipped", host, c["check"]) if show else None
