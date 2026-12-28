@@ -53,6 +53,26 @@ def http(method: str, url: str, body: bytes | None = None, headers: dict[str, st
         return 0, str(exc).encode()
 
 
+TRIES = 20
+WAIT_SECONDS = 15
+
+
+def busy(status: int) -> bool:
+    """No answer, too many requests, or a server error: worth asking again. Anything else is final."""
+    return status == 0 or status == 429 or status >= 500
+
+
+def http_patient(method: str, url: str, body: bytes | None = None, headers: dict[str, str] | None = None, timeout: float = 120):
+    """Like http, but asks again while the server is busy. While Windows installs next to it, the disk
+    can be so slow that Elasticsearch and Kibana give up on a request after 30 seconds."""
+    for attempt in range(1, TRIES + 1):
+        status, answer = http(method, url, body, headers, timeout)
+        if not busy(status) or attempt == TRIES:
+            return status, answer
+        log(f"HTTP {status} from {url}, try {attempt} of {TRIES}: {answer[:200]!r}")
+        time.sleep(WAIT_SECONDS)
+
+
 def wait_for(label: str, check, timeout: float = 900, interval: float = 3) -> None:
     deadline = time.monotonic() + timeout
     last = ""
@@ -139,12 +159,38 @@ def count_docs(index: str) -> int:
     return int(json.loads(body)["count"])
 
 
+def send_bulk(pairs: list[tuple[str, str]]) -> None:
+    """Send (action, document) pairs. Every document has its own id, so sending one again is harmless.
+    Documents that a busy server refused are sent again; one that it can never take ends the load."""
+    for attempt in range(1, TRIES + 1):
+        payload = "".join(f"{action}\n{doc}\n" for action, doc in pairs).encode()
+        status, body = http("POST", f"{ES_URL}/_bulk", payload, {"Content-Type": "application/x-ndjson"}, timeout=300)
+        if status == 200:
+            results = [item["index"] for item in json.loads(body)["items"]]
+            refused = [(pair, res) for pair, res in zip(pairs, results, strict=True) if "error" in res]
+            if not refused:
+                return
+            final = [res for _, res in refused if not busy(res["status"])]
+            reason = json.dumps((final or [refused[0][1]])[0]["error"])[:400]
+            if final:
+                raise SystemExit(f"bulk load failed: {len(final)} documents refused: {reason}")
+            pairs = [pair for pair, _ in refused]
+        else:
+            reason = f"HTTP {status} {body[:400]!r}"
+            if not busy(status):
+                raise SystemExit(f"bulk load failed: {reason}")
+        log(f"  Elasticsearch is busy, {len(pairs)} documents to send again, try {attempt} of {TRIES}: {reason}")
+        if attempt < TRIES:
+            time.sleep(WAIT_SECONDS)
+    raise SystemExit(f"bulk load failed after {TRIES} tries: {reason}")
+
+
 def load_elasticsearch(index: str, meta: dict[str, str], force: bool) -> None:
     template = {
         "index_patterns": [index],
         "template": {"settings": {"number_of_shards": 1, "number_of_replicas": 0}, "mappings": MAPPINGS},
     }
-    status, body = http("PUT", f"{ES_URL}/_index_template/{index}", json.dumps(template).encode(), JSON)
+    status, body = http_patient("PUT", f"{ES_URL}/_index_template/{index}", json.dumps(template).encode(), JSON)
     if status >= 300:
         raise SystemExit(f"index template failed: HTTP {status} {body[:300]!r}")
 
@@ -152,33 +198,23 @@ def load_elasticsearch(index: str, meta: dict[str, str], force: bool) -> None:
     if not force and count_docs(index) == expected:
         log(f"index {index} already holds {expected} documents; nothing to load")
         return
-    http("DELETE", f"{ES_URL}/{index}")
+    http_patient("DELETE", f"{ES_URL}/{index}")
     log(f"loading {expected} documents into {index}")
 
-    batch: list[str] = []
+    batch: list[tuple[str, str]] = []
     sent = 0
-
-    def flush() -> None:
-        nonlocal batch, sent
-        if not batch:
-            return
-        payload = ("\n".join(batch) + "\n").encode()
-        status, body = http("POST", f"{ES_URL}/_bulk", payload, {"Content-Type": "application/x-ndjson"}, timeout=300)
-        if status != 200 or json.loads(body).get("errors"):
-            raise SystemExit(f"bulk load failed: HTTP {status} {body[:500]!r}")
-        sent += len(batch) // 2
-        batch = []
-
     with (DATA_DIR / "events.ndjson").open(encoding="utf-8") as fh:
         for line in fh:
             doc = json.loads(line)
-            batch.append(json.dumps({"index": {"_index": index, "_id": doc["event"]["id"]}}))
-            batch.append(line.rstrip("\n"))
-            if len(batch) >= 8000:
-                flush()
+            batch.append((json.dumps({"index": {"_index": index, "_id": doc["event"]["id"]}}), line.rstrip("\n")))
+            if len(batch) >= 4000:
+                send_bulk(batch)
+                sent += len(batch)
+                batch = []
                 log(f"  {sent}/{expected}")
-    flush()
-    http("POST", f"{ES_URL}/{index}/_refresh")
+    if batch:
+        send_bulk(batch)
+    http_patient("POST", f"{ES_URL}/{index}/_refresh")
     final = count_docs(index)
     if final != expected:
         raise SystemExit(f"expected {expected} documents in {index}, found {final}")
@@ -186,7 +222,7 @@ def load_elasticsearch(index: str, meta: dict[str, str], force: bool) -> None:
 
 
 def kibana_post(path: str, payload: dict, method: str = "POST"):
-    return http(method, f"{KIBANA_URL}{path}", json.dumps(payload).encode(), KBN)
+    return http_patient(method, f"{KIBANA_URL}{path}", json.dumps(payload).encode(), KBN)
 
 
 def load_kibana(index: str, view_id: str, view_title: str, hunts: list[dict]) -> None:

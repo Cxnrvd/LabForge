@@ -14,7 +14,7 @@ from labforge_core.services.template_loader import get_template
 
 ES = "docker.elastic.co/elasticsearch/elasticsearch:8.15.3"
 KIBANA = "docker.elastic.co/kibana/kibana:8.15.3"
-LOG = "labforge/log-replay:a4d32c15deda"
+LOG = "labforge/log-replay:5e45522444bc"
 ANALYST = "labforge/analyst-workstation:a421db77a81f"
 # Kali templates build labforge/kali-attacker (kali-rolling + attacker toolset) rather
 # than pulling the bare image, so the required image is the labforge build.

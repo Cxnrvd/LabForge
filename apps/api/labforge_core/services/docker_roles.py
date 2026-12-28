@@ -1079,7 +1079,7 @@ _ROLES: tuple[DockerRole, ...] = (
             "DATA_DIR": "/data",
         },
         volumes=("scenario-data:/data",),
-        healthcheck=_hc("test -f /tmp/labforge-ready", interval=5, retries=120, start=15),
+        healthcheck=_hc("test -f /tmp/labforge-ready", interval=5, retries=360, start=15),
         depends_on=("elastic", "kibana"),
         verified=True,
         note="Generates the scenario's synthetic logs and loads them into Elasticsearch/Kibana.",

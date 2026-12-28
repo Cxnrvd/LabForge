@@ -9,6 +9,7 @@ on:
     branches: [beta]
     paths:
       - "packages/schema/templates/ransomware-intrusion-lab.json"
+      - "apps/api/labforge_core/docker_roles/log-replay/**"
       - "apps/api/labforge_core/services/windows_oem.py"
       - "apps/api/labforge_core/services/windows_report.py"
       - "scripts/e2e/steps/ransomware-intrusion-lab.json"
