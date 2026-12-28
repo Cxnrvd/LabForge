@@ -36,18 +36,22 @@ def half_done_certificate_authority(ca: str, login: str, password: str) -> bool:
     """Bring the certificate authority into the state of a setup that broke off, and run its task again."""
     def on_ca(command: str) -> str:
         code = base64.b64encode(command.encode("utf-16-le")).decode()
-        done = kali(f"timeout 200 nxc smb {ca} -d labforge.local -u '{login}' -p '{password}' --exec-timeout 150 "
+        done = kali(f"timeout 200 nxc smb {ca} -d labforge.local -u '{login}' -p '{password}' --dcom-timeout 30 --get-output-tries 60 "
                     f"-x 'powershell -NoProfile -EncodedCommand {code}'", timeout=240)
         return done.stdout + done.stderr[-500:]
 
     entry = "CN=Northtel-CA,CN=Enrollment Services,CN=Public Key Services,CN=Services,CN=Configuration,DC=labforge,DC=local"
-    print(on_ca(
+    broken = on_ca(
         "$ProgressPreference='SilentlyContinue'; Stop-Service CertSvc; Remove-Item C:\\Labforge\\ca-ready.flag; "
         f"$e = New-Object System.DirectoryServices.DirectoryEntry('LDAP://DC01.labforge.local/{entry}', 'LABFORGE\\{login}', '{password}'); "
         "$e.DeleteTree(); "
         "schtasks /create /f /tn CaAgain /sc once /st 23:59 /ru SYSTEM /rl HIGHEST "
         "/tr 'powershell -NoProfile -ExecutionPolicy Bypass -File C:\\Labforge\\ca-stage2.ps1'; "
-        "'before: ' + (Get-Service CertSvc).Status + ' ' + (Test-Path C:\\Labforge\\ca-ready.flag); schtasks /run /tn CaAgain"), flush=True)
+        "'before: ' + (Get-Service CertSvc).Status + ' ' + (Test-Path C:\\Labforge\\ca-ready.flag); schtasks /run /tn CaAgain")
+    print(broken, flush=True)
+    if "before: Stopped False" not in broken:
+        print("FAIL the certificate authority could not be broken for this test")
+        return False
     answer = ""
     for _ in range(12):
         time.sleep(30)
