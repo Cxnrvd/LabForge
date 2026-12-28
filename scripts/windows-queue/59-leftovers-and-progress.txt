@@ -1,0 +1,19 @@
+# Windows test 59: look for leftover test labs; basic-ad and telecom have priority
+
+basic-ad (workspaces-59, running) and telecom-ad-rts after it come before everything else. Nothing below may slow them down or touch
+them. No other lab starts until both are finished.
+
+1. List what is still there from earlier tests:
+   a. vmrun list, and which folder each running machine belongs to
+   b. docker ps -a, with the compose project and its working folder (label com.docker.compose.project.working_dir)
+   c. node, python, electron, vagrant and ruby processes started by earlier tests, with start time
+   d. VM folders with a .vmx under C:\LabForge-test other than workspaces-59, with their size, and the free space on C:
+2. What was made by these tests, has its folder under C:\LabForge-test and does not belong to workspaces-59 or its run: stop it and
+   delete that lab the usual way (vagrant destroy, docker compose down for that project). Keep the logs in C:\LabForge-reports.
+3. Leave alone and only list: anything outside C:\LabForge-test, anything you are not sure these tests made, boxes, Docker images and
+   volumes that were there before, and the owner's own machines and settings.
+4. Post: what you found, what you removed, what you left and why, and free space before and after.
+
+At each of your checks, post one line on the running lab: which machine it is at, the time since the start, and any line in build.log
+with "broke off", "running it again", "did not answer" or "error". On a failure, post the evidence at once, and let telecom start as
+file 58 says.
