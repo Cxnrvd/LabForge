@@ -427,10 +427,14 @@ async function pickTemplate(page, slug, name) {
   const search = page.getByRole("textbox", { name: "Search templates" });
   await search.waitFor({ state: "visible", timeout: 30_000 });
   await search.fill(slug);
-  // The card for the right template shows the template name as a heading.
-  const card = page.locator("li", { has: page.getByText(name, { exact: false }) }).first();
+  // The whole name must match: "Red Team Range" is also a part of two other names.
+  const card = page.locator("li", { has: page.getByText(name, { exact: true }) }).first();
   await card.waitFor({ state: "visible", timeout: 20_000 });
   await card.getByRole("button", { name: "Use template" }).click();
+  // Never build another lab than the one that was asked for.
+  await page
+    .getByRole("heading", { name: `Use template: ${name}`, exact: true })
+    .waitFor({ state: "visible", timeout: 20_000 });
 }
 
 async function clickLaunch(page) {
