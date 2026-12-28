@@ -76,15 +76,15 @@ def test_vagrantfile_defines_machines_in_start_order():
 
 
 def test_vagrantfile_without_order_has_no_trigger():
-    assert "trigger.before" not in _vagrant({})
+    assert "seconds before starting" not in _vagrant({})
 
 
 def test_vagrantfile_delay_adds_trigger_only_for_waiters():
     text = _vagrant({"WKS01": ["DC01"]}, wait="delay", delay=45)
-    assert text.count("m.trigger.before :up") == 1
+    assert text.count("seconds before starting") == 1
     assert "sleep 45" in text
     assert text.index("sleep 45") > text.index('config.vm.define "WKS01"')
 
 
 def test_vagrantfile_up_wait_has_no_sleep():
-    assert "trigger.before" not in _vagrant({"WKS01": ["DC01"]}, wait="up")
+    assert "seconds before starting" not in _vagrant({"WKS01": ["DC01"]}, wait="up")

@@ -377,7 +377,7 @@ def test_a_machine_is_started_again_only_after_a_firmware_crash(windows_vmware_t
     if not ruby:
         pytest.skip("needs ruby")
     start = vagrantfile.index("  module LabForgeFirmwareCrash")
-    module = vagrantfile[start:vagrantfile.index("  # Before every script Vagrant asks", start)]
+    module = vagrantfile[start:vagrantfile.index("  # Where VMware runs on top of Hyper-V", start)]
     # No pause between looks: Ruby's sleep(0) returns at once.
     script = tmp_path / "check.rb"
     script.write_text(module + FIRMWARE_CRASH_CHECK, encoding="utf-8")
@@ -388,3 +388,66 @@ def test_a_machine_is_started_again_only_after_a_firmware_crash(windows_vmware_t
     assert lines[0] == "1 0 0 0 0 3 1"
     assert lines[1] == "[true]"
     assert "starting it again (1 of 3)" in lines[2]
+
+
+FROZEN_START_CHECK = r"""
+require "tmpdir"
+class Driver
+  attr_reader :calls
+  def initialize(log) = (@log, @calls = log, [])
+  protected
+  def host_vmx_path = "C:/a.vmx"
+  def vmrun(*command, **_) = (@calls << command; File.write(@log, "Tools: Changing running status: 0 => 1.\n", mode: "a") if @log)
+end
+Ui = Struct.new(:lines) { def detail(t) = lines << t }
+Machine = Struct.new(:name, :provider_name, :id, :provider, :data_dir, :ui)
+def machine(name, log, provider: :vmware_desktop, set_up: false)
+  dir = Dir.mktmpdir
+  path = File.join(dir, "vmware.log")
+  File.write(path, log) if log
+  File.write(File.join(dir, "action_provision"), "1") if set_up
+  Machine.new(name, provider, File.join(dir, "a.vmx"), Struct.new(:driver).new(Driver.new(log && path)), dir, Ui.new([]))
+end
+up = "Tools: Changing running status: 0 => 1.\nGuest: vm3d: 1 monitors active\n"
+gone = up + "Tools: Changing running status: 1 => 0.\n"
+frozen = machine(:a, gone)
+healthy = machine(:b, up)
+back = machine(:c, gone + "Tools: Changing running status: 0 => 1.\n")
+done = machine(:d, gone, set_up: true)
+no_log = machine(:e, nil)
+other = machine(:f, gone, provider: :virtualbox)
+busy = machine(:g, gone)
+all = [frozen, healthy, back, done, no_log, other, busy]
+2.times { all.each { |m| LabForgeFrozenStart.watch(m) } }
+30.times do |i|
+  File.write(File.join(File.dirname(busy.id), "vmware.log"), "Guest: step #{i}\n", mode: "a")
+  File.write(File.join(File.dirname(frozen.id), "vmware.log"), "GuestRpcSendTimedOut: message to toolbox timed out.\n", mode: "a")
+  sleep 0.1
+end
+puts all.map { |m| m.provider.driver.calls.size }.join(" ")
+puts frozen.provider.driver.calls.inspect, frozen.ui.lines
+"""
+
+
+def test_a_first_start_that_froze_is_reset(windows_vmware_topology, tmp_path):
+    # basic-ad, 28 December: on a computer with Hyper-V, WKS01 stopped at the same driver twice.
+    with zipfile.ZipFile(io.BytesIO(generate_zip(windows_vmware_topology))) as zf:
+        vagrantfile = zf.read("Vagrantfile").decode("utf-8")
+    assert "LabForgeFrozenStart.watch(machine)" in vagrantfile
+    ruby = shutil.which("ruby")
+    if not ruby:
+        pytest.skip("needs ruby")
+    start = vagrantfile.index("  module LabForgeFrozenStart")
+    module = vagrantfile[start:vagrantfile.index("  # Before every script Vagrant asks", start)]
+    script = tmp_path / "check.rb"
+    script.write_text(module + FROZEN_START_CHECK, encoding="utf-8")
+    env = {**os.environ, "LABFORGE_WATCH_PAUSE": "0.05", "LABFORGE_FROZEN_AFTER": "1"}
+    out = subprocess.run([ruby, str(script)], env=env, capture_output=True, text=True, timeout=60)
+    assert out.returncode == 0, out.stderr
+    lines = out.stdout.splitlines()
+    assert lines[0] == "1 0 0 0 0 0 0"
+    assert lines[1] == '[["reset", "C:/a.vmx", "hard"]]'
+    assert "froze in its first start" in lines[2] and "(1 of 2)" in lines[2]
+    del env["LABFORGE_FROZEN_AFTER"]
+    out = subprocess.run([ruby, str(script)], env=env, capture_output=True, text=True, timeout=60)
+    assert out.stdout.splitlines()[0] == "0 0 0 0 0 0 0", "off unless asked for"

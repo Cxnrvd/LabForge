@@ -90,6 +90,61 @@ unless defined?(LabForgeWindowsReady)
     end
   end
 
+  # Where VMware runs on top of Hyper-V, a new Windows can also freeze while it loads its drivers in
+  # its first start: VMware Tools go silent, nothing more comes from Windows, and Vagrant would wait
+  # half an hour for nothing. A machine like that is reset. This only looks after machines that were
+  # never set up; once Vagrant has reached one, it is left alone. Off unless LABFORGE_FROZEN_AFTER
+  # says after how many silent seconds (300 is a good value), until it is proven on a real freeze.
+  module LabForgeFrozenStart
+    TRIES = 2
+    # VMware itself writes these while nobody answers. They are no sign of life.
+    NOISE = /GuestRpcSendTimedOut|ToolsTimeSyncRpc|Command \w+\(\d+\) took/
+    @watched = {}
+
+    # The last sign of life in the log if VMware Tools have gone silent after it, else nil.
+    def self.silent_since(machine)
+      log = File.join(File.dirname(machine.id.to_s), "vmware.log")
+      lines = File.open(log, "rb") do |f|
+        f.seek([f.size - 65_536, 0].max)
+        f.read.lines.grep_v(NOISE)
+      end
+      state = lines.grep(/Tools: Changing running status/).last
+      state.to_s.match?(/status: \d => 0/) ? lines.last : nil
+    rescue SystemCallError
+      nil
+    end
+
+    def self.set_up?(machine)
+      File.exist?(File.join(machine.data_dir.to_s, "action_provision"))
+    end
+
+    def self.watch(machine)
+      patience = ENV["LABFORGE_FROZEN_AFTER"].to_i
+      return if patience < 1 || machine.provider_name != :vmware_desktop
+      return if @watched[machine.name] || set_up?(machine)
+      @watched[machine.name] = Thread.new do
+        resets = 0
+        seen = since = nil
+        while resets < TRIES
+          sleep(ENV.fetch("LABFORGE_WATCH_PAUSE", "10").to_f)
+          break if set_up?(machine)
+          begin
+            sign = machine.id && silent_since(machine)
+            now = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+            seen, since = sign, now if sign != seen
+            next if sign.nil? || now - since < patience
+            resets += 1
+            seen = nil
+            machine.ui.detail("Windows froze in its first start (silent for #{(now - since).round} s); resetting the machine (#{resets} of #{TRIES})")
+            machine.provider.driver.send(:vmrun, "reset", machine.provider.driver.send(:host_vmx_path), "hard", retryable: true)
+          rescue StandardError => e
+            machine.ui.detail("could not look after the first start: #{e.class}: #{e.message.to_s.lines.first.to_s.strip[0, 200]}")
+          end
+        end
+      end
+    end
+  end
+
   # Before every script Vagrant asks Windows whether it is restarting, and ends the build if that one
   # question is cut off. It changes nothing in Windows, so asking again is safe.
   module LabForgeAskAgain
@@ -287,6 +342,11 @@ Vagrant.configure("2") do |config|
       t.ruby do |env, machine|
         sleep {{ n.start_delay_seconds }}
       end
+    end
+{% endif %}
+{% if n.is_windows and vagrant_provider == "vmware_desktop" %}
+    m.trigger.before :up do |t|
+      t.ruby { |_env, machine| LabForgeFrozenStart.watch(machine) }
     end
 {% endif %}
     # Provisioners are uploaded over SSH/WinRM, so the shared folder is not
