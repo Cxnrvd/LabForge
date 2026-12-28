@@ -1,0 +1,17 @@
+# Windows test 57: basic-ad moves to a new commit; one read-only question about restarts
+
+Your logs answered it. One correction to the reading: the rename restart was over. The setup script ran as DC01\vagrant, and that name
+exists only after that restart. So Windows restarted a second time, during the role installation, and nothing of ours had asked for it
+there. `45b5df5` notices that: it waits for the machine and runs the setup script again. A script that fails by itself still ends the build.
+
+1. basic-ad after telecom (point 3 of file 55) runs on the whole commit `45b5df5` instead of `2ca984e`. Everything else stays: --twice
+   --stop-on-fail --build-seconds 14400, workspaces-57, labforge-57.db, batch57-basic-ad. If it has already started, less than 30
+   minutes ago, stop it, destroy that lab and start it again on `45b5df5` with workspaces-58, labforge-58.db and batch58-basic-ad.
+2. telecom goes on as it is, on `2ca984e`. Do not stop it.
+3. Who asked for the second restart? Telecom's DC01 is the same Windows, and running. Once its build is past DC01, read from its System
+   event log, read-only: the last ten events with Id 1074, 6005, 6006 or 6008, each with time, process and reason, and the last 15
+   lines of C:\Windows\WindowsUpdate.log or the Setup log if they name a restart. Do not change anything in the machine.
+4. In both labs, tell me about these lines in build.log, with the lines after them: "The setup script broke off", "Windows restarted
+   during the setup script", "had got to its end", "Windows did not answer".
+
+Only touch labs that these tests made.
