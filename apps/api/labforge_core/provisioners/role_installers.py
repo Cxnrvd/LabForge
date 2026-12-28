@@ -2535,7 +2535,19 @@ try {
     # Right after a start the connection to the domain controller can still break, and that would leave
     # the setup below half done.
     if ((Get-Date) - (Get-CimInstance Win32_OperatingSystem).LastBootUpTime -lt (New-TimeSpan -Seconds 90)) { throw "Windows has only just started" }
-    if (-not (Test-ComputerSecureChannel)) { throw "no working connection to the domain yet" }
+    # If the domain controller did not answer while Windows started, Windows keeps the failed connection for
+    # up to half an hour. So ask for a new one instead of waiting for it.
+    if (-not (Test-ComputerSecureChannel)) {
+        Write-Host "[!] ca-stage2: no working connection to the domain; asking for a new one"
+        nltest /sc_reset:labforge.local | Out-String | Write-Host
+        if (-not (Test-ComputerSecureChannel)) {
+            Restart-Service Netlogon -Force
+            Start-Sleep -Seconds 10
+            nltest /sc_reset:labforge.local | Out-String | Write-Host
+        }
+        if (-not (Test-ComputerSecureChannel)) { throw "no working connection to the domain yet" }
+        Write-Host "[+] ca-stage2: connected to the domain again"
+    }
     function Get-Entry([string]$Dn) {
         $e = New-Object System.DirectoryServices.DirectoryEntry("LDAP://$dcName/$Dn", $admin, $pw); $e.RefreshCache(); return $e
     }

@@ -64,6 +64,43 @@ def test_a_short_network_fault_does_not_end_the_build():
         assert 'Acquire::Retries "8";' in script
 
 
+def _downloads(tmp_path, body: str, apt: str) -> subprocess.CompletedProcess:
+    """Run the download functions of a real script with a made up apt-get and curl."""
+    script = next(text for name, text in _artifacts().provisioner_scripts.items() if "ap-target" in name)
+    functions = script[script.index("apt-get() {"):script.index("# Hostname")].replace("/run/labforge-no-network", str(tmp_path / "gone"))
+    for name, text in (("apt-get", apt), ("curl", 'echo "$@"'), ("sleep", "exit 0")):
+        (tmp_path / name).write_text(f"#!/bin/bash\n{text}\n")
+        (tmp_path / name).chmod(0o755)
+    return subprocess.run(["bash", "-c", f"set -e\n{functions}\n{body}"], capture_output=True, text=True,
+                          env={"PATH": f"{tmp_path}:/usr/bin:/bin", "N": str(tmp_path / "n")}, timeout=60)
+
+
+def test_apt_starts_again_only_when_the_network_was_the_problem(tmp_path):
+    count = 'echo x >> "$N"; tries=$(wc -l < "$N"); '
+    refused = count + '[ "$tries" -ge 4 ] && exit 0; echo "E: Failed to fetch http://x connect (111: Connection refused)" >&2; exit 100'
+    done = _downloads(tmp_path, "apt-get install -y iw; echo installed", refused)
+    assert done.returncode == 0 and "installed" in done.stdout
+    assert (tmp_path / "n").read_text().count("x") == 4
+
+    (tmp_path / "n").unlink()
+    done = _downloads(tmp_path, "apt-get install -y nosuch; echo installed", count + 'echo "E: Unable to locate package nosuch" >&2; exit 100')
+    assert done.returncode == 100 and "installed" not in done.stdout
+    assert (tmp_path / "n").read_text().count("x") == 1
+
+    (tmp_path / "n").unlink()
+    gone = count + 'echo "E: Failed to fetch http://x" >&2; exit 100'
+    done = _downloads(tmp_path, "apt-get install -y iw || true; apt-get install -y iw", gone)
+    assert done.returncode == 100
+    assert (tmp_path / "n").read_text().count("x") == 11
+
+
+def test_only_internet_addresses_are_tried_again(tmp_path):
+    done = _downloads(tmp_path, "curl -s https://example.com/a; curl -s https://localhost:55000/; curl -s http://fw01/", "exit 0")
+    far, near, lab = done.stdout.splitlines()
+    assert "--retry-connrefused" in far
+    assert near == "-s https://localhost:55000/" and lab == "-s http://fw01/"
+
+
 def test_one_unknown_package_does_not_stop_the_kali_adapter_setup():
     script = _artifacts().provisioner_scripts["provision_kali-wifi.sh"]
     assert "firmware-mediatek" in script

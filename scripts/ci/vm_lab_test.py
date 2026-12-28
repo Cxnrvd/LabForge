@@ -34,7 +34,7 @@ REPO = Path(__file__).resolve().parents[2]
 ISO = "https://go.microsoft.com/fwlink/p/?linkid=2195167&clcid=0x409&culture=en-us&country=us"  # Windows Server 2019, trial
 
 
-def half_done_certificate_authority(ca: str, login: str, password: str) -> bool:
+def half_done_certificate_authority(ca: str, dc: str, login: str, password: str) -> bool:
     """Bring the certificate authority into the state of a setup that broke off, and run its task again."""
     def on_ca(command: str) -> str:
         code = base64.b64encode(command.encode("utf-16-le")).decode()
@@ -47,6 +47,10 @@ def half_done_certificate_authority(ca: str, login: str, password: str) -> bool:
         "$ProgressPreference='SilentlyContinue'; Stop-Service CertSvc; Remove-Item C:\\Labforge\\ca-ready.flag; "
         f"$e = New-Object System.DirectoryServices.DirectoryEntry('LDAP://DC01.labforge.local/{entry}', 'LABFORGE\\{login}', '{password}'); "
         "$e.DeleteTree(); "
+        # The domain controller is out of reach while Windows looks for it, as after an unlucky start.
+        f"New-NetFirewallRule -Name NoDc -DisplayName NoDc -Direction Outbound -RemoteAddress {dc} -Action Block | Out-Null; "
+        "Restart-Service Netlogon -Force; Start-Sleep 30; 'connection without it: ' + (Test-ComputerSecureChannel); "
+        "Remove-NetFirewallRule -Name NoDc; Start-Sleep 5; 'connection after it is back: ' + (Test-ComputerSecureChannel); "
         "schtasks /create /f /tn CaAgain /sc once /st 23:59 /ru SYSTEM /rl HIGHEST "
         "/tr 'powershell -NoProfile -ExecutionPolicy Bypass -File C:\\Labforge\\ca-stage2.ps1'; "
         "'before: ' + (Get-Service CertSvc).Status + ' ' + (Test-Path C:\\Labforge\\ca-ready.flag); schtasks /run /tn CaAgain")
@@ -190,7 +194,7 @@ def main() -> int:
     # Last, because the new authority has a new key and the lab is not used after this.
     admin = nodes[dc].credentials
     for h in joined if args.all_windows else []:
-        if "certificate-authority" in nodes[h].roles and not half_done_certificate_authority(nodes[h].ip, admin.username, admin.password):
+        if "certificate-authority" in nodes[h].roles and not half_done_certificate_authority(nodes[h].ip, nodes[dc].ip, admin.username, admin.password):
             failed.append("a half done certificate authority was not set up again")
     print("failed:", failed)
     return 1 if failed else 0

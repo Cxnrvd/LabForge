@@ -13,6 +13,44 @@ echo "[$(date -Is)] === LabForge provisioner start for {{ node.config.hostname }
 # A mirror that refuses for a moment must not end the build: apt waits longer before each new try.
 [ -d /etc/apt/apt.conf.d ] && echo 'Acquire::Retries "8";' > /etc/apt/apt.conf.d/80labforge-retries
 
+# Those tries can be over within a minute, and a refused connection can last longer. So the steps below
+# use these functions: apt-get starts again as long as the last error was the network, and curl and wget
+# try again for addresses on the internet. The first apt-get that still fails ends the waiting for all.
+apt-get() {
+    local err rc try
+    err=$(mktemp)
+    for try in 1 2 3 4 5 6 7 8 9 10; do
+        rc=0
+        command apt-get "$@" 2>"$err" || rc=$?
+        cat "$err" >&2
+        if ! grep -qE 'Failed to fetch|Unable to connect|Temporary failure resolving' "$err" || [ -e /run/labforge-no-network ]; then
+            rm -f "$err"
+            return "$rc"
+        fi
+        echo "[!] a download was refused, try $try of 10; again in 20 seconds"
+        sleep 20
+    done
+    rm -f "$err"
+    touch /run/labforge-no-network
+    return "$rc"
+}
+on_the_internet() {
+    local a
+    for a in "$@"; do
+        case "$a" in
+            https://localhost*|https://127.*|https://10.*|https://192.168.*|https://172.*) ;;
+            https://*.*) return 0 ;;
+        esac
+    done
+    return 1
+}
+curl() {
+    if on_the_internet "$@"; then command curl --retry 12 --retry-delay 15 --retry-connrefused "$@"; else command curl "$@"; fi
+}
+wget() {
+    if on_the_internet "$@"; then command wget --tries=12 --waitretry=15 --retry-connrefused "$@"; else command wget "$@"; fi
+}
+
 # Hostname — Vagrant already sets this from config.vm.hostname, but we keep a
 # fallback so the script works outside Vagrant too.
 hostnamectl set-hostname {{ node.config.hostname | bash_q }} 2>/dev/null || true

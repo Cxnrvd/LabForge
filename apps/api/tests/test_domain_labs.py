@@ -217,3 +217,9 @@ def test_a_half_finished_certificate_authority_is_set_up_again():
              'Children.Add("CN=NorthtelPartner"']
     places = [script.index(s) for s in steps]
     assert places == sorted(places)
+
+
+def test_the_certificate_server_asks_for_a_new_domain_connection():
+    # Windows keeps a failed connection for up to half an hour, longer than kali waits.
+    script = role_installers.WINDOWS_INSTALLERS["certificate-authority"].script
+    assert script.index("nltest /sc_reset:labforge.local") < script.index('throw "no working connection to the domain yet"')
