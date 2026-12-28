@@ -31,7 +31,7 @@
     {
       "title": "Use the VPN machine as a bridge to the domain controller",
       "on_node": "affiliate",
-      "command": "pkill -f '[1]27.0.0.1:1080'; sshpass -p admin ssh -f -N -D 127.0.0.1:1080 -E /tmp/tunnel.log -o ExitOnForwardFailure=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=VERBOSE admin@vpn-edge </dev/null >/dev/null 2>&1; echo tunnel: exit $?; sleep 2; proxychains4 -q -f /etc/proxychains-lab.conf nxc smb lab-dc -d labforge.local -u svc-vpn -p 'VpnBind!2024' | tee /tmp/dc.txt; tail -4 /tmp/tunnel.log",
+      "command": "pkill -f '[1]27.0.0.1:1080'; rm -f /tmp/tunnel.log; setsid sshpass -p admin ssh -N -D 127.0.0.1:1080 -E /tmp/tunnel.log -o ExitOnForwardFailure=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=VERBOSE admin@vpn-edge </dev/null >/dev/null 2>&1 & for i in $(seq 60); do bash -c '</dev/tcp/127.0.0.1/1080' 2>/dev/null && echo tunnel: open && break; sleep 0.5; done; proxychains4 -q -f /etc/proxychains-lab.conf nxc smb lab-dc -d labforge.local -u svc-vpn -p 'VpnBind!2024' | tee /tmp/dc.txt; tail -4 /tmp/tunnel.log",
       "verify": {
         "kind": "exec",
         "on_node": "affiliate",
