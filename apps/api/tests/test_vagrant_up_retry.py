@@ -163,3 +163,53 @@ def test_recover_hosts_are_provisioned_after_a_clean_up():
 
     assert rc == 0
     assert provisioned == [["vagrant", "provision", "ap-second", "--provision-with", "usb-radio-recover"]]
+
+
+FROZEN = ["==> WKS01: Waiting for machine to boot. This may take a few minutes...\n",
+          "    WKS01: WinRM transport: plaintext\n",
+          "Timed out while waiting for the machine to boot. This means that\n"]
+
+
+def _frozen_build(responses, base=None):
+    ups, others = [], []
+
+    def fake_popen(argv, **kw):
+        ups.append(argv)
+        return responses.pop(0)
+
+    rc = _run_script(build_runner._vagrant_up_argv(base)[2], fake_popen, others.append)
+    return rc, ups, others
+
+
+def test_a_machine_that_froze_in_its_first_start_is_made_again_and_the_others_follow(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    done = tmp_path / ".vagrant" / "machines" / "DC01" / "vmware_desktop"
+    done.mkdir(parents=True)
+    (done / "action_provision").write_text("1.5:x")
+    base = ["vagrant", "up", "--provider", "vmware_desktop", "--no-parallel"]
+    rc, ups, others = _frozen_build([_FakeProc(FROZEN, 1), _FakeProc([], 0), _FakeProc([], 0)], base)
+    assert rc == 0
+    assert others == [["vagrant", "destroy", "-f", "WKS01"]]
+    assert ups == [base, ["vagrant", "up", "--provider", "vmware_desktop", "WKS01"], base]
+
+
+def test_a_machine_that_was_ever_set_up_is_never_deleted(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    done = tmp_path / ".vagrant" / "machines" / "WKS01" / "vmware_desktop"
+    done.mkdir(parents=True)
+    (done / "action_provision").write_text("1.5:x")
+    assert _frozen_build([_FakeProc(FROZEN, 1)]) == (1, [["vagrant", "up"]], [])
+
+
+def test_a_machine_that_freezes_twice_fails_the_build(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    rc, ups, others = _frozen_build([_FakeProc(FROZEN, 1), _FakeProc(FROZEN, 1)])
+    assert rc == 1 and len(ups) == 2 and len(others) == 1
+
+
+def test_a_machine_made_again_can_still_hit_the_known_flake(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    lost = ["==> WKS01: Machine booted and ready!\n", "The machine is not yet ready for SSH.\n"]
+    rc, ups, _ = _frozen_build([_FakeProc(FROZEN, 1), _FakeProc(lost, 1), _FakeProc([], 0), _FakeProc([], 0)])
+    assert rc == 0
+    assert ups[2] == ["vagrant", "up", "WKS01", "--provision"]

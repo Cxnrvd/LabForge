@@ -1759,6 +1759,13 @@ _VAGRANT_UP_FLAKE_SIGNATURE = "SSH connection was unexpectedly closed"
 # a plain `up` would skip its script. It has to be asked for.
 _VAGRANT_UP_NOT_READY = "not yet ready for SSH"
 
+# A new Windows machine can freeze while it loads its drivers in its very first start (seen on a
+# computer where VMware runs on top of Hyper-V: no heartbeat, no disk activity, until Vagrant gave
+# up after 30 minutes). Waiting longer does not help. Vagrant writes ``action_provision`` as soon as
+# a machine has answered once; without that file nothing was ever set up in it, so it is safe to
+# delete that one machine and make it again. A machine that has the file is never deleted.
+_VAGRANT_UP_NEVER_STARTED = "Timed out while waiting for the machine to boot"
+
 # VirtualBox's provider has been default-serial on `vagrant up` for years, but
 # other providers (VMware, libvirt) default to parallel, and a parallel up
 # across a lab that mixes a Linux `vagrant ssh` probe (SSH-cache warmup) with
@@ -1774,8 +1781,9 @@ def _vagrant_up_argv(base_argv: list[str] | None = None, recover_hosts: list[str
 
     Runs ``base_argv`` (default ``["vagrant", "up"]`` — pass e.g.
     ``["vagrant", "up", "--provider", provider]`` for a first-time build),
-    watches its output for ``_VAGRANT_UP_FLAKE_SIGNATURE`` and
-    ``_VAGRANT_UP_NOT_READY``, and if one is seen in a failed run, retries
+    watches its output for ``_VAGRANT_UP_FLAKE_SIGNATURE``,
+    ``_VAGRANT_UP_NOT_READY`` and ``_VAGRANT_UP_NEVER_STARTED`` (that machine is
+    made again first, once), and if one is seen in a failed run, retries
     ``vagrant up <host>`` for the specific machine that flaked (identified
     from the last ``==> <host>:`` line before the error) up to twice before
     giving up on it. Then ``base_argv`` runs again, for the machines that the
@@ -1786,20 +1794,35 @@ def _vagrant_up_argv(base_argv: list[str] | None = None, recover_hosts: list[str
     """
     base_argv = base_argv or ["vagrant", "up"]
     script = f'''
-import os, re, subprocess, sys, time
+import glob, os, re, subprocess, sys, time
 
 FLAKE = {_VAGRANT_UP_FLAKE_SIGNATURE!r}
 NOT_READY = {_VAGRANT_UP_NOT_READY!r}
+NEVER_STARTED = {_VAGRANT_UP_NEVER_STARTED!r}
 WAIT = float(os.environ.get("LABFORGE_VAGRANT_WAIT", "20"))
 base_argv = {base_argv!r}
 recover = {(recover_hosts or [])!r}
+provider = base_argv[base_argv.index("--provider"):][:2] if "--provider" in base_argv else []
 HOST_RE = re.compile(r"==>\\s+([A-Za-z0-9][A-Za-z0-9._-]*):")
+
+def was_set_up(host):
+    return bool(glob.glob(os.path.join(".vagrant", "machines", host, "*", "action_provision")))
+
+def make_again(host):
+    print(f"[labforge] {{host}} froze in its first start and was never set up; "
+          f"deleting it and making it again", flush=True)
+    if subprocess.call(["vagrant", "destroy", "-f", host]) != 0:
+        return False
+    rc, again = run(["vagrant", "up", *provider, host])
+    if rc != 0 and again.get(host) is not None:
+        return retry(host, again[host])
+    return rc == 0
 
 def run(argv):
     proc = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                              text=True, bufsize=1)
     last_host = None
-    flaked = {{}}  # host -> what `vagrant up <host>` needs besides
+    flaked = {{}}  # host -> what `vagrant up <host>` needs besides, None: make it again
     for line in proc.stdout:
         sys.stdout.write(line)
         sys.stdout.flush()
@@ -1810,6 +1833,8 @@ def run(argv):
             flaked.setdefault(last_host, [])
         if NOT_READY in line and last_host:
             flaked[last_host] = ["--provision"]
+        if NEVER_STARTED in line and last_host and not was_set_up(last_host):
+            flaked[last_host] = None
     return proc.wait(), flaked
 
 def retry(host, extra):
@@ -1820,6 +1845,8 @@ def retry(host, extra):
         rc, again = run(["vagrant", "up", host, *extra])
         if rc == 0:
             return True
+        if again.get(host, extra) is None:
+            return False
         extra = again.get(host, extra)
     return False
 
@@ -1827,7 +1854,7 @@ rc, flaked = run(base_argv)
 tried = set()
 while rc != 0 and set(flaked) - tried:
     tried |= set(flaked)
-    if not all([retry(host, extra) for host, extra in flaked.items()]):
+    if not all([make_again(host) if extra is None else retry(host, extra) for host, extra in flaked.items()]):
         break
     print("[labforge] going on with the other machines", flush=True)
     rc, flaked = run(base_argv)
