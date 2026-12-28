@@ -138,11 +138,14 @@ def _force_half_made(lab_id: int, stop_event: threading.Event) -> dict:
     The dashboard sits in state "created" for a while before compose brings
     it up, so a PUT into the indexer during that window leaves exactly the
     half-made shape (.kibana_1 exists, no .kibana alias) that the fix is
-    meant to repair. Deterministic, no log-line race.
+    meant to repair. That window can be under a second long, so if the
+    dashboard has started by then it is paused until the PUT is through and
+    goes on afterwards. A 200 also proves that the dashboard had not made
+    the index itself: it would be a 400 then.
     """
     result = {
         "put_status": None,
-        "put_landed_while_dashboard_created": False,
+        "put_landed_before_dashboard_ran": False,
         "dashboard_name": None,
         "indexer_name": None,
         "dashboard_state_at_put": None,
@@ -165,7 +168,7 @@ def _force_half_made(lab_id: int, stop_event: threading.Event) -> dict:
 
     cmd = [
         "docker", "exec", result["indexer_name"],
-        "curl", "-sk", "-m", "10", "-o", "/dev/null",
+        "curl", "-sk", "-m", "3", "-o", "/dev/null",
         "-w", "%{http_code}",
         "-u", f"{user}:{pwd}",
         "-X", "PUT",
@@ -173,24 +176,31 @@ def _force_half_made(lab_id: int, stop_event: threading.Event) -> dict:
         "-H", "Content-Type: application/json",
         "-d", '{"settings":{"number_of_replicas":0}}',
     ]
-    while time.monotonic() < deadline and not stop_event.is_set():
-        try:
-            out = subprocess.run(cmd, capture_output=True, text=True, timeout=20)
-        except subprocess.TimeoutExpired:
-            time.sleep(0.5)
-            continue
-        code = (out.stdout or "").strip()
-        if code == "200":
-            state = _dashboard_state(result["dashboard_name"])
-            result["put_status"] = 200
-            result["dashboard_state_at_put"] = state
-            result["put_landed_while_dashboard_created"] = state == "created"
-            print(
-                f"[test] PUT .kibana_1 -> 200 while dashboard state="
-                f"{state!r}", flush=True,
-            )
-            return result
-        time.sleep(0.5)
+    dashboard = result["dashboard_name"]
+    try:
+        while time.monotonic() < deadline and not stop_event.is_set():
+            if _dashboard_state(dashboard) == "running":
+                subprocess.run(["docker", "pause", dashboard], capture_output=True, timeout=20)
+            state = _dashboard_state(dashboard)
+            try:
+                out = subprocess.run(cmd, capture_output=True, text=True, timeout=20)
+            except subprocess.TimeoutExpired:
+                continue
+            code = (out.stdout or "").strip()
+            if code == "200":
+                result["put_status"] = 200
+                result["dashboard_state_at_put"] = state
+                result["put_landed_before_dashboard_ran"] = state in ("created", "paused")
+                print(f"[test] PUT .kibana_1 -> 200 while dashboard state={state!r}", flush=True)
+                return result
+            if code == "400":
+                result["put_status"] = 400
+                result["err"] = "the dashboard had already made .kibana_1"
+                return result
+            time.sleep(0.2)
+    finally:
+        if _dashboard_state(dashboard) == "paused":
+            subprocess.run(["docker", "unpause", dashboard], capture_output=True, timeout=20)
 
     result["err"] = "PUT .kibana_1 never returned 200 before the deadline"
     return result
@@ -344,7 +354,7 @@ def _run_case(mode: str) -> int:
             recovery_fired = RECOVERY_MARKER in logs
             put_status = watcher_result.get("put_status")
             put_in_window = watcher_result.get(
-                "put_landed_while_dashboard_created", False,
+                "put_landed_before_dashboard_ran", False,
             )
             verdict = {
                 "mode": mode, "lab_id": lab_id,
@@ -352,11 +362,12 @@ def _run_case(mode: str) -> int:
                 "last_status": last_status,
                 "statuses_seen": lab_statuses,
                 "put_status": put_status,
-                "put_landed_while_dashboard_created": put_in_window,
+                "put_landed_before_dashboard_ran": put_in_window,
                 "dashboard_state_at_put": watcher_result.get(
                     "dashboard_state_at_put",
                 ),
                 "recovery_line_in_dashboard_log": recovery_fired,
+                "test_error": watcher_result.get("err"),
                 "container_RestartCount": restart_count,
             }
             print("[test] verdict=" + json.dumps(verdict), flush=True)
