@@ -449,9 +449,12 @@ def _boxes_from_dir() -> dict[str, str]:
     for box_dir in root.iterdir():
         name = box_dir.name.replace("-VAGRANTSLASH-", "/")
         for version in box_dir.iterdir() if box_dir.is_dir() else []:
-            for provider in version.iterdir() if version.is_dir() else []:
-                if provider.is_dir():
-                    found.setdefault(name, set()).add(provider.name)
+            for folder in version.iterdir() if version.is_dir() else []:
+                if not folder.is_dir():
+                    continue
+                # Vagrant 2.4 puts the provider one level deeper, below the processor type (amd64).
+                deeper = [d for d in folder.iterdir() if (d / "metadata.json").is_file()]
+                found.setdefault(name, set()).update(d.name for d in deeper or [folder])
     return {name: ",".join(sorted(p)) for name, p in found.items()}
 
 

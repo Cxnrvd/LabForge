@@ -27,6 +27,7 @@ import shutil
 import socket
 import subprocess
 import sys
+import threading
 import time
 from collections.abc import Iterable
 from ipaddress import ip_address, ip_network
@@ -420,6 +421,7 @@ def hypervisor_present() -> bool | None:
 # looking at it deciding whether to build. None of this changes second to second.
 _VM_STATUS_TTL = 20.0
 _vm_status_cache: tuple[float, dict[str, object]] | None = None
+_vm_status_lock = threading.Lock()
 
 
 def reset_vm_status_cache() -> None:
@@ -431,12 +433,15 @@ def reset_vm_status_cache() -> None:
 def vm_runtime_status() -> dict[str, object]:
     """Everything the preflight reports about VM support, cached for a few seconds. Never raises."""
     global _vm_status_cache
-    now = time.monotonic()
-    if _vm_status_cache is not None and now - _vm_status_cache[0] < _VM_STATUS_TTL:
-        return dict(_vm_status_cache[1])
-    result = _vm_runtime_status_uncached()
-    _vm_status_cache = (now, result)
-    return dict(result)
+    # One probe at a time: the pages ask often, and Vagrant answers more slowly the more of them run.
+    # Whoever waited gets the answer that came in meanwhile.
+    with _vm_status_lock:
+        if _vm_status_cache is not None and time.monotonic() - _vm_status_cache[0] < _VM_STATUS_TTL:
+            return dict(_vm_status_cache[1])
+        result = _vm_runtime_status_uncached()
+        # The time after the probe: a probe slower than the TTL would otherwise be old at once.
+        _vm_status_cache = (time.monotonic(), result)
+        return dict(result)
 
 
 def _vm_runtime_status_uncached() -> dict[str, object]:

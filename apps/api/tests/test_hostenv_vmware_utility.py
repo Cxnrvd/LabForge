@@ -1,4 +1,6 @@
 import subprocess
+import threading
+import time
 
 import pytest
 from labforge_schema import Provider
@@ -70,3 +72,25 @@ def test_a_plugin_that_is_not_in_the_list_is_still_missing(monkeypatch) -> None:
     status = hostenv._vm_runtime_status_uncached()
     problem = hostenv.provider_problem(Provider.VMWARE, status)
     assert problem is not None and problem[0] == "vmware_plugin_missing"
+
+
+def test_many_questions_at_once_start_one_probe(monkeypatch) -> None:
+    probes = []
+
+    def slow_probe():
+        probes.append(1)
+        time.sleep(0.3)
+        return {"vagrant_version": "2.4.9"}
+
+    monkeypatch.setattr(hostenv, "_vm_runtime_status_uncached", slow_probe)
+    monkeypatch.setattr(hostenv, "_VM_STATUS_TTL", 0.2)  # shorter than the probe itself
+    hostenv.reset_vm_status_cache()
+    answers = []
+    threads = [threading.Thread(target=lambda: answers.append(hostenv.vm_runtime_status())) for _ in range(6)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    hostenv.reset_vm_status_cache()
+    assert len(probes) == 1
+    assert answers == [{"vagrant_version": "2.4.9"}] * 6

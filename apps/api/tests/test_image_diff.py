@@ -221,3 +221,19 @@ def test_every_listed_image_has_a_unique_id(local):
     boxes = [e for e in entries if e["id"].startswith("box:")]
     assert boxes and {e["kind"] for e in boxes} == {"vagrant-box"}
     assert not any(s.id.startswith(("box:", "vm:")) for s in images.catalog().values())
+
+
+def test_boxes_read_from_the_folder_with_and_without_a_processor_type(monkeypatch, tmp_path):
+    boxes = tmp_path / "boxes"
+    for path in (
+        "bento-VAGRANTSLASH-debian-12/202309.08.0/virtualbox",
+        "bento-VAGRANTSLASH-debian-12/202510.26.0/amd64/vmware_desktop",
+        "kalilinux-VAGRANTSLASH-rolling/2026.2.0/amd64/vmware_desktop",
+    ):
+        (boxes / path).mkdir(parents=True)
+        (boxes / path / "metadata.json").write_text("{}")
+    monkeypatch.setenv("VAGRANT_HOME", str(tmp_path))
+    assert images._boxes_from_dir() == {
+        "bento/debian-12": "virtualbox,vmware_desktop",
+        "kalilinux/rolling": "vmware_desktop",
+    }
