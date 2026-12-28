@@ -1,0 +1,13 @@
+# Windows test 44: telecom-ad-rts once more, after red-team-range
+
+Your look settled it. The setup of the certificate authority broke off right after CA01's restart (NETLOGON 5719 at 13:53:31).
+It left the settings of Northtel-CA behind, so every later run took it for installed. `dfd2c26` waits for a working connection
+to the domain first, and it removes a half done setup and starts again.
+
+1. Nothing changes for the labs before it: edge-breach-to-ransom and basic-ad on `607e410`, then red-team-range on `42627ba`.
+2. After red-team-range, with 0 machines in vmrun list: check out the whole commit `dfd2c26`, normal setup, and run telecom-ad-rts with
+   `--twice --stop-on-fail --build-seconds 14400`, `workspaces-44`, `labforge-44.db`, `batch44-telecom`, other rules as in 35.
+   A script that waits for the process id of q42-run.ps1 is enough.
+3. That lab leaves only about 700 MB of memory free here, so nothing else may run beside it. If you can still get CA01's whole
+   ca-stage2.log of test 41 (first 80 lines are enough), post them. If the lab is gone already, skip this.
+4. Test 33 comes after that, on `dfd2c26`.
