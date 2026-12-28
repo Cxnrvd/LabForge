@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import subprocess
+import threading
+import time
 
 import pytest
 from fastapi import FastAPI
@@ -237,3 +239,22 @@ def test_boxes_read_from_the_folder_with_and_without_a_processor_type(monkeypatc
         "bento/debian-12": "virtualbox,vmware_desktop",
         "kalilinux/rolling": "vmware_desktop",
     }
+
+
+def test_the_first_answer_is_worked_out_once_for_everyone(monkeypatch):
+    monkeypatch.setattr(images, "_CACHE", {})
+    made = []
+
+    def slow():
+        made.append(1)
+        time.sleep(0.2)
+        return "boxes"
+
+    answers = []
+    threads = [threading.Thread(target=lambda: answers.append(images._cached("first", 60, slow))) for _ in range(6)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert made == [1]
+    assert answers == ["boxes"] * 6

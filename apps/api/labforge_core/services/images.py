@@ -73,16 +73,22 @@ BASE_PASSWORD = "LabForge!2026"
 _CACHE: dict[str, tuple[float, Any]] = {}
 
 
+_FIRST_LOCKS: dict[str, threading.Lock] = {}
+
+
 def _cached(key: str, ttl: float, make):
     """Time based cache, stale while revalidate: an expired value is returned at once and refreshed
     in the background, so a slow Docker call (copying a big disk keeps the engine busy) never makes
-    a page wait or the proxy time out. Only the very first call computes inline."""
+    a page wait or the proxy time out. Only the very first call computes inline, once: whoever asks
+    meanwhile waits for that answer, because many slow commands at the same time all time out."""
     now = time.monotonic()
     hit = _CACHE.get(key)
     if hit is None:
-        value = make()
-        _CACHE[key] = (now, value)
-        return value
+        with _FIRST_LOCKS.setdefault(key, threading.Lock()):
+            hit = _CACHE.get(key)
+            if hit is None:
+                hit = _CACHE[key] = (time.monotonic(), make())
+        return hit[1]
     if now - hit[0] >= ttl and key not in _REFRESHING:
         _REFRESHING.add(key)
 
