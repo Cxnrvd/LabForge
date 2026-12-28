@@ -207,3 +207,13 @@ def test_certificate_authority_setup_can_run_again():
     assert look < create < end_of_create < rights
     # PowerShell reads "$t.Options" as a directory attribute that does not exist.
     assert "$t.Options" not in script and "$t.ObjectSecurity" not in script
+
+
+def test_a_half_finished_certificate_authority_is_set_up_again():
+    """28 December: the setup broke off right after a restart, and every later run took it for finished."""
+    script = generator.generate_artifacts(get_template("telecom-ad-rts")).provisioner_scripts["provision_ca01.ps1"]
+    steps = ["Test-ComputerSecureChannel", "CN=Enrollment Services,$pks", "if (-not $listed)",
+             "Uninstall-AdcsCertificationAuthority -Force", "Install-AdcsCertificationAuthority -CAType", "-OverwriteExistingKey",
+             'Children.Add("CN=NorthtelPartner"']
+    places = [script.index(s) for s in steps]
+    assert places == sorted(places)

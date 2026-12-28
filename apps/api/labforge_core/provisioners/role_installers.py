@@ -2516,15 +2516,26 @@ $pw = {{ dc[0].config.credentials.password | ps_q }}
 $admin = "LABFORGE\" + {{ dc[0].config.credentials.username | ps_q }}
 try {
     if (-not (Get-CimInstance Win32_ComputerSystem).PartOfDomain) { throw "not in the domain yet" }
-    if (-not (Get-Service CertSvc -ErrorAction SilentlyContinue) -or -not (Test-Path HKLM:\SYSTEM\CurrentControlSet\Services\CertSvc\Configuration\Northtel-CA)) {
-        $cred = New-Object System.Management.Automation.PSCredential($admin, (ConvertTo-SecureString $pw -AsPlainText -Force))
-        Install-AdcsCertificationAuthority -CAType EnterpriseRootCa -CACommonName Northtel-CA -KeyLength 2048 -HashAlgorithmName SHA256 `
-            -CryptoProviderName "RSA#Microsoft Software Key Storage Provider" -ValidityPeriod Years -ValidityPeriodUnits 10 -Credential $cred -Force | Out-String | Write-Host
-    }
+    # Right after a start the connection to the domain controller can still break, and that would leave
+    # the setup below half done.
+    if ((Get-Date) - (Get-CimInstance Win32_OperatingSystem).LastBootUpTime -lt (New-TimeSpan -Seconds 90)) { throw "Windows has only just started" }
+    if (-not (Test-ComputerSecureChannel)) { throw "no working connection to the domain yet" }
     function Get-Entry([string]$Dn) {
         $e = New-Object System.DirectoryServices.DirectoryEntry("LDAP://$dcName/$Dn", $admin, $pw); $e.RefreshCache(); return $e
     }
     $pks = "CN=Public Key Services,CN=Services,CN=Configuration,DC=labforge,DC=local"
+    # The last step of the setup lists the authority in the directory. Only that shows that it was finished.
+    $listed = (Get-Entry "CN=Enrollment Services,$pks").Children | Where-Object { $_.Properties["cn"].Value -eq "Northtel-CA" } | Select-Object -First 1
+    if (-not $listed) {
+        if (Test-Path HKLM:\SYSTEM\CurrentControlSet\Services\CertSvc\Configuration\Northtel-CA) {
+            Write-Host "[!] ca-stage2: an earlier setup stopped halfway; removing it and starting again"
+            try { Uninstall-AdcsCertificationAuthority -Force | Out-String | Write-Host } catch { Write-Host "[!] ca-stage2: removing it said: $_" }
+        }
+        $cred = New-Object System.Management.Automation.PSCredential($admin, (ConvertTo-SecureString $pw -AsPlainText -Force))
+        Install-AdcsCertificationAuthority -CAType EnterpriseRootCa -CACommonName Northtel-CA -KeyLength 2048 -HashAlgorithmName SHA256 `
+            -CryptoProviderName "RSA#Microsoft Software Key Storage Provider" -ValidityPeriod Years -ValidityPeriodUnits 10 -Credential $cred `
+            -OverwriteExistingKey -OverwriteExistingDatabase -OverwriteExistingCAinDS -Force | Out-String | Write-Host
+    }
     $templates = Get-Entry "CN=Certificate Templates,$pks"
     # A run can stop at any step and starts again two minutes later, so each step first looks at what is
     # there. ".Name" would give the directory's name attribute, which has no "CN=" in front.

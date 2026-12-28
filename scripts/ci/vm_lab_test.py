@@ -13,6 +13,7 @@ Then the lab's checks, its exercise and its break. A computer that joins the dom
 from __future__ import annotations
 
 import argparse
+import base64
 import json
 import re
 import sys
@@ -29,6 +30,34 @@ from labforge_core.services.template_loader import get_template
 
 REPO = Path(__file__).resolve().parents[2]
 ISO = "https://go.microsoft.com/fwlink/p/?linkid=2195167&clcid=0x409&culture=en-us&country=us"  # Windows Server 2019, trial
+
+
+def half_done_certificate_authority(ca: str, login: str, password: str) -> bool:
+    """Bring the certificate authority into the state of a setup that broke off, and run its task again."""
+    def on_ca(command: str) -> str:
+        code = base64.b64encode(command.encode("utf-16-le")).decode()
+        done = kali(f"timeout 200 nxc smb {ca} -d labforge.local -u '{login}' -p '{password}' --exec-timeout 150 "
+                    f"-x 'powershell -NoProfile -EncodedCommand {code}'", timeout=240)
+        return done.stdout + done.stderr[-500:]
+
+    entry = "CN=Northtel-CA,CN=Enrollment Services,CN=Public Key Services,CN=Services,CN=Configuration,DC=labforge,DC=local"
+    print(on_ca(
+        "$ProgressPreference='SilentlyContinue'; Stop-Service CertSvc; Remove-Item C:\\Labforge\\ca-ready.flag; "
+        f"$e = New-Object System.DirectoryServices.DirectoryEntry('LDAP://DC01.labforge.local/{entry}', 'LABFORGE\\{login}', '{password}'); "
+        "$e.DeleteTree(); "
+        "schtasks /create /f /tn CaAgain /sc once /st 23:59 /ru SYSTEM /rl HIGHEST "
+        "/tr 'powershell -NoProfile -ExecutionPolicy Bypass -File C:\\Labforge\\ca-stage2.ps1'; "
+        "'before: ' + (Get-Service CertSvc).Status + ' ' + (Test-Path C:\\Labforge\\ca-ready.flag); schtasks /run /tn CaAgain"), flush=True)
+    answer = ""
+    for _ in range(12):
+        time.sleep(30)
+        answer = on_ca("$ProgressPreference='SilentlyContinue'; 'state: ' + (Get-Service CertSvc).Status + ' ' + (Test-Path C:\\Labforge\\ca-ready.flag); "
+                       "'again: ' + [bool](Select-String C:\\Labforge\\ca-stage2.log -Pattern 'stopped halfway' -Quiet)")
+        if "state: Running True" in answer and "again: True" in answer:
+            print("ok   a certificate authority whose setup broke off is set up again")
+            return True
+    print(answer, on_ca("Get-Content C:\\Labforge\\ca-stage2.log -Tail 60"))
+    return False
 
 
 def main() -> int:
@@ -146,6 +175,11 @@ def main() -> int:
     print("break:", broken, "noticed by:", noticed)
     if broken or not noticed:
         failed.append("the break was not noticed")
+    # Last, because the new authority has a new key and the lab is not used after this.
+    admin = nodes[dc].credentials
+    for h in joined if args.all_windows else []:
+        if "certificate-authority" in nodes[h].roles and not half_done_certificate_authority(nodes[h].ip, admin.username, admin.password):
+            failed.append("a half done certificate authority was not set up again")
     print("failed:", failed)
     return 1 if failed else 0
 
