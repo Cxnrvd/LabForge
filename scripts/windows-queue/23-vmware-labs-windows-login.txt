@@ -1,0 +1,25 @@
+# Windows test 23: the seven VMware labs that are left, with the fix for the refused login
+
+Commit to test: `78378ad`
+
+Test 21: the-beacon passed and does not need to run again. dfir-lab ended with a refused login on ENDPOINT01
+right after its rename. With this commit the rename and the restart run inside Windows once Vagrant has closed
+its connection, and the build waits until logins work again.
+
+1. First, from the saved build.log of test 21's dfir-lab: report every "from" line under WinRMAuthorizationError
+   that contains `vagrant-2.4.9`, `winrm` or `Vagrantfile` (the first 40 are enough). Do not wait for an answer.
+2. Remove the two machines that test 21 left running (kali, splunk01) with `vagrant destroy -f` in
+   `C:\LabForge-test\workspaces-21\dfir-lab-1`. Check with `vmrun list`.
+3. Set up `78378ad` in `C:\LabForge-test` as usual, with a new, empty workspace folder and a new database:
+   `$env:LABFORGE_WORKSPACE_ROOT = "C:\LabForge-test\workspaces-23"`
+   `$env:LABFORGE_DATABASE_URL = "sqlite:///C:/LabForge-test/labforge-23.db"`
+4. Run with the same options as test 21, run folders `batch23-...`: dfir-lab, basic-ad,
+   identity-compromise-help-desk, edge-breach-to-ransom, red-team-range, qilin-affiliate-replay, telecom-ad-rts.
+
+- After a failed lab: save build.log, topology.json, Vagrantfile and daemon.log, remove that test lab's machines
+  with `vagrant destroy -f` in its own folder, and go on with the next lab without waiting for an answer.
+- Stop only if dfir-lab and basic-ad both fail, or if machines cannot be removed.
+- In every report of a failed Windows machine, include the "not ready yet" lines from build.log.
+- At every queue check, say in one line which lab is running and which ones have passed or failed.
+
+Test 10 comes after this one.
