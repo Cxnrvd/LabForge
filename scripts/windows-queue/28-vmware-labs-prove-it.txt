@@ -1,0 +1,20 @@
+# Windows test 28: the seven VMware labs, with Prove it repaired
+
+Commit to test: `1edd8ec`. It replaces test 26. Two changes:
+- Prove it failed on splunk01 because its check, a command of 9,440 characters, arrived cut short. Commands are packed
+  now, all under 6,000. The check of basic-ad has 8,980 characters in `ce09ccf`, so it may fail in test 26 as well.
+- A new Windows 10 machine that needs more than 20 seconds for a login is restarted once at the start of its build.
+  build.log then says "Windows is slow in its first start; restarting it once" and "Windows is restarting".
+
+1. If basic-ad of test 26 has a first round with the verdict Proven, let that lab finish, with its break run. Otherwise
+   end test 26 now. If there is a first verdict that is not Proven, first write out the red text of that panel.
+2. End only the processes of test 26, checked by command line. Save the logs, remove its machines with
+   `vagrant destroy -f` in their own folders under `C:\LabForge-test\workspaces-26`, check with `vmrun list`.
+3. Set up `1edd8ec` with `C:\LabForge-test\workspaces-28` and `labforge-28.db`, run folders `batch28-...`, same script and
+   rules, in this order: basic-ad (leave it out if it passed rounds and break in test 26), dfir-lab,
+   identity-compromise-help-desk, edge-breach-to-ransom, red-team-range, qilin-affiliate-replay, telecom-ad-rts.
+   After a failure save the logs, remove that lab's machines and go on. Stop only if basic-ad and dfir-lab both fail.
+4. At every queue check give the last three lines of the running build.log, all lines with "worked", "not ready yet",
+   "asking again" or "restart", and any "[verdict]" line of driver.log, which names the checks that did not pass.
+
+Test 10 comes after this one.
