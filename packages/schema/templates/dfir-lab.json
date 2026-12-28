@@ -122,6 +122,6 @@
       "label": "Adversary emulation"
     }
   ],
-  "experimental": true,
-  "experimental_reason": "New setup of this lab with a real Splunk server. It still has to pass the full test on a Windows computer."
+  "experimental": false,
+  "experimental_reason": null
 }
