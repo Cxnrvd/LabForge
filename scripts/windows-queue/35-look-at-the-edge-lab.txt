@@ -1,7 +1,7 @@
-# Windows test 35: look inside the running edge-breach-to-ransom lab, then go on with 34abb60
+# Windows test 35: look inside the running edge-breach-to-ransom lab, then go on with 77bb5d2
 
 Thank you for the evidence: the 502 shows that file 34 had the wrong cause. The server itself could not destroy the
-help-desk lab, and the reason was not kept. `34abb60` tries again twice and writes the reason to electron-app.log. The time
+help-desk lab, and the reason was not kept. `77bb5d2` tries again twice and writes the reason to electron-app.log. The time
 limit fixed in `d956fac` was a second fault.
 
 1. edge-breach-to-ransom of test 34 is running on `d956fac`. Let round 1 end, up to and including its destroy. If the lab is
@@ -13,12 +13,13 @@ limit fixed in `d956fac` was a second fault.
 2. When round 1 has ended (screens has r1-09-destroyed, or the run ended with an error), end the test 34 run script and that
    run, save the logs and remove only the machines of that lab. If the destroy failed, report the text after "The app
    answered DELETE" in the edge summary.txt or run.json.
-3. Set up `34abb60` and run, same rules, `workspaces-35`, `labforge-35.db`, `batch35-...`: red-team-range,
+3. Set up `77bb5d2` and run, same rules, `workspaces-35`, `labforge-35.db`, `batch35-...`: red-team-range,
    qilin-affiliate-replay, telecom-ad-rts, identity-compromise-help-desk, edge-breach-to-ransom, basic-ad.
-   From now on every lab is built twice, not three times, as the owner asked: add `--rounds 1` to run_labs.js. That is
-   one full round (build, exercise, Prove it, stop, destroy) and one break run (build, break, Prove it, stop, destroy).
+   From now on every lab is built twice, not three times, as the owner asked: add `--twice` to run_labs.js. That is
+   one full round (build, exercise, Prove it, stop, destroy) and one break run on a second build (exercise, Prove it, break,
+   Prove it again, stop, destroy). A pass shows "Proven" for the first and "Proven, after the break Not proven" for the second.
 4. For the help-desk destroy of test 30, if they exist: `saved-identity-compromise-help-desk\vagrant-destroy.txt`, and the list of
    files still in the lab's old folder in `C:\LabForge-test\workspaces-30` (names only, first 20).
 5. At every queue check, as in test 32, point 5, and also: `Select-String electron-app.log -Pattern 'destroy|folder not removed'`.
 
-Test 33 stays last, after this one, on `34abb60`.
+Test 33 stays last, after this one, on `77bb5d2`.

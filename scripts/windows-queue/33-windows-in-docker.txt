@@ -1,6 +1,6 @@
 # Windows test 33: Windows computers inside Docker
 
-Commit to test: `34abb60`. This replaces test 10, with the same steps on the current version. Since then the lab waits when
+Commit to test: `77bb5d2`. This replaces test 10, with the same steps on the current version. Since then the lab waits when
 its log server is busy, which ended one build on GitHub. The lab passed on GitHub on 28 December with that change.
 
 Start this last, when test 35 has ended and no virtual machine is running (`vmrun list` shows 0). Use
@@ -24,7 +24,7 @@ docker run --rm --privileged --pid=host alpine:3 nsenter -t 1 -m -u -n -i sh -c 
 5. Run the lab as one background command:
 
 ```powershell
-node scripts/e2e/run_labs.js --rounds 1 --build-seconds 14400 --run-dir <reports folder>\batch33 ransomware-intrusion-lab
+node scripts/e2e/run_labs.js --twice --build-seconds 14400 --run-dir <reports folder>\batch33 ransomware-intrusion-lab
 ```
 
 - It installs two Windows 10 computers in every round and can take several hours. It needs about 11 GB
