@@ -1,0 +1,20 @@
+# Windows test 25: the seven VMware labs, after the cut connection of test 23
+
+Commit to test: `28506ab`. It replaces test 24, which has the fault that ended basic-ad in test 23 (WSMAN 995).
+
+1. What to do with test 24:
+   - If its dfir-lab has finished, passed or failed, end the run before it goes on.
+   - If its dfir-lab is past `labforge-first-login` and build.log has grown in the last 10 minutes, let that one lab
+     finish, then end the run.
+   - If it is still at `labforge-first-login`, first do part A (points 1 to 4) of file 24 on ENDPOINT01, then end the run.
+   In every case report all lines of its build.log with "not ready yet", "worked" or "Windows is ready".
+2. End only test 24's own processes, checked by command line. Save its logs, remove its machines with
+   `vagrant destroy -f` in their own folders under `C:\LabForge-test\workspaces-24`, check with `vmrun list`.
+3. Set up `28506ab` with `C:\LabForge-test\workspaces-25` and `labforge-25.db`, run folders `batch25-...`, same script and
+   rules as before, in this order: basic-ad, dfir-lab, identity-compromise-help-desk, edge-breach-to-ransom,
+   red-team-range, qilin-affiliate-replay, telecom-ad-rts.
+4. After a failure save the logs, remove that lab's machines and go on with the next lab. Stop only if basic-ad and
+   dfir-lab both fail.
+5. At every queue check give the last three lines of the running build.log, and any line with "asking again".
+
+Test 10 comes after this one.
