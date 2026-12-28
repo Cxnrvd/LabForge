@@ -107,6 +107,9 @@ yet. The reason is written on the card itself. See [TEMPLATES.md](TEMPLATES.md) 
 > VirtualBox or VMware Workstation (`winget install Hashicorp.Vagrant Oracle.VirtualBox`).
 > If VirtualBox fails with `VERR_NEM_VM_CREATE_FAILED`, Hyper-V and WSL2 are
 > sharing the CPU: use VMware or turn Hyper-V off for a while.
+> If VMware Workstation is set to always run as administrator, LabForge starts
+> its machines without a window. Untick that box in the properties of
+> `vmware.exe` (Compatibility) to see them.
 
 ### Bring your own images
 

@@ -299,10 +299,18 @@ Vagrant.configure("2") do |config|
       v.base_address = {{ n.nat_ip | tojson }}
 {% endif %}
       v.vmx["displayName"] = {{ ("labforge-" ~ (topology.name | replace(' ', '-') | lower) ~ "-" ~ n.hostname) | tojson }}
+{% if vmware_show_window %}
       # Always show the VM in the VMware Workstation window: headless VMs are
       # never added to its library, so they would run invisibly. Server nodes
       # still boot to a text console; only {{ "gui" }} nodes get a desktop.
       v.gui = true
+{% else %}
+      # On this computer Windows always runs VMware Workstation as administrator,
+      # so LabForge may not open its window: vmrun then stops with "Unknown error".
+      # The machines run without one. To see them, untick "Run this program as an
+      # administrator" (vmware.exe, Properties, Compatibility) and build again.
+      v.gui = false
+{% endif %}
 {% if n.gui %}
       # Known VMware Workstation + Linux-guest bug (confirmed on this lab's
       # kalilinux/rolling + Xfce node, matches community reports of the same

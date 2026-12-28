@@ -690,6 +690,7 @@ def generate_artifacts(
         vagrant_provider=vagrant_provider_name(topology.provider),
         detect_architecture=any(n["box_architecture"] is None for n in vagrant_nodes),
         usb_ehci_available=usb_ehci_available,
+        vmware_show_window=not (topology.provider is Provider.VMWARE and hostenv.vmware_window_needs_admin()),
     )
 
     hosts_file = ""

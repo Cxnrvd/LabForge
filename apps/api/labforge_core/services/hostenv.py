@@ -240,6 +240,36 @@ def vboxmanage_command() -> list[str]:
     return ["VBoxManage"]
 
 
+def vmware_window_needs_admin() -> bool:
+    """True when Windows always runs vmware.exe as administrator and LabForge itself does not.
+
+    ``vmrun start ... gui`` opens vmware.exe. With "Run this program as an administrator" set on it
+    (Properties, Compatibility), a normal program may not open it, and vmrun only says "Error: Unknown
+    error". Such machines have to be started without a window.
+    """
+    if not is_windows():
+        return False
+    try:
+        import ctypes
+        import winreg
+
+        if ctypes.windll.shell32.IsUserAnAdmin():  # type: ignore[attr-defined]
+            return False
+        layers = r"Software\Microsoft\Windows NT\CurrentVersion\AppCompatFlags\Layers"
+        for hive in (winreg.HKEY_CURRENT_USER, winreg.HKEY_LOCAL_MACHINE):  # type: ignore[attr-defined]
+            try:
+                with winreg.OpenKey(hive, layers) as key:  # type: ignore[attr-defined]
+                    for i in range(winreg.QueryInfoKey(key)[1]):  # type: ignore[attr-defined]
+                        name, value, _ = winreg.EnumValue(key, i)  # type: ignore[attr-defined]
+                        if name.lower().endswith("\\vmware.exe") and "RUNASADMIN" in str(value).upper():
+                            return True
+            except OSError:
+                continue
+    except (ImportError, AttributeError, OSError):
+        return False
+    return False
+
+
 def vmrun_path() -> str | None:
     found = shutil.which("vmrun")
     if found:
