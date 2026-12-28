@@ -47,6 +47,32 @@ unless defined?(LabForgeWindowsReady)
   require "socket"
   require "timeout"
   require Vagrant.source_root.join("plugins/communicators/winrm/communicator").to_s
+  require Vagrant.source_root.join("plugins/guests/windows/cap/reboot").to_s
+
+  # Before every script Vagrant asks Windows whether it is restarting, and ends the build if that one
+  # question is cut off. It changes nothing in Windows, so asking again is safe.
+  module LabForgeAskAgain
+    def wait_for_reboot(machine)
+      started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+      begin
+        super
+      rescue StandardError => e
+        waited = (Process.clock_gettime(Process::CLOCK_MONOTONIC) - started).round
+        raise if waited > 1200
+        reason = e.message.to_s[/WSMAN ERROR CODE: \d+/] || e.message.to_s.lines.first.to_s.strip[0, 200]
+        machine.ui.detail("[#{waited} s] Windows cut the connection, asking again: #{e.class}: #{reason}")
+        begin
+          machine.communicate.reset!
+        rescue StandardError
+          nil
+        end
+        sleep 10
+        retry
+      end
+    end
+  end
+  VagrantPlugins::GuestWindows::Cap::Reboot.singleton_class.prepend(LabForgeAskAgain)
+
   class LabForgeWindowsReady < Vagrant.plugin("2")
     name "LabForge: wait for Windows"
 
@@ -314,6 +340,10 @@ Vagrant.configure("2") do |config|
       args: [{{ nic.mac | tojson }}, {{ nic.ip | tojson }}, {{ nic.prefix | string | tojson }}],
       privileged: true
 {% endfor %}
+{% if n.vmware_lab_nics %}
+    # A changed address can make Windows restart the service that Vagrant logs in through.
+    m.vm.provision "labforge-network-ready", type: "labforge_windows_ready"
+{% endif %}
     # The script only leaves a task behind in Windows, which renames the
     # machine and restarts it once Vagrant has closed its connection. The
     # next step waits for the machine to come back under its new name.

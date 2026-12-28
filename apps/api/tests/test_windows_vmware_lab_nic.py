@@ -143,7 +143,7 @@ def test_windows_bundle_owns_the_rename_not_vagrant(windows_vmware_topology):
     assert "reboot: true" not in vagrantfile
     for host in ("DC01", "WKS01"):
         machine = vagrantfile.split(f'config.vm.define "{host}"')[1].split("config.vm.define")[0]
-        steps = ['"labforge-first-login"', '"labforge-lab-nic-1"', '"labforge-set-hostname"',
+        steps = ['"labforge-first-login"', '"labforge-lab-nic-1"', '"labforge-network-ready"', '"labforge-set-hostname"',
                  '"labforge-renamed"', f'w.computer_name = "{host}"', f"provision_{host.lower()}.ps1"]
         places = [machine.index(step) for step in steps]
         assert places == sorted(places), host
