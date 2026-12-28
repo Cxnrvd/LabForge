@@ -54,6 +54,25 @@ def test_a_role_that_the_restart_took_out_is_installed_again():
     assert "try $tries of 5" in stage2 and "$tries -le 5" in stage2
 
 
+def test_a_refused_role_installation_is_asked_again_and_the_reason_is_printed():
+    # basic-ad, 28 December: the build ended five minutes in, and the log did not say why.
+    script = _scripts()["provision_dc01.ps1"]
+    first = script[script.index("$roleIn = $false"):script.index("$stage2 = @'")]
+    assert "foreach ($try in 1..8)" in first and "-ErrorAction Stop" in first
+    assert "installation refused, try $try of 8: $_" in first
+    # Not installed: no promotion now, but the restart that starts the next stage still comes.
+    end = script[script.index("    if ($roleIn) {"):]
+    assert end.index("Install-ADDSForest") < end.index("} else {") < end.index("shutdown /r /t 30")
+
+
+def test_the_last_lines_of_a_windows_script_are_not_lost():
+    # Vagrant copies the output from a file and stops looking when the script has ended.
+    for name, script in _scripts().items():
+        if name.startswith("provision_") and name.endswith(".ps1"):
+            for code in ("1", "0"):
+                assert re.search(rf"Start-Sleep -Seconds 3\n\s*exit {code}\n", script), (name, code)
+
+
 def test_other_domains_get_no_weak_accounts():
     made = generator.generate_artifacts(get_template("red-team-range")).provisioner_scripts
     assert "Add-WeakUser" not in made["provision_dc01.ps1"]

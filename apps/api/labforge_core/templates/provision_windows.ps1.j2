@@ -70,11 +70,15 @@ Write-Host ("  - " + {{ block.cve_id | ps_q }} + ": " + {{ block.description | p
 {% endfor %}
 {% endif %}
 
+# Vagrant copies this output from a file until the script has ended, and can miss the last lines when it
+# ends right after them. Those are the ones that say what went wrong, so wait a moment before the end.
 if ($failed.Count -gt 0) {
     Write-Host "=== LabForge provisioner FINISHED WITH ERRORS for {{ node.config.hostname }}: $($failed -join ', ') ==="
     Stop-Transcript | Out-Null
+    Start-Sleep -Seconds 3
     exit 1
 }
 Write-Host "=== LabForge provisioner complete for {{ node.config.hostname }} ==="
 Stop-Transcript | Out-Null
+Start-Sleep -Seconds 3
 exit 0

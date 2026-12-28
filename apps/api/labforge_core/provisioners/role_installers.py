@@ -2405,7 +2405,16 @@ Enable-NetFirewallRule -DisplayGroup "Remote Desktop"
         "IIS with the customer portal, whose search is open to SQL injection",
         r"""
 {%- set dbs = (topology.nodes | selectattr("type.value", "equalto", "database") | list) %}
-Install-WindowsFeature Web-Server, Web-Asp-Net45, Web-Mgmt-Console -ErrorAction Stop | Out-Null
+foreach ($try in 1..8) {
+    try {
+        Install-WindowsFeature Web-Server, Web-Asp-Net45, Web-Mgmt-Console -ErrorAction Stop | Out-Null
+        break
+    } catch {
+        Write-Host "[!] installation refused, try $try of 8: $_"
+        if ($try -eq 8) { throw }
+        Start-Sleep -Seconds 30
+    }
+}
 $site = "C:\inetpub\wwwroot"
 Remove-Item "$site\iisstart.*" -Force -ErrorAction SilentlyContinue
 @'
@@ -2487,7 +2496,16 @@ $db.Close()
 {%- if not dc %}
 throw "certificate-authority: this lab has no domain controller"
 {%- else %}
-Install-WindowsFeature ADCS-Cert-Authority -IncludeManagementTools -ErrorAction Stop | Out-Null
+foreach ($try in 1..8) {
+    try {
+        Install-WindowsFeature ADCS-Cert-Authority -IncludeManagementTools -ErrorAction Stop | Out-Null
+        break
+    } catch {
+        Write-Host "[!] installation refused, try $try of 8: $_"
+        if ($try -eq 8) { throw }
+        Start-Sleep -Seconds 30
+    }
+}
 # An enterprise certificate authority needs the domain, so the rest runs after the restart that joins it.
 if (-not (Test-Path C:\Labforge)) { New-Item -ItemType Directory -Path C:\Labforge | Out-Null }
 $stage2 = @'
@@ -2660,9 +2678,20 @@ Write-Host "domain-joined: no domain_controller node found; skipping."
         "AD-Domain-Services",
         "AD DS + DNS + first-forest promotion; creates each workstation's user after reboot",
         r"""
-$features = Get-WindowsFeature AD-Domain-Services, DNS
-if ($features | Where-Object { -not $_.Installed }) {
-    Install-WindowsFeature AD-Domain-Services, DNS -IncludeManagementTools
+# Windows can turn an installation down in the first minutes after a restart, while it is still busy
+# with itself. If it keeps doing so, the stage after the next restart installs the role.
+$roleIn = $false
+foreach ($try in 1..8) {
+    try {
+        if (Get-WindowsFeature AD-Domain-Services, DNS | Where-Object { -not $_.Installed }) {
+            Install-WindowsFeature AD-Domain-Services, DNS -IncludeManagementTools -ErrorAction Stop | Out-Null
+        }
+        $roleIn = $true
+        break
+    } catch {
+        Write-Host "[!] AD-Domain-Services: installation refused, try $try of 8: $_"
+        if ($try -lt 8) { Start-Sleep -Seconds 30 }
+    }
 }
 
 # DC has two adapters: NAT (Vagrant's forwarded-port outbound, DHCP, random
@@ -2977,15 +3006,19 @@ Stop-Transcript | Out-Null
         throw
     }
 
-    $dsrm = ConvertTo-SecureString {{ node.config.credentials.password | ps_q }} -AsPlainText -Force
-    Import-Module ADDSDeployment
-    Install-ADDSForest `
-        -DomainName "labforge.local" `
-        -DomainNetbiosName "LABFORGE" `
-        -InstallDns `
-        -SafeModeAdministratorPassword $dsrm `
-        -Force `
-        -NoRebootOnCompletion
+    if ($roleIn) {
+        $dsrm = ConvertTo-SecureString {{ node.config.credentials.password | ps_q }} -AsPlainText -Force
+        Import-Module ADDSDeployment
+        Install-ADDSForest `
+            -DomainName "labforge.local" `
+            -DomainNetbiosName "LABFORGE" `
+            -InstallDns `
+            -SafeModeAdministratorPassword $dsrm `
+            -Force `
+            -NoRebootOnCompletion
+    } else {
+        Write-Host "[!] AD-Domain-Services: not installed yet; restarting, the next stage tries again."
+    }
 
     # The install queued its own reboot; do it now, under our schedule, so
     # the provisioner process exits cleanly first. The scheduled task above
