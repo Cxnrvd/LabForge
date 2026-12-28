@@ -1,0 +1,20 @@
+# Windows test 26: the seven VMware labs, without the 30 minute waits
+
+Commit to test: `ce09ccf`. It replaces tests 24 and 25. Windows 10 seems to report a finished command only on the next
+question for output, and Vagrant left each question open for 30 minutes. `ce09ccf` asks every 10 seconds.
+
+1. Before ending anything, from the running build.log (test 24 dfir-lab, or test 25 if that has started): its last
+   write time and last 5 lines. If the text after `labforge-lab-nic-1` on ENDPOINT01 came about 30 minutes after
+   18:38:14, say so: that would confirm the cause.
+2. If test 24's dfir-lab has already passed its first round, let it finish. If test 25's basic-ad is running and past
+   `labforge-renamed` on DC01, let that lab finish. Otherwise end the run now.
+3. End only the processes of tests 24 and 25, checked by command line. Save the logs, remove their machines with
+   `vagrant destroy -f` in their own folders under `C:\LabForge-test\workspaces-24` and `-25`, check with `vmrun list`.
+4. Set up `ce09ccf` with `C:\LabForge-test\workspaces-26` and `labforge-26.db`, run folders `batch26-...`, same script and
+   rules, in this order: basic-ad, dfir-lab, identity-compromise-help-desk, edge-breach-to-ransom, red-team-range,
+   qilin-affiliate-replay, telecom-ad-rts. After a failure save the logs, remove that lab's machines and go on. Stop
+   only if basic-ad and dfir-lab both fail.
+5. At every queue check give the last three lines of the running build.log, and all lines with "worked", "not ready
+   yet" or "asking again".
+
+Test 10 comes after this one.
