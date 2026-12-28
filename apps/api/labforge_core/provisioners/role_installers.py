@@ -44,7 +44,7 @@ ATBM_BUILD = (
     "  if [ ! -f \"/lib/modules/$KVER/extra/atbm6012bx.ko\" ]; then\n"
     "    echo \"[atbm-wifi-driver] building AltoBeam driver for kernel $KVER\"\n"
     "    rm -rf \"$SRC\"\n"
-    "    git clone -q https://github.com/gtxaspec/atbm-wifi \"$SRC\"\n"
+    "    for i in 1 2 3 4 5 6; do git clone -q https://github.com/gtxaspec/atbm-wifi \"$SRC\" && break; sleep 20; done\n"
     f"    git -C \"$SRC\" checkout -q {_ATBM_COMMIT}\n"
     f"    echo '{_ATBM_PATCH_B64}' | base64 -d > /tmp/atbm-kernel-6.1.patch\n"
     # Most upstream files end their lines with CRLF, the stored patch with LF. Without this option
@@ -1426,7 +1426,8 @@ apt-get update -y && apt-get install -y vault
             "    echo '[rtl8188fu-wifi-driver] fetching rtl8188fufw.bin (missing from the "
             "firmware-realtek package on this box)'\n"
             "    rm -rf /tmp/rtl8188fu-fw\n"
-            "    git clone -q --depth 1 https://github.com/kelebek333/rtl8188fu.git /tmp/rtl8188fu-fw\n"
+            "    for i in 1 2 3 4 5 6; do git clone -q --depth 1 https://github.com/kelebek333/rtl8188fu.git "
+            "/tmp/rtl8188fu-fw && break; sleep 20; done\n"
             "    install -D -m644 /tmp/rtl8188fu-fw/firmware/rtl8188fufw.bin "
             "/lib/firmware/rtlwifi/rtl8188fufw.bin\n"
             "    rmmod rtl8xxxu 2>/dev/null || true\n"

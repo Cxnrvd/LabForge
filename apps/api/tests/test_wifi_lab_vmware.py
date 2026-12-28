@@ -56,6 +56,14 @@ def test_the_driver_patch_applies_to_files_with_windows_line_endings():
     assert "apply --ignore-whitespace /tmp/atbm-kernel-6.1.patch" in script
 
 
+def test_a_short_network_fault_does_not_end_the_build():
+    vf = _artifacts().vagrantfile
+    assert vf.count("download did not work, trying again") == 2
+    assert vf.count("usbutils && exit 0") == 2
+    for script in _artifacts().provisioner_scripts.values():
+        assert 'Acquire::Retries "8";' in script
+
+
 def test_one_unknown_package_does_not_stop_the_kali_adapter_setup():
     script = _artifacts().provisioner_scripts["provision_kali-wifi.sh"]
     assert "firmware-mediatek" in script
