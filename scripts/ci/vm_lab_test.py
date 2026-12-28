@@ -169,10 +169,10 @@ def main() -> int:
     exercise = json.loads((REPO / "scripts" / "e2e" / "steps" / f"{args.slug}.json").read_text())
     records = Records(args.slug)
     failed += play(exercise["steps"], on, records)
-    # In red-team-range only the firewall reaches the domain.
-    asks = next((h for h in [*linux, attacker] if "domain-ready" in nodes[h].roles), attacker)
-    records.everything(on, linux=[*linux, attacker], dc=dc, asks=asks,
-                       windows={h: (nodes[dc].credentials.username, nodes[dc].credentials.password) for h in [dc, *joined] if h not in absent})
+    # In red-team-range Kali has no way to the domain, and the firewall that has one has no nxc.
+    reached = {} if any("domain-ready" in nodes[h].roles for h in linux) else {
+        h: (nodes[dc].credentials.username, nodes[dc].credentials.password) for h in [dc, *joined] if h not in absent}
+    records.everything(on, linux=[*linux, attacker], dc=dc, asks=attacker, windows=reached)
 
     if "stop" in exercise["break"]:
         ({**linux, **windows})[exercise["break"]["stop"]].stop()
