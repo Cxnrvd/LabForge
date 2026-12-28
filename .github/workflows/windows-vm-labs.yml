@@ -23,6 +23,7 @@ on:
       - "scripts/ci/*guest*.py"
       - "scripts/ci/vm_lab_test.py"
       - "scripts/ci/one_vm_test.py"
+      - "scripts/ci/lab_records.py"
       - "packages/schema/templates/the-beacon.json"
       - "scripts/e2e/steps/the-beacon.json"
       - "apps/api/labforge_core/packs/library/beacon-victim-ready/**"
@@ -97,4 +98,11 @@ jobs:
         with:
           name: ${{ matrix.test }}-pictures
           path: ci-pictures
+          if-no-files-found: ignore
+      # What the lab looks like from the inside, for its documentation.
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ${{ matrix.test }}-records
+          path: lab-records
           if-no-files-found: ignore

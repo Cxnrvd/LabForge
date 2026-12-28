@@ -21,6 +21,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+from lab_records import Records
 from linux_guest import LinuxGuest
 from windows_guest import Guest, as_the_app, kali, make_network, play, sh
 
@@ -166,7 +167,12 @@ def main() -> int:
         time.sleep(15)
     failed = prove()
     exercise = json.loads((REPO / "scripts" / "e2e" / "steps" / f"{args.slug}.json").read_text())
-    failed += play(exercise["steps"], on)
+    records = Records(args.slug)
+    failed += play(exercise["steps"], on, records)
+    # In red-team-range only the firewall reaches the domain.
+    asks = next((h for h in [*linux, attacker] if "domain-ready" in nodes[h].roles), attacker)
+    records.everything(on, linux=[*linux, attacker], dc=dc, asks=asks,
+                       windows={h: (nodes[dc].credentials.username, nodes[dc].credentials.password) for h in [dc, *joined] if h not in absent})
 
     if "stop" in exercise["break"]:
         ({**linux, **windows})[exercise["break"]["stop"]].stop()

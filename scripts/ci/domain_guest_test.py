@@ -17,6 +17,7 @@ import re
 import sys
 from pathlib import Path
 
+from lab_records import Records
 from windows_guest import Guest, as_the_app, kali, make_network
 
 from labforge_core.packs.render import parse_verify_output
@@ -56,8 +57,10 @@ def main() -> int:
     args = ap.parse_args()
     dc, kali_script, verify, lab_ip, password = scripts()
 
-    make_network()
-    guest = Guest(args.workdir, version="2019", hostname="DC01", setup=dc, lab_ip=lab_ip,
+    topology = get_template(SLUG)
+    nodes = {n.config.hostname: n.config for n in topology.nodes}
+    make_network(topology.network_cidr, nodes["DC01"].gateway, nodes["kali"].ip)
+    guest = Guest(args.workdir, version="2019", hostname="DC01", setup=dc, lab_ip=lab_ip, ip=lab_ip,
                   login=f"Administrator%{password}", ram="6G")
     finished = guest.wait(args.minutes, "ad-ready.flag")
     guest.show_logs()
@@ -83,14 +86,16 @@ def main() -> int:
         ok &= c["status"] == "ok"
         print(c["status"], c["check"], c["detail"])
     steps = json.loads((REPO / "scripts" / "e2e" / "steps" / f"{SLUG}.json").read_text())["steps"]
-    played = 0
+    played, records = 0, Records(SLUG)
     for step in steps:
         if any(c in step["command"] for c in computers):
             continue
         out = kali(step["command"].replace(lab_ip, ip))
+        records.save("kali", step["title"], step["command"], out.stdout + out.stderr)
         good = kali(step["verify"]["command"].replace(lab_ip, ip)).returncode == 0
         ok, played = ok and good, played + 1
         print("ok  " if good else "FAIL", step["title"], "" if good else (out.stdout + out.stderr)[-1500:])
+    records.everything(lambda _, script: kali(script), linux=["kali"], windows={"DC01": ("Administrator", password)}, dc="DC01", asks="kali")
     admin = kali(f"nxc smb {ip} -d labforge.local -u it-admin -p Football1")
     good = "Pwn3d" in admin.stdout
     print("ok  " if good else "FAIL", "it-admin is a domain administrator", admin.stdout)

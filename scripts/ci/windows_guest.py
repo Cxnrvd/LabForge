@@ -120,11 +120,13 @@ def text(path: Path) -> str:
     return raw.decode("utf-16" if raw[:2] in (b"\xff\xfe", b"\xfe\xff") else "utf-8", errors="replace")
 
 
-def play(steps: list[dict], on) -> list[str]:
+def play(steps: list[dict], on, records=None) -> list[str]:
     """Play the exercise of a lab. ``on(host, script)`` runs a script on one of its machines."""
     failed = []
     for step in steps:
         out = on(step["on_node"], step["command"]) if step.get("command") else None
+        if records and out:
+            records.save(step["on_node"], step["title"], step["command"], out.stdout + out.stderr)
         check, end = step["verify"], time.monotonic() + 120
         while not (good := on(check["on_node"], check["command"]).returncode == 0) and time.monotonic() < end:
             time.sleep(3)
