@@ -1,0 +1,22 @@
+# Windows test 34: the VMware labs, with stop and destroy fixed
+
+Commit to test: `d956fac`. It replaces test 32 for every lab that has not passed there.
+
+Why: identity-compromise-help-desk did not fail in the lab. The app window gave up on the server after 30 seconds, so a
+destroy that took longer showed an error and the window stayed on the page, although the lab was removed. On `899e581`
+every larger lab can end the same way, so there is no use in finishing test 32 on it.
+
+1. If the running lab has already passed its rounds, let it finish its break run. Otherwise end it now. In both cases end
+   the test 32 run script (q32-run.ps1, checked by command line) so that no further lab starts, save the logs, and remove
+   only the machines of that test lab.
+2. Set up `d956fac` and run, with the same script and the same rules as test 32, one lab at a time:
+   edge-breach-to-ransom (not if it passed both runs in test 32), red-team-range, qilin-affiliate-replay, telecom-ad-rts,
+   identity-compromise-help-desk, basic-ad. Use `C:\LabForge-test\workspaces-34`, `labforge-34.db`, `batch34-...`.
+   When a lab ends, passed or failed, save its logs, remove its machines and go on with the next one.
+3. To confirm the cause, report these from the help-desk rounds run of test 30, and from edge-breach-to-ransom if it ended
+   in the same way (the run folder, next to driver.log):
+   - `Select-String -Path electron-app.log -Pattern 'proxy|DELETE|halt|ECONNRESET|socket hang up' | Select-Object -Last 20`
+   - what the picture `failure-*.png` in the folder screens shows, above all the text of a message in a corner
+4. At every queue check give the same as in test 32, point 5.
+
+Test 33 (the ransomware lab in Docker) stays last, after this one. For it use `d956fac` too.
