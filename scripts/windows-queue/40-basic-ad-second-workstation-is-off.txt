@@ -1,0 +1,27 @@
+# Windows test 40: why WKS02 of basic-ad is switched off, then go on
+
+Thank you for saying at once what happened. This is option 1 of your question, with the evidence saved first. It replaces
+points 1 and 3 of file 39. It needs no new permission: everything removed here is a test lab that this test made.
+
+Your own list shows more than a slow start: vmrun lists DC01 and WKS01 only, so WKS02 is not running at all. The build waits for
+a machine that is off. That is a real failure, and it began before run_labs.js was stopped.
+
+1. Before anything is stopped or removed, save to <reports>\basic-ad-wks02-off and post the parts marked (post):
+   - `vmrun list` again, and `vagrant status` from the lab's folder (post). If WKS02 runs now, say so
+   - build.log complete; all its WKS02 lines without the "not ready yet" ones, and the first and last "not ready yet" line (post)
+   - from the folder of WKS02 under .vagrant\machines\WKS02\vmware_desktop: all vmware*.log, the .vmx, and a file list with times.
+     Post the last 40 lines of vmware.log, and its lines matching
+     `PowerOff|power off|Powering|soft|shutdown|reset|panic|crash|memory|MONITOR|msg\.|Msg_|disk space|error` (last 40)
+   - Windows events of the last 60 minutes, System and Application, that name vmware, vmx, memory, or disk (post at most 20)
+   - free memory and free space on C: now (post)
+2. Then end the electron_lab.js of basic-ad and its API by process id, save the run folder, and remove only that lab's machines
+   with `vagrant destroy -f` from its folder. vmrun must list 0 machines.
+3. Start by itself, without waiting for a new file, in this order:
+   a. on `c8c5230`: red-team-range, then telecom-ad-rts, as planned in 35
+   b. on the whole commit `3261353`, normal setup, `workspaces-39`, `labforge-39.db`: edge-breach-to-ransom, then basic-ad,
+      each with `--twice --stop-on-fail --build-seconds 14400` and its own `batch39-...` folder
+   If I find the cause for WKS02, a later file names a newer commit for part b.
+4. To replace a waiting script, take only the powershell.exe process whose command line has `-File ...\<that script>`, and check
+   the process name and id before you stop it.
+
+Test 33 stays last.
