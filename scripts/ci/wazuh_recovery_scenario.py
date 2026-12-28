@@ -168,8 +168,8 @@ def _force_half_made(lab_id: int, stop_event: threading.Event) -> dict:
 
     cmd = [
         "docker", "exec", result["indexer_name"],
-        "curl", "-sk", "-m", "3", "-o", "/dev/null",
-        "-w", "%{http_code}",
+        "curl", "-sk", "-m", "3",
+        "-w", "\n%{http_code}",
         "-u", f"{user}:{pwd}",
         "-X", "PUT",
         "https://localhost:9200/.kibana_1",
@@ -177,6 +177,7 @@ def _force_half_made(lab_id: int, stop_event: threading.Event) -> dict:
         "-d", '{"settings":{"number_of_replicas":0}}',
     ]
     dashboard = result["dashboard_name"]
+    last_code = None
     try:
         while time.monotonic() < deadline and not stop_event.is_set():
             if _dashboard_state(dashboard) == "running":
@@ -186,12 +187,14 @@ def _force_half_made(lab_id: int, stop_event: threading.Event) -> dict:
                 out = subprocess.run(cmd, capture_output=True, text=True, timeout=20)
             except subprocess.TimeoutExpired:
                 continue
-            code = (out.stdout or "").strip()
+            answer, _, code = (out.stdout or "").strip().rpartition("\n")
+            if code != last_code:
+                print(f"[test] PUT .kibana_1 -> {code} while dashboard state={state!r}: {answer[:300]}", flush=True)
+                last_code = code
             if code == "200":
                 result["put_status"] = 200
                 result["dashboard_state_at_put"] = state
                 result["put_landed_before_dashboard_ran"] = state in ("created", "paused")
-                print(f"[test] PUT .kibana_1 -> 200 while dashboard state={state!r}", flush=True)
                 return result
             if code == "400":
                 result["put_status"] = 400
@@ -302,6 +305,28 @@ def _dashboard_logs(lab_id: int) -> str:
     return (out.stdout or "") + (out.stderr or "")
 
 
+def _save_evidence(lab_id: int) -> None:
+    """Keep what explains a failure. The lab is deleted right after this."""
+    folder = Path("ci-logs")
+    folder.mkdir(exist_ok=True)
+    listing = subprocess.run(
+        ["docker", "ps", "-a", "--format", "{{.Names}}\t{{.Status}}"],
+        capture_output=True, text=True, timeout=30,
+    ).stdout
+    print("[test] containers at the end:\n" + listing, flush=True)
+    for name in (row.split("\t")[0] for row in listing.splitlines()):
+        if not name.startswith(f"lf{lab_id}-"):
+            continue
+        for kind, cmd in (("log", ["logs", "--timestamps", name]), ("inspect", ["inspect", name])):
+            out = subprocess.run(["docker", *cmd], capture_output=True, text=True, timeout=60)
+            (folder / f"{name}.{kind}.txt").write_text(out.stdout + out.stderr, encoding="utf-8")
+    root = Path(os.environ.get("LABFORGE_WORKSPACE_ROOT", "/tmp/labforge-workspaces"))
+    for log in root.glob("*/build.log"):
+        text = log.read_text(encoding="utf-8", errors="replace")
+        (folder / f"{log.parent.name}-build.log").write_text(text, encoding="utf-8")
+        print("[test] end of the build log:\n" + text[-4000:], flush=True)
+
+
 def _run_case(mode: str) -> int:
     tpl = _template()
     body = {"topology": tpl["topology"] if "topology" in tpl else tpl}
@@ -402,6 +427,8 @@ def _run_case(mode: str) -> int:
                 and restart_line_seen
                 and restart_count == 0
             )
+        if not ok:
+            _save_evidence(lab_id)
         return 0 if ok else 1
     finally:
         _api("DELETE", f"/labs/{lab_id}", timeout=180)
