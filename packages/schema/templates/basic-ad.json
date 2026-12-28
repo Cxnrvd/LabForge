@@ -176,6 +176,6 @@
       "label": "SMB"
     }
   ],
-  "experimental": true,
-  "experimental_reason": "It still has to pass the full test on a Windows computer."
+  "experimental": false,
+  "experimental_reason": null
 }
