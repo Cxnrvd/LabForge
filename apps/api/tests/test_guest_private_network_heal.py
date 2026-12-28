@@ -19,6 +19,10 @@ from labforge_agent import daemon
 
 def _write_topology(ws: Path, cidr: str = "10.71.0.0/24") -> None:
     (ws / "topology.json").write_text(json.dumps({"network_cidr": cidr, "nodes": []}), encoding="utf-8")
+    for host in ("siem", "ap-target", "radius"):
+        folder = ws / ".vagrant" / "machines" / host / "vmware_desktop"
+        folder.mkdir(parents=True)
+        (folder / "id").write_text("C:/x/machine.vmx")
 
 
 def test_fixes_a_down_interface_and_reports_it(tmp_path, monkeypatch):
@@ -76,3 +80,17 @@ def test_no_vagrant_on_path_is_a_noop(tmp_path, monkeypatch):
 def test_missing_topology_is_a_noop(tmp_path, monkeypatch):
     monkeypatch.setattr(daemon.shutil, "which", lambda name: "/usr/bin/vagrant")
     assert daemon._ensure_guest_private_network(tmp_path, {"siem": "10.71.0.30"}) == []
+
+
+def test_a_machine_that_was_never_made_is_left_alone(tmp_path, monkeypatch):
+    _write_topology(tmp_path)
+    monkeypatch.setattr(daemon.shutil, "which", lambda name: "/usr/bin/vagrant")
+    asked: list[str] = []
+
+    def fake_killtree(argv, **kw):
+        asked.append(argv[2])
+        return subprocess.CompletedProcess(argv, 0, "ALREADY_OK\n", "")
+
+    monkeypatch.setattr(daemon, "_run_killtree", fake_killtree)
+    assert daemon._ensure_guest_private_network(tmp_path, {"kali": "10.71.0.100", "siem": "10.71.0.30"}) == []
+    assert asked == ["siem"]

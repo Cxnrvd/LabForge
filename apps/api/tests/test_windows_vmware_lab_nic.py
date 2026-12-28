@@ -315,3 +315,16 @@ def test_a_slow_first_start_gets_one_restart_and_only_there(windows_vmware_topol
     assert "w.restart_if_slow = true" in vagrantfile[first:first + 150]
     logins = vagrantfile.count('provision "labforge-first-login"')
     assert logins and vagrantfile.count("w.restart_if_slow = true") == logins
+
+
+def test_the_first_small_scripts_are_tried_again_and_no_others(windows_vmware_topology):
+    # basic-ad, 28 December: the rename step ended a build with exit code 1 and without a word.
+    with zipfile.ZipFile(io.BytesIO(generate_zip(windows_vmware_topology))) as zf:
+        vagrantfile = zf.read("Vagrantfile").decode("utf-8")
+        scripts = [zf.read(f"provision/labforge_set_{n}.ps1").decode("utf-8") for n in ("hostname", "lab_nic")]
+    assert "VagrantPlugins::Shell::Provisioner.prepend(LabForgeTryAgain)" in vagrantfile
+    assert r"REPEATABLE = /\Alabforge-(set-hostname|lab-nic-\d+)\z/" in vagrantfile
+    for script in scripts:
+        assert "trap {" in script and "Start-Sleep -Seconds 3" in script
+    # A second try must not disturb a rename that is already on its way.
+    assert scripts[0].index('.State -eq "Running"') < scripts[0].index("Register-ScheduledTask")

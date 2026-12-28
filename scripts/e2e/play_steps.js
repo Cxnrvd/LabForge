@@ -54,7 +54,15 @@ function bootScript(script) {
 }
 
 function vagrant(workspace, args, timeout) {
-  return spawnSync("vagrant", args, { cwd: workspace, encoding: "utf8", timeout, windowsHide: true });
+  // Vagrant turns a command away, without running it, while another one has the machine. The app
+  // looks at every machine's network once after a build, so this can happen to the first step.
+  const end = Date.now() + VERIFY_MS;
+  for (;;) {
+    const r = spawnSync("vagrant", args, { cwd: workspace, encoding: "utf8", timeout, windowsHide: true });
+    const turnedAway = r.status !== 0 && /because it is locked/.test(`${r.stdout || ""}${r.stderr || ""}`);
+    if (!turnedAway || Date.now() > end) return r;
+    sleep(3000);
+  }
 }
 
 function makeVmLab(workspace) {

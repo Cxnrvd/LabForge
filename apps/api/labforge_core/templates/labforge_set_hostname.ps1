@@ -4,9 +4,19 @@ param([string]$Hostname)
 # starts a task that waits, renames and restarts. The labforge-renamed step in the Vagrantfile then
 # waits for the new name.
 $ErrorActionPreference = "Stop"
+# Say what went wrong, and wait a moment: Vagrant loses the last lines of a script that ends at once.
+trap {
+    Write-Host "[!] $($_.InvocationInfo.MyCommand): $_"
+    Start-Sleep -Seconds 3
+    exit 1
+}
 $short = $Hostname.Substring(0, [Math]::Min(15, $Hostname.Length))
 if ([Environment]::MachineName -eq $short) {
     Write-Host "[+] hostname already $Hostname"
+    exit 0
+}
+if ((Get-ScheduledTask -TaskName "LabForgeRename" -ErrorAction SilentlyContinue).State -eq "Running") {
+    Write-Host "[+] the change to $Hostname is already on its way"
     exit 0
 }
 if (-not (Test-Path C:\Labforge)) { New-Item -ItemType Directory -Path C:\Labforge | Out-Null }

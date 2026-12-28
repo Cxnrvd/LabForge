@@ -9,6 +9,12 @@ param([string]$Mac, [string]$Ip, [int]$Prefix)
 # output, so this can go back to the straightforward synchronous shape it
 # had in S24, before S33's scheduled-task workaround.
 $ErrorActionPreference = "Stop"
+# Say what went wrong, and wait a moment: Vagrant loses the last lines of a script that ends at once.
+trap {
+    Write-Host "[!] $($_.InvocationInfo.MyCommand): $_"
+    Start-Sleep -Seconds 3
+    exit 1
+}
 
 # Keep the guest awake while Vagrant works (S38). Default Windows 10 power
 # plan can send the VM to ACPI S1 while the build is still running.
@@ -27,7 +33,7 @@ while (-not $nic -and (Get-Date) -lt $deadline) {
     $nic = Get-NetAdapter | Where-Object { ($_.MacAddress -replace '[:-]', '').ToUpper() -eq $want }
     if (-not $nic) { Start-Sleep -Seconds 5 }
 }
-if (-not $nic) { Write-Host "[!] lab adapter $Mac not found"; exit 1 }
+if (-not $nic) { Write-Host "[!] lab adapter $Mac not found"; Start-Sleep -Seconds 3; exit 1 }
 
 $have = @(Get-NetIPAddress -InterfaceIndex $nic.ifIndex -AddressFamily IPv4 -ErrorAction SilentlyContinue)
 if ($have.IPAddress -notcontains $Ip) {
@@ -47,6 +53,7 @@ if (-not $ok) {
     # AddressState=Duplicate means another host on the same vmnet answers
     # for $Ip (Windows DAD caught it); Tentative means DAD never completed.
     Write-Host "[!] $Ip never became active on $($nic.Name) (AddressState=$lastState)"
+    Start-Sleep -Seconds 3
     exit 1
 }
 Write-Host "[+] $($nic.Name) has $Ip/$Prefix"

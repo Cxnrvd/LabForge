@@ -104,3 +104,26 @@ def test_every_vmware_labs_checks_fit_on_the_command_line(monkeypatch, tmp_path)
             for name in names:
                 pack_verify.run_in_machine(tmp_path, "m", zf.read(name).decode(), use_docker=False, timeout=5)
     assert max(sizes) < 6000
+
+
+def test_a_command_waits_while_another_vagrant_has_the_machine(monkeypatch, tmp_path):
+    locked = "Vagrant can't use the requested machine because it is locked! This means that another"
+    answers = [(1, locked), (1, locked), (0, "")]
+    monkeypatch.setattr(br.time, "sleep", lambda _s: None)
+    monkeypatch.setattr(
+        br, "_run_killtree", lambda argv, **k: subprocess.CompletedProcess(argv, *(lambda a: (a[0], "", a[1]))(answers.pop(0)))
+    )
+    assert br._vagrant_when_free(["vagrant", "ssh", "kali"], tmp_path, 90).returncode == 0
+    assert answers == []
+
+
+def test_any_other_failure_is_not_tried_again(monkeypatch, tmp_path):
+    calls: list[int] = []
+
+    def fail(argv, **k):
+        calls.append(1)
+        return subprocess.CompletedProcess(argv, 1, "", "no such machine")
+
+    monkeypatch.setattr(br, "_run_killtree", fail)
+    assert br._vagrant_when_free(["vagrant", "ssh", "kali"], tmp_path, 90).returncode == 1
+    assert calls == [1]

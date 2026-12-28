@@ -86,6 +86,29 @@ unless defined?(LabForgeWindowsReady)
   WinRM::WSMV::CommandOutput.prepend(LabForgeShortQuestion)
   WinRM::WSMV::KeepAlive.prepend(LabForgeShortQuestion)
 
+  # Two small scripts prepare Windows right after its first start, when it can still refuse things for
+  # no lasting reason. Both look first at what is already done, so running one again is safe.
+  require Vagrant.source_root.join("plugins/provisioners/shell/provisioner").to_s
+  module LabForgeTryAgain
+    REPEATABLE = /\Alabforge-(set-hostname|lab-nic-\d+)\z/
+    TRIES = 5
+
+    def provision_winrm(args)
+      return super unless config.name.to_s.match?(REPEATABLE)
+      try = 1
+      begin
+        super
+      rescue StandardError => e
+        raise if try >= TRIES
+        @machine.ui.detail("#{config.name} did not work, try #{try} of #{TRIES}: #{e.class}: #{e.message.to_s.gsub(/\s+/, " ").strip[0, 300]}")
+        try += 1
+        sleep(ENV.fetch("LABFORGE_TRY_PAUSE", "15").to_i)
+        retry
+      end
+    end
+  end
+  VagrantPlugins::Shell::Provisioner.prepend(LabForgeTryAgain)
+
   class LabForgeWindowsReady < Vagrant.plugin("2")
     name "LabForge: wait for Windows"
 

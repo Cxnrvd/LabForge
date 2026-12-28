@@ -591,6 +591,8 @@ def _ensure_guest_private_network(workspace: Path, ip_map: dict[str, str]) -> li
     for hostname, ip in ip_map.items():
         if not ip or hostname in windows_hosts:
             continue
+        if not any((workspace / ".vagrant" / "machines" / hostname).glob("*/id")):
+            continue  # the build ended before this machine was made
         try:
             proc = _run_killtree(
                 ["vagrant", "ssh", hostname, "-c", script.format(ip=ip, prefixlen=prefixlen)],

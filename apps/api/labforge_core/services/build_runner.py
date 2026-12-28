@@ -1049,7 +1049,7 @@ def _ssh_info(workspace: Path, hostname: str, *, refresh: bool = False) -> dict 
     if not vagrant_available() or not machine_created(workspace, hostname):
         return None
     try:
-        proc = _run_killtree(["vagrant", "ssh-config", hostname], cwd=str(workspace), timeout=90)
+        proc = _vagrant_when_free(["vagrant", "ssh-config", hostname], workspace, 90)
     except (OSError, subprocess.SubprocessError):
         return None
     if proc.returncode != 0:
@@ -1066,6 +1066,18 @@ def _ssh_info(workspace: Path, hostname: str, *, refresh: bool = False) -> dict 
     with contextlib.suppress(OSError):
         cache_path.write_text(json.dumps(cache), encoding="utf-8")
     return info
+
+
+def _vagrant_when_free(argv: list[str], workspace: Path, timeout: float) -> subprocess.CompletedProcess:
+    """Run a `vagrant` command, and again while another one has the machine: Vagrant turns the second
+    of two commands for the same machine away without running it, so trying again is safe."""
+    deadline = time.monotonic() + timeout
+    while True:
+        proc = _run_killtree(argv, cwd=str(workspace), timeout=timeout)
+        turned_away = proc.returncode != 0 and "because it is locked" in (proc.stderr or "") + (proc.stdout or "")
+        if not turned_away or time.monotonic() > deadline:
+            return proc
+        time.sleep(3)
 
 
 _GIT_SSH_CANDIDATES = (
@@ -1136,7 +1148,7 @@ def guest_exec(workspace: Path, hostname: str, script: str, timeout: int = 60) -
         argv = ["vagrant", "ssh", hostname, "-c", script]
         if not machine_created(workspace, hostname):
             return subprocess.CompletedProcess(argv, 255, "", f"{hostname} has not been created yet")
-        return _run_killtree(argv, cwd=str(workspace), timeout=max(timeout, 90))
+        return _vagrant_when_free(argv, workspace, max(timeout, 90))
 
 
 def node_log(
