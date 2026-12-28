@@ -625,6 +625,13 @@ def lab_proof(lab_id: LabId) -> dict[str, object]:
     agents: list[dict[str, object]] = []
     if use_docker:
         agents = atomics.siem_agents(workspace)  # type: ignore[assignment]
+        # An agent that has just enrolled shows as "disconnected" until its connection to the manager
+        # is back, which takes seconds. One that is really down is still down after these tries.
+        for _ in range(3):
+            if all(str(a.get("status", "")) == "active" for a in agents):
+                break
+            time.sleep(10)
+            agents = atomics.siem_agents(workspace)  # type: ignore[assignment]
     return proof.build(health=health, verify=verify, packs=packs, agents=agents, levels=levels)  # type: ignore[arg-type]
 
 

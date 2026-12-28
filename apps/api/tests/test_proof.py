@@ -63,3 +63,44 @@ def test_siem_agents_lists_clients_but_not_the_manager(tmp_path, monkeypatch):
 
     monkeypatch.setattr(atomics.machine_ops, "_run", lambda *a, **k: P())
     assert atomics.siem_agents(tmp_path) == [{"name": "victim", "status": "unknown"}]
+
+
+def _prove_with_agents(monkeypatch, tmp_path, answers):
+    """Run the proof request with the manager giving ``answers`` one after the other."""
+    from types import SimpleNamespace
+
+    from labforge_core.api.routers import labs
+    from labforge_core.services import lab_health
+
+    asked: list[str] = []
+    waits: list[float] = []
+
+    def agents(_workspace):
+        asked.append(answers[min(len(asked), len(answers) - 1)])
+        return [{"name": "virt-host", "status": asked[-1]}]
+
+    monkeypatch.setattr(labs, "_lookup_lab", lambda _id: SimpleNamespace(id=1, status="running", provider="docker"))
+    monkeypatch.setattr(labs, "_resolve_workspace", lambda _lab: tmp_path)
+    monkeypatch.setattr(labs.pack_verify, "run_verify", lambda *a, **k: _verify())
+    monkeypatch.setattr(labs.docker_runtime, "is_docker_workspace", lambda _ws: True)
+    monkeypatch.setattr(lab_health, "detail", lambda _ws: UP)
+    monkeypatch.setattr(labs.atomics, "siem_agents", agents)
+    monkeypatch.setattr(labs.time, "sleep", waits.append)
+    return labs.lab_proof(1), asked, waits
+
+
+def test_an_agent_that_is_just_reconnecting_gets_a_few_seconds(monkeypatch, tmp_path):
+    result, asked, waits = _prove_with_agents(monkeypatch, tmp_path, ["disconnected", "active"])
+    assert "virt-host" not in result["summary"]
+    assert asked == ["disconnected", "active"] and waits == [10]
+
+
+def test_an_agent_that_stays_away_still_blocks_the_proof(monkeypatch, tmp_path):
+    result, asked, waits = _prove_with_agents(monkeypatch, tmp_path, ["disconnected"])
+    assert result["verdict"] != "proven" and "SIEM agent not active (virt-host)" in result["summary"]
+    assert len(asked) == 4 and waits == [10, 10, 10]
+
+
+def test_active_agents_cost_no_waiting(monkeypatch, tmp_path):
+    _, asked, waits = _prove_with_agents(monkeypatch, tmp_path, ["active"])
+    assert asked == ["active"] and waits == []
