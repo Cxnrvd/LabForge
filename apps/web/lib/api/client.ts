@@ -1031,7 +1031,7 @@ export const api = {
       default_provider?: string | null;
       virtualbox_version?: string | null;
       vmware_available?: boolean;
-      vmware_plugin?: boolean;
+      vmware_plugin?: boolean | null;
       vmware_utility?: boolean | null;
       hypervisor_present?: boolean | null;
       host_os?: string;

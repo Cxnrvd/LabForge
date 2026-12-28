@@ -297,7 +297,10 @@ def vagrant_version() -> str | None:
     if shutil.which("vagrant") is None:
         return None
     proc = _run(["vagrant", "--version"], timeout=15)
-    if proc and proc.returncode == 0:
+    if proc is None:
+        # Vagrant is there but gave no answer in time (a busy computer). That is not "not installed".
+        return "unknown"
+    if proc.returncode == 0:
         match = re.search(r"(\d+\.\d+\.\d+)", proc.stdout)
         return match.group(1) if match else proc.stdout.strip()
     return None
@@ -376,10 +379,13 @@ def virtualbox_extpack_installed() -> bool:
     return bool(match and int(match.group(1)) > 0)
 
 
-def vagrant_plugins() -> list[str]:
+def vagrant_plugins() -> list[str] | None:
+    """Names of the installed plugins, or None when Vagrant could not tell (too slow, or an error)."""
     proc = _run(["vagrant", "plugin", "list"], timeout=30)
-    if not proc or proc.returncode != 0:
-        return []
+    if proc is None or proc.returncode != 0:
+        proc = _run(["vagrant", "plugin", "list"], timeout=60)
+    if proc is None or proc.returncode != 0:
+        return None
     return [line.split()[0] for line in proc.stdout.splitlines() if line.strip() and not line.startswith(" ")]
 
 
@@ -435,6 +441,7 @@ def vm_runtime_status() -> dict[str, object]:
 
 def _vm_runtime_status_uncached() -> dict[str, object]:
     plugins = vagrant_plugins() if shutil.which("vagrant") else []
+    vmware_plugin = None if plugins is None else "vagrant-vmware-desktop" in plugins
     return {
         "host_os": "windows" if is_windows() else ("macos" if is_macos() else "linux"),
         "host_arch": os.uname().machine if hasattr(os, "uname") else os.environ.get("PROCESSOR_ARCHITECTURE", ""),
@@ -442,8 +449,8 @@ def _vm_runtime_status_uncached() -> dict[str, object]:
         "virtualbox_version": virtualbox_version(),
         "virtualbox_extpack": virtualbox_extpack_installed(),
         "vmware_vmrun": vmrun_path(),
-        "vmware_plugin": "vagrant-vmware-desktop" in plugins,
-        "vmware_utility": vmware_utility_running() if "vagrant-vmware-desktop" in plugins else None,
+        "vmware_plugin": vmware_plugin,
+        "vmware_utility": None if vmware_plugin is False else vmware_utility_running(),
         "hypervisor_present": hypervisor_present(),
         "memory_mb": host_memory_mb(),
     }
@@ -461,7 +468,8 @@ def provider_problem(provider: Provider, status: dict[str, object] | None = None
     if provider is Provider.VMWARE:
         if not status["vmware_vmrun"]:
             return "vmware_missing", "VMware Workstation was not found (vmrun is missing)."
-        if not status["vmware_plugin"]:
+        # None means nobody could tell: let the build try rather than call an installed plugin missing.
+        if status["vmware_plugin"] is False:
             return (
                 "vmware_plugin_missing",
                 "The Vagrant VMware plugin is missing. Run: vagrant plugin install vagrant-vmware-desktop "
