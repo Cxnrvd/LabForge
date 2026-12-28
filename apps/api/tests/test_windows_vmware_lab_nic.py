@@ -296,3 +296,13 @@ def test_a_reserved_address_is_used_without_looking_it_up():
         # Without a reservation the lease file is the only place that gives the NAT address.
         plain = generate_artifacts(topo, lab_id=3).vagrantfile
         assert "m.ssh.host" not in plain and "v.enable_vmrun_ip_lookup = true" not in plain, name
+
+
+def test_questions_for_output_are_short(windows_vmware_topology):
+    # With Vagrant's own 30 minutes per question, a machine that reports a finished command only on the
+    # next question holds up the build for that long (dfir-lab, 28 December: 70 s per login with 60 s).
+    with zipfile.ZipFile(io.BytesIO(generate_zip(windows_vmware_topology))) as zf:
+        vagrantfile = zf.read("Vagrantfile").decode("utf-8")
+    assert "session_opts.merge(operation_timeout: 10)" in vagrantfile
+    for message in ("CommandOutput", "KeepAlive"):
+        assert f"WinRM::WSMV::{message}.prepend(LabForgeShortQuestion)" in vagrantfile

@@ -73,6 +73,19 @@ unless defined?(LabForgeWindowsReady)
   end
   VagrantPlugins::GuestWindows::Cap::Reboot.singleton_class.prepend(LabForgeAskAgain)
 
+  # Windows does not always report at once that a command has finished; the report then only comes
+  # with the next question. Vagrant lets every question for output stand for 30 minutes, so one such
+  # command could stop a build for that long. Asking every ten seconds is part of the protocol: a
+  # command that needs longer goes on, and no output is lost.
+  module LabForgeShortQuestion
+    def initialize(session_opts, *rest)
+      super(session_opts.merge(operation_timeout: 10), *rest)
+    end
+  end
+  require "winrm"
+  WinRM::WSMV::CommandOutput.prepend(LabForgeShortQuestion)
+  WinRM::WSMV::KeepAlive.prepend(LabForgeShortQuestion)
+
   class LabForgeWindowsReady < Vagrant.plugin("2")
     name "LabForge: wait for Windows"
 
