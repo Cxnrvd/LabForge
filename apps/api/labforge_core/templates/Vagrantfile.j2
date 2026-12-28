@@ -39,6 +39,67 @@ box_architecture = case host_cpu
   end
 {% endif %}
 
+{% if vagrant_nodes | selectattr("is_windows") | list %}
+# Waits until a Windows machine accepts logins several times in a row and, if a name is given, runs
+# under that name. Vagrant ends the whole build when one login is refused at the wrong moment, and
+# Windows refuses logins for a while during its first start and around a rename.
+unless defined?(LabForgeWindowsReady)
+  class LabForgeWindowsReady < Vagrant.plugin("2")
+    name "LabForge: wait for Windows"
+
+    class NotReady < Vagrant::Errors::VagrantError
+      error_message("The Windows machine did not become ready in time. The last reason is in the lines above.")
+    end
+
+    config(:labforge_windows_ready, :provisioner) do
+      Class.new(Vagrant.plugin("2", :config)) do
+        attr_accessor :computer_name, :timeout, :pause
+      end
+    end
+
+    provisioner(:labforge_windows_ready) do
+      Class.new(Vagrant.plugin("2", :provisioner)) do
+        def provision
+          wanted = config.computer_name.to_s[0, 15].upcase
+          pause = config.pause || 5
+          started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+          good = 0
+          shown = nil
+          while good < 3
+            reason = problem(wanted)
+            waited = (Process.clock_gettime(Process::CLOCK_MONOTONIC) - started).round
+            good = reason ? 0 : good + 1
+            if reason && reason != shown
+              @machine.ui.detail("[#{waited} s] not ready yet: #{reason}")
+              shown = reason
+            end
+            raise NotReady if reason && waited > (config.timeout || 1200)
+            sleep pause if good < 3
+          end
+          @machine.ui.detail("[+] Windows is ready#{wanted.empty? ? "" : " as #{wanted}"}")
+        end
+
+        # nil when a fresh login works and the name is right, else what is wrong.
+        def problem(wanted)
+          name = +""
+          Timeout.timeout(60) do
+            @machine.communicate.reset!
+            @machine.communicate.execute("[Environment]::MachineName", error_check: false) do |type, data|
+              name << data if type == :stdout
+            end
+          end
+          name = name.strip.upcase
+          return "no answer" if name.empty?
+          wanted.empty? || name == wanted ? nil : "the name is still #{name}"
+        rescue StandardError => e
+          "#{e.class}: #{e.message.to_s.lines.first.to_s.strip}"
+        end
+      end
+    end
+  end
+end
+
+{% endif %}
 Vagrant.configure("2") do |config|
 {% for n in vagrant_nodes %}
   config.vm.define {{ n.hostname | tojson }} do |m|
@@ -57,15 +118,9 @@ Vagrant.configure("2") do |config|
 {% if not n.is_windows %}
     m.vm.hostname = {{ n.hostname | tojson }}
 {% else %}
-    # Vagrant's own Windows rename on vmware_desktop ("Setting hostname..."
-    # followed by a built-in shutdown /r /t 5) raises WinRM connection refused
-    # with no retry on reconnect (observed on 1f13f1e debug run). We do the
-    # rename ourselves below via provision/labforge_set_hostname.ps1 and let
-    # Vagrant drive the reboot via reboot: true on that provisioner (the same
-    # pattern the Linux kernel-upgrade step uses; see also VAGRANT_MAX_REBOOT_RETRY_DURATION=900
-    # in build_runner.py). S32 (shutdown /r /t 30 + exit 0) ran into the next
-    # provisioner mid-reboot; S49 (shutdown /r /t 0 + Start-Sleep) returned
-    # Windows exit 267014 which Vagrant treated as a failed command.
+    # No m.vm.hostname here: Vagrant's own rename lost its connection on
+    # vmware_desktop and ended the build. The labforge-set-hostname step
+    # below renames the machine instead.
 {% endif %}
 {% if n.start_delay_seconds %}
     # Start order: wait {{ n.start_delay_seconds }} seconds after the machines it follows before booting this one.
@@ -229,6 +284,7 @@ Vagrant.configure("2") do |config|
     # bug seen on 872f6f7).
     m.winrm.host = {{ n.nat_ip | tojson }}
 {% endif %}
+    m.vm.provision "labforge-first-login", type: "labforge_windows_ready"
 {% for nic in n.vmware_lab_nics %}
     # Vagrant plugins/guests/windows/cap/configure_networks.rb prints
     # "Configuring secondary network adapters through VMware on Windows is
@@ -242,15 +298,17 @@ Vagrant.configure("2") do |config|
       args: [{{ nic.mac | tojson }}, {{ nic.ip | tojson }}, {{ nic.prefix | string | tojson }}],
       privileged: true
 {% endfor %}
-    # We own the Windows rename instead of Vagrant (see the comment where
-    # m.vm.hostname is omitted). Runs after the lab NICs so the role scripts
-    # below start on a box that already has the correct hostname.
+    # The script only leaves a task behind in Windows, which renames the
+    # machine and restarts it once Vagrant has closed its connection. The
+    # next step waits for the machine to come back under its new name.
     m.vm.provision "shell",
       name: "labforge-set-hostname",
       path: "provision/labforge_set_hostname.ps1",
       args: [{{ n.hostname | tojson }}],
-      privileged: true,
-      reboot: true
+      privileged: true
+    m.vm.provision "labforge-renamed", type: "labforge_windows_ready" do |w|
+      w.computer_name = {{ n.hostname | tojson }}
+    end
     m.vm.provision "shell",
       path: {{ n.provision_script | tojson }},
       privileged: true

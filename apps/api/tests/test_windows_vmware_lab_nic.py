@@ -127,9 +127,8 @@ def test_bundle_pins_mac_and_ships_lab_nic_script(windows_vmware_topology):
 def test_windows_bundle_owns_the_rename_not_vagrant(windows_vmware_topology):
     # Vagrant's own Windows rename step raises WinRM connection refused with
     # no retry on vmware_desktop (debug log of 1f13f1e, same shape on
-    # 2506a76). We skip m.vm.hostname for Windows guests and rename in a
-    # provisioner that does shutdown /r /t 30 so winrm.max_tries covers the
-    # reconnect, matching the pattern that already works for AD DCPROMO.
+    # 2506a76). We skip m.vm.hostname for Windows guests and rename in a task
+    # inside Windows, after Vagrant has closed its connection.
     data = generate_zip(windows_vmware_topology)
     with zipfile.ZipFile(io.BytesIO(data)) as zf:
         names = set(zf.namelist())
@@ -139,6 +138,34 @@ def test_windows_bundle_owns_the_rename_not_vagrant(windows_vmware_topology):
     # No m.vm.hostname for either Windows guest.
     assert 'm.vm.hostname = "DC01"' not in vagrantfile
     assert 'm.vm.hostname = "WKS01"' not in vagrantfile
+    # Vagrant must not restart the machine: it would have to log in right after the rename, and a
+    # refused login there ended a real build. The order matters for each machine.
+    assert "reboot: true" not in vagrantfile
+    for host in ("DC01", "WKS01"):
+        machine = vagrantfile.split(f'config.vm.define "{host}"')[1].split("config.vm.define")[0]
+        steps = ['"labforge-first-login"', '"labforge-lab-nic-1"', '"labforge-set-hostname"',
+                 '"labforge-renamed"', f'w.computer_name = "{host}"', f"provision_{host.lower()}.ps1"]
+        places = [machine.index(step) for step in steps]
+        assert places == sorted(places), host
+
+
+def test_the_rename_waits_until_vagrant_has_let_go(windows_vmware_topology):
+    with zipfile.ZipFile(io.BytesIO(generate_zip(windows_vmware_topology))) as zf:
+        script = zf.read("provision/labforge_set_hostname.ps1").decode("utf-8")
+    outer, inner = script.split("$body = @'")[0] + script.split("\n'@\n")[1], script.split("$body = @'")[1].split("\n'@\n")[0]
+    for command in ("Rename-Computer -NewName", "shutdown /r"):
+        assert command not in outer
+        assert command in inner
+    assert inner.index("Start-Sleep") < inner.index("Rename-Computer -NewName") < inner.index("shutdown /r")
+
+
+def test_only_windows_labs_get_the_waiting_step():
+    topo = LabConfig(
+        name="linux-only", network_cidr="192.168.56.0/24", provider=Provider.VMWARE,
+        nodes=[_node(NodeType.SERVER, "web", "192.168.56.10", OsType.UBUNTU_2204)],
+    )
+    with zipfile.ZipFile(io.BytesIO(generate_zip(topo))) as zf:
+        assert "LabForgeWindowsReady" not in zf.read("Vagrantfile").decode("utf-8")
 
 
 def test_virtualbox_windows_bundle_does_not_pin_mac_or_ship_script():

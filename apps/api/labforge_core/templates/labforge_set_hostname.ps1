@@ -1,18 +1,37 @@
 param([string]$Hostname)
-# Rename this VM. Reboot is Vagrant's job: the provisioner is declared with
-# reboot: true in Vagrantfile.j2, which calls the Windows guest cap to shut
-# down and restart, and Vagrant then waits for WinRM (bounded by
-# VAGRANT_MAX_REBOOT_RETRY_DURATION, set to 900 for Windows topologies in
-# build_runner.py). S32 and S49 both tried to drive the reboot from inside
-# the script; S32's 30-second delay ran into the next provisioner and
-# S49's immediate shutdown returned Windows exit 267014 which Vagrant
-# treated as a failed command. This is the pattern Vagrant's own
-# kernel-upgrade step uses on Linux, and it ships in-tree.
+# Rename this machine and restart it, but not while Vagrant is connected: Windows can refuse logins
+# between a rename and the restart, and Vagrant ends the build when that happens. So this script only
+# starts a task that waits, renames and restarts. The labforge-renamed step in the Vagrantfile then
+# waits for the new name.
 $ErrorActionPreference = "Stop"
-if ($env:COMPUTERNAME -eq $Hostname) {
+$short = $Hostname.Substring(0, [Math]::Min(15, $Hostname.Length))
+if ([Environment]::MachineName -eq $short) {
     Write-Host "[+] hostname already $Hostname"
     exit 0
 }
-Rename-Computer -NewName $Hostname -Force -ErrorAction Stop
-Write-Host "[+] renamed from $env:COMPUTERNAME to $Hostname; Vagrant will reboot"
+if (-not (Test-Path C:\Labforge)) { New-Item -ItemType Directory -Path C:\Labforge | Out-Null }
+$body = @'
+param([string]$Hostname)
+Start-Transcript -Path C:\Labforge\rename.log -Append | Out-Null
+Start-Sleep -Seconds 20
+foreach ($try in 1..10) {
+    try {
+        Rename-Computer -NewName $Hostname -Force -ErrorAction Stop
+        break
+    } catch {
+        Write-Host "[!] rename, try $try of 10: $_"
+        Start-Sleep -Seconds 15
+    }
+}
+Unregister-ScheduledTask -TaskName "LabForgeRename" -Confirm:$false -ErrorAction SilentlyContinue
+Stop-Transcript | Out-Null
+shutdown /r /t 0 /f
+'@
+Set-Content -Path C:\Labforge\rename.ps1 -Value $body -Force
+$action    = New-ScheduledTaskAction -Execute "powershell.exe" -Argument "-ExecutionPolicy Bypass -NoProfile -File C:\Labforge\rename.ps1 -Hostname $Hostname"
+$principal = New-ScheduledTaskPrincipal -UserId "SYSTEM" -LogonType ServiceAccount -RunLevel Highest
+$settings  = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
+Register-ScheduledTask -TaskName "LabForgeRename" -Action $action -Principal $principal -Settings $settings -Force | Out-Null
+Start-ScheduledTask -TaskName "LabForgeRename"
+Write-Host "[+] $([Environment]::MachineName) becomes $Hostname and restarts in 20 seconds"
 exit 0

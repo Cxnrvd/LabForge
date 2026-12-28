@@ -741,11 +741,8 @@ def generate_artifacts(
         ).read_text(encoding="utf-8")
 
     # Ship the hostname-setter whenever any Windows guest is in the lab. We
-    # own the rename instead of Vagrant on every provider, because Vagrant's
-    # built-in `shutdown /r /t 5` reboot step on Windows raises WinRM
-    # connection refused with no retry on vmware_desktop; same path on
-    # VirtualBox is less fragile but the same script is harmless either
-    # way, so keep behaviour uniform.
+    # own the rename instead of Vagrant on every provider: Vagrant loses its
+    # connection on vmware_desktop when it renames a Windows machine itself.
     if any(n["is_windows"] for n in vagrant_nodes):
         flat_scripts["labforge_set_hostname.ps1"] = (
             Path(get_settings().jinja_dir) / "labforge_set_hostname.ps1"
