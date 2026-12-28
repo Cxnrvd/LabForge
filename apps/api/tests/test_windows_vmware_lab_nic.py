@@ -415,6 +415,15 @@ puts run([[0, 0, 0, 0], [1, 0, 0, 0]], gone, path: "provision/other.ps1")
 """
 
 
+def test_vmware_does_not_update_its_tools_during_a_build(windows_vmware_topology):
+    # telecom-ad, 28 December: VMwareToolsUpgrader.exe restarted MSSQL01 22 seconds into its setup script.
+    with zipfile.ZipFile(io.BytesIO(generate_zip(windows_vmware_topology))) as zf:
+        vagrantfile = zf.read("Vagrantfile").decode("utf-8")
+    machines = vagrantfile.count('v.vmx["memsize"]')
+    assert machines
+    assert vagrantfile.count('v.vmx["tools.upgrade.policy"] = "manual"') == machines
+
+
 def test_a_setup_script_cut_off_by_a_restart_runs_again(windows_vmware_topology, tmp_path):
     # basic-ad, 28 December: Windows restarted DC01 while it installed the domain role, and the build
     # ended. A script that failed by itself must still end the build.
