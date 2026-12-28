@@ -1,0 +1,11 @@
+# Windows test 50: basic-ad comes back, after telecom-ad-rts
+
+On the second computer the first Windows 10 machine of basic-ad freezes in its first start, three times out of three. That is being
+looked at there. Here the same lab already got past that point, so it does not have to wait.
+
+1. Nothing changes for the two tests before it: test 33 (ransomware-intrusion-lab), then test 44 (telecom-ad-rts), both on `dfd2c26`.
+2. After telecom-ad-rts, pass or fail, with 0 machines in vmrun list: basic-ad on the same whole commit `dfd2c26` (no new setup needed)
+   with `--twice --stop-on-fail --build-seconds 14400`, `workspaces-50`, `labforge-50.db`, `batch50-basic-ad`, other rules as in 35.
+   A script that waits for the process id of the telecom script is enough. This replaces the skip of test 46.
+3. Pictures as in test 47, into the folder basic-adscreenshots.
+4. Report: that the waiting script stands, then the start and the result.
