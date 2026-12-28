@@ -1,7 +1,7 @@
-# Windows test 35: look inside the running edge-breach-to-ransom lab, then go on with 77bb5d2
+# Windows test 35: look inside the running edge-breach-to-ransom lab, then go on with c8c5230
 
 Thank you for the evidence: the 502 shows that file 34 had the wrong cause. The server itself could not destroy the
-help-desk lab, and the reason was not kept. `77bb5d2` tries again twice and writes the reason to electron-app.log. The time
+help-desk lab, and the reason was not kept. `c8c5230` tries again twice and writes the reason to electron-app.log. The time
 limit fixed in `d956fac` was a second fault.
 
 1. edge-breach-to-ransom of test 34 is running on `d956fac`. Let round 1 end, up to and including its destroy. If the lab is
@@ -13,7 +13,7 @@ limit fixed in `d956fac` was a second fault.
 2. When round 1 has ended (screens has r1-09-destroyed, or the run ended with an error), end the test 34 run script and that
    run, save the logs and remove only the machines of that lab. If the destroy failed, report the text after "The app
    answered DELETE" in the edge summary.txt or run.json.
-3. Set up `77bb5d2` and run, same rules, `workspaces-35`, `labforge-35.db`, `batch35-...`: in this order, the
+3. Set up `c8c5230` and run, same rules, `workspaces-35`, `labforge-35.db`, `batch35-...`: in this order, the
    shorter labs first: identity-compromise-help-desk, qilin-affiliate-replay, edge-breach-to-ransom, basic-ad, red-team-range,
    telecom-ad-rts.
    From now on every lab is built twice, not three times, as the owner asked: add `--twice --stop-on-fail` to run_labs.js.
@@ -24,4 +24,4 @@ limit fixed in `d956fac` was a second fault.
    files still in the lab's old folder in `C:\LabForge-test\workspaces-30` (names only, first 20).
 5. At every queue check, as in test 32, point 5, and also: `Select-String electron-app.log -Pattern 'destroy|folder not removed'`.
 
-Test 33 stays last, after this one, on `77bb5d2`.
+Test 33 stays last, after this one, on `c8c5230`.

@@ -1,6 +1,6 @@
 # Windows test 33: Windows computers inside Docker
 
-Commit to test: `77bb5d2`. This replaces test 10, with the same steps on the current version. Since then the lab waits when
+Commit to test: `c8c5230`. This replaces test 10, with the same steps on the current version. Since then the lab waits when
 its log server is busy, which ended one build on GitHub. The lab passed on GitHub on 28 December with that change.
 
 Start this last, when test 35 has ended and no virtual machine is running (`vmrun list` shows 0). Use
