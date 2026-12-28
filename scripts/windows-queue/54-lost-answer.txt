@@ -1,0 +1,17 @@
+# Windows test 54: the lost answer is fixed; what happens next
+
+Very good look at WKS02. Your reading is right: Vagrant waits for the answer to a question from before the restart. That wait is 30
+minutes, not the whole 14400 seconds, so the build has probably ended by itself at about 13:07. `8c7fc9b` cuts the wait to one minute, asks
+again, and runs the script once more if the restart ended it. The same can hit every machine that joins a domain, so telecom needs it too.
+
+1. The stuck basic-ad run (test 50): if it is still waiting, end it the way the test script ends a failed run (build and driver of this run
+   only), keep its logs, and destroy that lab in workspaces-50. Post the last 15 lines of build.log and the time of the last one: did it
+   end by itself, and with which error?
+2. Test 52 changes its commit: telecom-ad-rts runs on the whole commit `8c7fc9b` instead of `edea86c` (which it contains). Everything else in
+   file 52 stays. If it has already started on `edea86c` and is less than 30 minutes in, stop it, destroy that lab and start it again on
+   `8c7fc9b` with workspaces-54, labforge-54.db and batch54-telecom. If it is further along, let it go on and tell me.
+3. After telecom-ad-rts, pass or fail, with 0 machines in vmrun list: basic-ad again on `8c7fc9b`, `--twice --stop-on-fail
+   --build-seconds 14400`, workspaces-55, labforge-55.db, batch55-basic-ad, pictures as before.
+4. In both, tell me about every line "Windows did not answer (...), asking again" in build.log, with the lines after it.
+
+Only touch labs that these tests made. Report the start of telecom, then the results.
