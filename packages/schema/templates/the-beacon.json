@@ -53,6 +53,6 @@
     }
   ],
   "edges": [],
-  "experimental": true,
-  "experimental_reason": "Needs your own Cobalt Strike server. The lab has not passed the full test with one yet."
+  "experimental": false,
+  "experimental_reason": null
 }

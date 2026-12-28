@@ -218,6 +218,7 @@ Loaded from `packages/schema/templates/`.
 - `smart-factory` — two OpenPLC controllers, a FUXA control screen, two test cameras, a firewall between the zones and Wazuh, in Docker (~10 GB)
 - `splunk-walkthrough-lab` — a Splunk server that receives the logs of a Linux victim, and a Kali attacker (~6 GB, Docker-only)
 - `wan-sim` — three branch offices joined by real OSPF routers, in Docker (~1.3 GB)
+- `the-beacon` — C2 beacon detection drill: one VMware victim VM; attacker is your own licensed Kali + Cobalt Strike team server (BYO, LabForge does not touch it). Before deploying the implant, put the victim and attacker VMs on a host-only network with no internet access, and take a snapshot of the clean victim. LabForge automates snapshots for Docker and Vagrant VM labs; snapshot the BYO attacker yourself with `vmrun`.
 - `wifi-lab` — real `hostapd` AP on passed-through hardware; switch live between open/WEP/WPA2/WPA3/WPS/hidden-SSID/MAC-filter/Enterprise scenarios from the dashboard, with a Wazuh SIEM watching (~11 GB, VMware, three USB Wi-Fi adapters)
 
 Every other template ships as **experimental**: it has not passed the full test yet. The gallery shows an "Experimental" badge on each; building isn't blocked, but a failed or partial result is a finding, not a regression.
@@ -230,7 +231,6 @@ Every other template ships as **experimental**: it has not passed the full test 
 - `ransomware-intrusion-lab` — Elastic/Kibana SIEM hunt over a synthetic double-extortion intrusion, plus 2 real Windows victims, Docker-only (~10 GB)
 - `red-team-range` — firewall, a web shop with a known hole, a database and a Windows domain, with the connections on the canvas enforced, in VMware (~14 GB)
 - `telecom-ad-rts` — a phone company to break into: IIS portal, SQL Server, certificate authority, public DNS, mail and a Windows domain, on VMware (~16 GB)
-- `the-beacon` — C2 beacon detection drill: one VMware victim VM; attacker is your own licensed Kali + Cobalt Strike team server (BYO, LabForge does not touch it). Before deploying the implant, put the victim and attacker VMs on a host-only network with no internet access, and take a snapshot of the clean victim. LabForge automates snapshots for Docker and Vagrant VM labs; snapshot the BYO attacker yourself with `vmrun`.
 
 Each template is just a JSON file; drop your own next to them.
 
