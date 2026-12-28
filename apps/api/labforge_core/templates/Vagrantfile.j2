@@ -237,6 +237,90 @@ unless defined?(LabForgeWindowsReady)
   end
   VagrantPlugins::Shell::Provisioner.prepend(LabForgeTryAgain)
 
+  # Windows can restart in the middle of a machine's setup script, and the script then ends with an
+  # error or without an answer. The script notes its start and its end in provision.log, and leaves a
+  # registry key behind that is gone after a restart. So after an error this looks at the machine: a
+  # script that got to its end is done, one that a restart cut off runs again, and any other error
+  # still ends the build.
+  module LabForgeCutOff
+    SETUP = %r{\Aprovision/provision_[^/]+\.ps1\z}
+    TRIES = 3
+    LOOK = <<~'PS'
+      $log = Get-Content C:\Labforge\provision.log -ErrorAction SilentlyContinue
+      $count = foreach ($word in "start", "complete", "FINISHED WITH ERRORS") {
+          @($log | Where-Object { $_ -like "=== LabForge provisioner $word for *" }).Count
+      }
+      "labforge " + ($count -join " ") + " " + [int](Test-Path HKLM:\SOFTWARE\LabForgeThisStart)
+    PS
+    WHY = <<~'PS'
+      (Get-WinEvent -FilterHashtable @{LogName="System"; Id=1074} -MaxEvents 1).Message -replace "\s+", " "
+    PS
+
+    def self.ask(machine, script)
+      info = VagrantPlugins::CommunicatorWinRM::Helper.winrm_info(machine)
+      winrm = machine.config.winrm
+      connection = WinRM::Connection.new(
+        endpoint: "http://#{info[:host]}:#{info[:port]}/wsman", transport: :plaintext, basic_auth_only: true,
+        user: winrm.username, password: winrm.password, retry_limit: 1, retry_delay: 1
+      )
+      Timeout.timeout(120) { connection.shell(:powershell) { |shell| shell.run(script).stdout.to_s } }
+    rescue StandardError
+      ""
+    end
+
+    def self.look(machine)
+      found = ask(machine, LOOK)[/labforge (\d+ \d+ \d+ \d+)/, 1]
+      found && found.split.map(&:to_i)
+    end
+
+    # :done, :again or :failed
+    def self.judge(machine, before)
+      return :failed if before.nil?
+      asked = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+      pause = ENV.fetch("LABFORGE_LOOK_PAUSE", "10").to_f
+      loop do
+        waited = Process.clock_gettime(Process::CLOCK_MONOTONIC) - asked
+        started, complete, errors, same_start = look(machine)
+        if started
+          return :done if complete > before[1]
+          return :failed if errors > before[2]
+          return :again if same_start.zero?
+          return :failed if waited > pause * 18
+        end
+        return :failed if waited > pause * 90
+        sleep(pause)
+      end
+    end
+
+    def provision_winrm(args)
+      return super unless config.path.to_s.match?(SETUP)
+      try = 1
+      before = LabForgeCutOff.look(@machine)
+      begin
+        super
+      rescue StandardError => e
+        @machine.ui.detail("The setup script broke off (#{e.class}), looking at the machine")
+        verdict = LabForgeCutOff.judge(@machine, before)
+        if verdict == :done
+          @machine.ui.detail("[+] The setup script had got to its end; only its answer was lost")
+          return
+        end
+        raise if verdict == :failed || try >= TRIES
+        try += 1
+        why = LabForgeCutOff.ask(@machine, WHY).strip[0, 300]
+        @machine.ui.detail("Windows restarted during the setup script, running it again (#{try} of #{TRIES}). #{why}")
+        begin
+          @machine.communicate.reset!
+        rescue StandardError
+          nil
+        end
+        before = LabForgeCutOff.look(@machine) || before
+        retry
+      end
+    end
+  end
+  VagrantPlugins::Shell::Provisioner.prepend(LabForgeCutOff)
+
   class LabForgeWindowsReady < Vagrant.plugin("2")
     name "LabForge: wait for Windows"
 

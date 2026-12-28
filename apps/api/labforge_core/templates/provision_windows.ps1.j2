@@ -11,6 +11,9 @@ $logDir  = "C:\Labforge"
 $logPath = "$logDir\provision.log"
 if (-not (Test-Path $logDir)) { New-Item -ItemType Directory -Path $logDir | Out-Null }
 Start-Transcript -Path $logPath -Append | Out-Null
+# This key is gone after a restart. The Vagrantfile looks for it when this script breaks off.
+[Microsoft.Win32.Registry]::LocalMachine.CreateSubKey("SOFTWARE\LabForgeThisStart",
+    [Microsoft.Win32.RegistryKeyPermissionCheck]::ReadWriteSubTree, [Microsoft.Win32.RegistryOptions]::Volatile).Close()
 
 Write-Host "=== LabForge provisioner start for {{ node.config.hostname }} ==="
 

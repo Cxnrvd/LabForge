@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import io
 import os
+import re
 import shutil
 import subprocess
 import zipfile
@@ -219,7 +220,6 @@ def test_nat_mac_and_nat_ip_stable_and_distinct():
 
 
 def test_vmware_windows_emits_nat_pinning_with_host_subnet():
-    import re
 
     from labforge_schema import (
         Credentials,
@@ -265,7 +265,6 @@ def test_vmware_windows_emits_nat_pinning_with_host_subnet():
 
 def test_vmware_linux_gets_a_reserved_address_too():
     # the-beacon and dfir-lab on a Windows computer: "not yet ready for SSH" right after the hostname was set.
-    import re
 
     from labforge_core.services.generator import generate_artifacts
     from labforge_core.services.template_loader import get_template
@@ -283,7 +282,6 @@ def test_vmware_linux_gets_a_reserved_address_too():
 def test_a_reserved_address_is_used_without_looking_it_up():
     # the-beacon on a Windows computer: the machine was up at its reserved address, but Vagrant's utility
     # cannot find reservations on 64-bit Windows, and waited for an address for ever.
-    import re
 
     from labforge_core.services.generator import generate_artifacts
     from labforge_core.services.template_loader import get_template
@@ -376,6 +374,78 @@ def test_an_answer_that_got_lost_is_asked_for_again(windows_vmware_topology, tmp
         said, "output after 4",
         said, "WinRM::WinRMWSManFault 2150858843 after 2",
         "RuntimeError something else after 1",
+    ]
+
+
+CUT_OFF_CHECK = r"""
+MODULE
+Ui = Struct.new(:lines) { def detail(t) = lines << t }
+Machine = Struct.new(:ui)
+class Base
+  attr_reader :runs
+  def config = Struct.new(:path).new(@path)
+  def provision_winrm(_) = (@runs += 1; step = @steps.shift; raise step if step)
+end
+class Setup < Base
+  prepend LabForgeCutOff
+  def initialize(path, steps) = (@path, @steps, @runs, @machine = path, steps, 0, Machine.new(Ui.new([])))
+  def try
+    provision_winrm("")
+    "ok after #{runs}"
+  rescue StandardError => e
+    "#{e.message} after #{runs}"
+  end
+end
+$looks = []
+def LabForgeCutOff.look(_) = $looks.size > 1 ? $looks.shift : $looks.first
+def LabForgeCutOff.ask(*) = "why"
+def run(looks, *steps, path: "provision/provision_dc01.ps1")
+  $looks = looks
+  Setup.new(path, steps).try
+end
+gone = RuntimeError.new("exit 1")
+puts run([[0, 0, 0, 0]])
+puts run([[0, 0, 0, 0], [1, 0, 0, 1], nil, [1, 0, 0, 0]], gone)
+puts run([[0, 0, 0, 0], [1, 1, 0, 0]], gone)
+puts run([[1, 1, 0, 0], [2, 1, 1, 1]], gone)
+puts run([[1, 1, 0, 1], [2, 1, 0, 1]], gone)
+puts run([[0, 0, 0, 0], [1, 0, 0, 0]], gone, gone, gone, gone)
+puts run([nil, [1, 0, 0, 0]], gone)
+puts run([[0, 0, 0, 0], [1, 0, 0, 0]], gone, path: "provision/other.ps1")
+"""
+
+
+def test_a_setup_script_cut_off_by_a_restart_runs_again(windows_vmware_topology, tmp_path):
+    # basic-ad, 28 December: Windows restarted DC01 while it installed the domain role, and the build
+    # ended. A script that failed by itself must still end the build.
+    with zipfile.ZipFile(io.BytesIO(generate_zip(windows_vmware_topology))) as zf:
+        vagrantfile = zf.read("Vagrantfile").decode("utf-8")
+        scripts = [zf.read(n).decode("utf-8") for n in zf.namelist() if re.search(r"provision/provision_.*\.ps1$", n)]
+    assert "Shell::Provisioner.prepend(LabForgeCutOff)" in vagrantfile
+    assert scripts
+    for body in scripts:
+        assert "LabForgeThisStart" in body and "RegistryOptions]::Volatile" in body
+        for word in ("start", "complete", "FINISHED WITH ERRORS"):
+            assert f'"=== LabForge provisioner {word} for ' in body
+    ruby = shutil.which("ruby")
+    if not ruby:
+        pytest.skip("needs ruby")
+    start = vagrantfile.index("  module LabForgeCutOff")
+    module = vagrantfile[start:vagrantfile.index("  VagrantPlugins::Shell::Provisioner.prepend(LabForgeCutOff)", start)]
+    script = tmp_path / "check.rb"
+    script.write_text(CUT_OFF_CHECK.replace("MODULE", module), encoding="utf-8")
+    env = {**os.environ, "LABFORGE_LOOK_PAUSE": "0.01"}
+    out = subprocess.run([ruby, str(script)], env=env, capture_output=True, text=True, timeout=60)
+    assert out.returncode == 0, out.stderr
+    assert out.stdout.splitlines() == [
+        "ok after 1",
+        "ok after 2",  # cut off by a restart
+        "ok after 1",  # finished, only the answer was lost
+        "exit 1 after 1",  # the script reported errors itself
+        "exit 1 after 1",  # stopped, but Windows did not restart
+        "exit 1 after 3",  # not for ever
+        "exit 1 after 1",  # the machine could not be asked before
+        "exit 1 after 1",  # some other script
     ]
 
 
