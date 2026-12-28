@@ -33,11 +33,24 @@ RUN useradd -m -s /usr/sbin/nologin log4shell
 WORKDIR /opt/log4shell
 
 # Pin to the Log4j build Log4Shell was disclosed against.
-RUN wget -q https://archive.apache.org/dist/logging/log4j/2.14.1/apache-log4j-2.14.1-bin.zip -O log4j.zip \
-    && unzip -q log4j.zip \
-    && mv apache-log4j-2.14.1-bin/log4j-core-2.14.1.jar . \
-    && mv apache-log4j-2.14.1-bin/log4j-api-2.14.1.jar . \
-    && rm -rf log4j.zip apache-log4j-2.14.1-bin
+# Apache's archive sometimes refuses connections, so ask again, then take the same two files from
+# Google's copy of Maven Central.
+RUN set -e; \
+    for i in 1 2 3; do \
+      wget -nv -T 30 -t 2 https://archive.apache.org/dist/logging/log4j/2.14.1/apache-log4j-2.14.1-bin.zip -O log4j.zip \
+        && echo "dc0d6d74b8fb95ffe754f39e98f84a6f59ff67633f2ac94dacfc4c924df848c9  log4j.zip" | sha256sum -c \
+        && break; \
+      rm -f log4j.zip; sleep 10; \
+    done; \
+    if [ -f log4j.zip ]; then \
+      unzip -q -j log4j.zip '*/log4j-core-2.14.1.jar' '*/log4j-api-2.14.1.jar'; rm log4j.zip; \
+    else \
+      for f in core api; do \
+        wget -nv -T 30 -t 5 --retry-on-http-error=429,503 https://maven-central.storage-download.googleapis.com/maven2/org/apache/logging/log4j/log4j-$f/2.14.1/log4j-$f-2.14.1.jar; \
+      done; \
+      echo "ade7402a70667a727635d5c4c29495f4ff96f061f12539763f6f123973b465b0  log4j-core-2.14.1.jar" | sha256sum -c; \
+      echo "8caf58db006c609949a0068110395a33067a2bad707c3da35e959c0473f9a916  log4j-api-2.14.1.jar" | sha256sum -c; \
+    fi
 
 COPY VulnApp.java .
 RUN javac -cp "log4j-core-2.14.1.jar:log4j-api-2.14.1.jar" VulnApp.java \
