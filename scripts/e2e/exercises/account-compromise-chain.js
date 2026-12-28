@@ -10,6 +10,19 @@
 const { spawnSync } = require("node:child_process");
 
 const ATTACKER_NAME = "lf-attacker-b1";
+const ATTACKER_IMAGE = "ubuntu:22.04";
+const NO_TOOLS = 90;
+
+// Installs what the attacker needs. A mirror can fail for a moment, so it tries three times, and
+// without the tools it ends with its own exit code: every login after that would fail for the wrong reason.
+const INSTALL_TOOLS = `
+    for try in 1 2 3; do
+      apt-get update -qq >/dev/null 2>&1
+      apt-get install -y -qq sshpass openssh-client >/dev/null 2>&1
+      command -v sshpass >/dev/null && command -v ssh >/dev/null && break
+      sleep 10
+    done
+    command -v sshpass >/dev/null && command -v ssh >/dev/null || { echo "could not install sshpass and ssh" >&2; exit ${NO_TOOLS}; }`;
 
 function sh(cmd, args, opts = {}) {
   const r = spawnSync(cmd, args, { encoding: "utf8", ...opts });
@@ -56,6 +69,25 @@ function stopAttacker() {
   sh("docker", ["rm", "-f", ATTACKER_NAME]);
 }
 
+// Docker Hub sometimes answers with an error for a moment. Fetch the image before the attack starts.
+function fetchAttackerImage(log, run = sh, wait = (s) => spawnSync(process.execPath, ["-e", `setTimeout(() => {}, ${s * 1000})`])) {
+  if (run("docker", ["image", "inspect", ATTACKER_IMAGE]).code === 0) return;
+  for (let i = 1; ; i += 1) {
+    const r = run("docker", ["pull", "-q", ATTACKER_IMAGE]);
+    if (r.code === 0) return;
+    log(`[b1] could not download ${ATTACKER_IMAGE}, try ${i} of 5: ${r.stderr.slice(0, 300)}`);
+    if (i === 5) throw new Error(`the attacker image ${ATTACKER_IMAGE} could not be downloaded: ${r.stderr.slice(0, 300)}`);
+    wait(i * 10);
+  }
+}
+
+// 125 to 127: docker could not start the container or its shell. A failed login is not one of these.
+function mustHaveRun(what, r) {
+  if (r.code === null || [NO_TOOLS, 125, 126, 127].includes(r.code)) {
+    throw new Error(`the ${what} never ran (exit ${r.code}): ${r.stderr.slice(0, 400)}`);
+  }
+}
+
 async function runExercise({ project, log }) {
   const net = findNetwork(project);
   const victim = findContainerBySvc(project, "victim");
@@ -65,12 +97,12 @@ async function runExercise({ project, log }) {
     );
   }
   stopAttacker();
+  fetchAttackerImage(log);
   const attackStart = nowIso();
   log(`[b1] attack starts at ${attackStart}, network=${net}`);
   const script = `
     set +e
-    apt-get update -qq >/dev/null 2>&1
-    apt-get install -y -qq sshpass openssh-client >/dev/null 2>&1
+${INSTALL_TOOLS}
     # At least 10 wrong password attempts within 2 minutes.
     for i in $(seq 1 10); do
       sshpass -p "wrong$i" ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=5 jdoe@victim 'true' 2>/dev/null
@@ -91,7 +123,7 @@ async function runExercise({ project, log }) {
     "--network",
     net,
     "-i",
-    "ubuntu:22.04",
+    ATTACKER_IMAGE,
     "bash",
     "-lc",
     script,
@@ -100,6 +132,7 @@ async function runExercise({ project, log }) {
   if (r.code !== 0) {
     log(`[b1] attacker exit=${r.code}, stderr: ${r.stderr.slice(0, 400)}`);
   }
+  mustHaveRun("attack", r);
   log(`[b1] attack ends at ${attackEnd}`);
   return { attackStart, attackEnd, attackerStdout: r.stdout };
 }
@@ -108,11 +141,11 @@ async function runReset({ project, log }) {
   const net = findNetwork(project);
   if (!net) throw new Error("reset: no network for project " + project);
   stopAttacker();
+  fetchAttackerImage(log);
   log("[b1] reset starts");
   const script = `
     set +e
-    apt-get update -qq >/dev/null 2>&1
-    apt-get install -y -qq sshpass openssh-client >/dev/null 2>&1
+${INSTALL_TOOLS}
     sshpass -p password123 ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null jdoe@victim \\
       "echo password123 | sudo -S userdel -r svc-backup 2>&1; \\
        echo DONE_USERDEL; \\
@@ -127,12 +160,13 @@ async function runReset({ project, log }) {
     "--network",
     net,
     "-i",
-    "ubuntu:22.04",
+    ATTACKER_IMAGE,
     "bash",
     "-lc",
     script,
   ]);
   log(`[b1] reset exit=${r.code}`);
+  mustHaveRun("reset", r);
   return r.stdout;
 }
 
@@ -301,6 +335,8 @@ function summarizeAlerts(alerts) {
 }
 
 module.exports = {
+  fetchAttackerImage,
+  mustHaveRun,
   runExercise,
   runReset,
   stopAgent,
