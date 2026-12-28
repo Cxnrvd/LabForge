@@ -23,7 +23,7 @@ from pathlib import Path
 # commit below). Shipped as a patch and embedded base64 so the provisioner needs
 # nothing from the LabForge host but the internet to clone the upstream tree.
 _ATBM_PATCH_B64 = base64.b64encode(
-    (Path(__file__).parent / "assets" / "atbm-kernel-6.1.patch").read_bytes()
+    (Path(__file__).parent / "assets" / "atbm-kernel-6.1.patch").read_bytes().replace(b"\r\n", b"\n")
 ).decode("ascii")
 
 # Detection rules for the Wazuh server. The first file is shared with the Docker labs.
@@ -37,6 +37,32 @@ _WAZUH_INSTALL_FILES = "".join(
     for dest, src in _WAZUH_FILES.items()
 )
 _ATBM_COMMIT = "380838e871c793ff4feb19bd584d9508b162b835"
+
+# Builds and installs the AltoBeam module for kernel $KVER, unless it is there already.
+ATBM_BUILD = (
+    "  SRC=/usr/src/atbm-wifi\n"
+    "  if [ ! -f \"/lib/modules/$KVER/extra/atbm6012bx.ko\" ]; then\n"
+    "    echo \"[atbm-wifi-driver] building AltoBeam driver for kernel $KVER\"\n"
+    "    rm -rf \"$SRC\"\n"
+    "    git clone -q https://github.com/gtxaspec/atbm-wifi \"$SRC\"\n"
+    f"    git -C \"$SRC\" checkout -q {_ATBM_COMMIT}\n"
+    f"    echo '{_ATBM_PATCH_B64}' | base64 -d > /tmp/atbm-kernel-6.1.patch\n"
+    # Most upstream files end their lines with CRLF, the stored patch with LF. Without this option
+    # it does not apply.
+    "    git -C \"$SRC\" apply --ignore-whitespace /tmp/atbm-kernel-6.1.patch\n"
+    "    cp \"$SRC/configs/atbm6012bx.config\" \"$SRC/.config\"\n"
+    "    sed -i 's/^# CONFIG_ATBM_BLE is not set/CONFIG_ATBM_BLE=y\\n"
+    "CONFIG_ATBM_BLE_WIFI_PLATFORM=y/' \"$SRC/.config\"\n"
+    "    grep -q '^CONFIG_ATBM_BLE_WIFI_PLATFORM=y' \"$SRC/.config\"\n"
+    # The top Makefile includes $(PWD)/.config before it defines PWD, so
+    # PWD must be passed in or the module name comes out empty.
+    "    (cd \"$SRC\" && make modules PWD=\"$SRC\" KDIR=\"/lib/modules/$KVER/build\" "
+    ">/var/log/atbm-build.log 2>&1) || { tail -30 /var/log/atbm-build.log; exit 1; }\n"
+    "    install -D -m644 \"$SRC/hal_apollo/atbm6012bx.ko\" "
+    "\"/lib/modules/$KVER/extra/atbm6012bx.ko\"\n"
+    "    depmod -a\n"
+    "  fi\n"
+)
 
 
 @dataclass(frozen=True)
@@ -1296,8 +1322,16 @@ apt-get update -y && apt-get install -y vault
         "adapter — on a real kalilinux/rolling node, the attack toolchain is "
         "already part of the box image, not installed by this role.",
         _APT_PREAMBLE + (
-            "apt-get install -y iw wireless-tools usbutils rfkill "
-            "linux-firmware >/dev/null 2>&1 || true\n"
+            # One by one: the firmware package has another name on each system, and apt installs
+            # nothing at all when one name is unknown.
+            "for p in iw wireless-tools usbutils rfkill firmware-mediatek firmware-misc-nonfree linux-firmware; do\n"
+            "  apt-get install -y \"$p\" >/dev/null 2>&1 || echo \"$p is not available here\"\n"
+            "done\n"
+            # The adapter was there before its firmware, so its driver has to start again.
+            "if lsusb | grep -qi '0e8d:7610' && [ -z \"$(iw dev)\" ]; then\n"
+            "  modprobe -r mt76x0u 2>/dev/null || true; modprobe mt76x0u || true\n"
+            "  for i in $(seq 1 30); do [ -n \"$(iw dev)\" ] && break; sleep 1; done\n"
+            "fi\n"
             "rfkill unblock all || true\n"
             "echo '--- USB devices visible to this VM ---'\n"
             "lsusb || true\n"
@@ -1327,26 +1361,7 @@ apt-get update -y && apt-get install -y vault
             "pass it through (VMware) and run: vagrant provision ' \n"
             "else\n"
             "  KVER=$(uname -r)\n"
-            "  SRC=/usr/src/atbm-wifi\n"
-            "  if [ ! -f \"/lib/modules/$KVER/extra/atbm6012bx.ko\" ]; then\n"
-            "    echo \"[atbm-wifi-driver] building AltoBeam driver for kernel $KVER\"\n"
-            "    rm -rf \"$SRC\"\n"
-            "    git clone -q https://github.com/gtxaspec/atbm-wifi \"$SRC\"\n"
-            f"    git -C \"$SRC\" checkout -q {_ATBM_COMMIT}\n"
-            f"    echo '{_ATBM_PATCH_B64}' | base64 -d > /tmp/atbm-kernel-6.1.patch\n"
-            "    git -C \"$SRC\" apply /tmp/atbm-kernel-6.1.patch\n"
-            "    cp \"$SRC/configs/atbm6012bx.config\" \"$SRC/.config\"\n"
-            "    sed -i 's/^# CONFIG_ATBM_BLE is not set/CONFIG_ATBM_BLE=y\\n"
-            "CONFIG_ATBM_BLE_WIFI_PLATFORM=y/' \"$SRC/.config\"\n"
-            "    grep -q '^CONFIG_ATBM_BLE_WIFI_PLATFORM=y' \"$SRC/.config\"\n"
-            # The top Makefile includes $(PWD)/.config before it defines PWD, so
-            # PWD must be passed in or the module name comes out empty.
-            "    (cd \"$SRC\" && make modules PWD=\"$SRC\" KDIR=\"/lib/modules/$KVER/build\" "
-            ">/var/log/atbm-build.log 2>&1) || { tail -30 /var/log/atbm-build.log; exit 1; }\n"
-            "    install -D -m644 \"$SRC/hal_apollo/atbm6012bx.ko\" "
-            "\"/lib/modules/$KVER/extra/atbm6012bx.ko\"\n"
-            "    depmod -a\n"
-            "  fi\n"
+            + ATBM_BUILD +
             # The driver opens its firmware by absolute path, and request_firmware
             # prepends /lib/firmware — hence the nested copy.
             "  mkdir -p /lib/firmware/lib/firmware\n"

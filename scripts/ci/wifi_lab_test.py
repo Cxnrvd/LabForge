@@ -23,6 +23,7 @@ from linux_guest import LinuxGuest
 from windows_guest import kali, make_network, play
 
 from labforge_core.packs.render import parse_verify_output
+from labforge_core.provisioners.role_installers import ATBM_BUILD
 from labforge_core.services import build_runner, generator
 from labforge_core.services.template_loader import get_template
 
@@ -122,6 +123,19 @@ def main() -> int:
             failed += [c["check"] for c in checks if c["status"] != "ok" and c["check"] != NEEDS_ADAPTER]
             failed += [] if checks else [f"no checks ran on {host}"]
         return failed
+
+    # The adapter is not here, but its driver must still build for the kernel Debian ships today.
+    built = vms[AP2].run("""set -e
+export DEBIAN_FRONTEND=noninteractive
+apt-get install -y -qq linux-headers-amd64 build-essential git bc kmod >/dev/null
+KVER=$(ls -d /lib/modules/*/build | sort -V | tail -1 | cut -d/ -f4)
+""" + ATBM_BUILD + """modinfo -k "$KVER" atbm6012bx | grep -i 'v007Ap888B'
+echo "driver built for $KVER"
+""")
+    print(f"===== AltoBeam driver: exit {built.returncode}\n{built.stdout[-1500:]}{built.stderr[-1500:]}", flush=True)
+    if built.returncode:
+        print("FAIL the AltoBeam driver does not build")
+        return 1
 
     end = time.monotonic() + 300
     while prove(show=False) and time.monotonic() < end:

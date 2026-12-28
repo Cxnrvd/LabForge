@@ -50,6 +50,18 @@ def test_ap_second_provisioner_builds_the_combo_driver():
     assert "380838e871c793ff4feb19bd584d9508b162b835" in script
 
 
+def test_the_driver_patch_applies_to_files_with_windows_line_endings():
+    # Upstream uses CRLF and the stored patch LF, so a plain `git apply` is refused.
+    script = _artifacts().provisioner_scripts["provision_ap-second.sh"]
+    assert "apply --ignore-whitespace /tmp/atbm-kernel-6.1.patch" in script
+
+
+def test_one_unknown_package_does_not_stop_the_kali_adapter_setup():
+    script = _artifacts().provisioner_scripts["provision_kali-wifi.sh"]
+    assert "firmware-mediatek" in script
+    assert 'apt-get install -y "$p"' in script
+
+
 def test_ap_target_provisioner_builds_the_realtek_driver():
     script = _artifacts().provisioner_scripts["provision_ap-target.sh"]
     assert "rtl8188fufw.bin" in script
