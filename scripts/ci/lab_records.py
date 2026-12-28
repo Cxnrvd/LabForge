@@ -19,11 +19,13 @@ ON_LINUX = [
     ("firewall rules", "iptables -S 2>/dev/null; iptables -t nat -S 2>/dev/null | grep -v '^-P'; nft list ruleset 2>/dev/null | head -150"),
 ]
 
+# One command each: the "&" between two ends up in the XML of a Windows task, which refuses it.
 WINDOWS = {
-    "network": "ipconfig /all & route print -4",
+    "network": "ipconfig /all",
+    "routes": "route print -4",
     "listening services": "netstat -ano -p tcp | findstr LISTENING",
     "firewall state": "netsh advfirewall show allprofiles state",
-    "domain role": "nltest /dsgetdc:labforge.local & net accounts",
+    "domain controller it uses": "nltest /dsgetdc:labforge.local",
 }
 
 
@@ -58,13 +60,25 @@ for key, n in sorted(seen.items(), key=lambda x: first[x[0]][0]):
     print(f"{first[key][0]:9}{key[0]:<6}{key[1]:8}{key[2]:11}{n:<6}{first[key][1]:22}{key[3][:110]}")
 PY"""
 
+WAZUH = [
+    ("siem", "alerts by rule", ALERTS),
+    ("siem", "own rules of the lab", "cat /var/ossec/etc/rules/local_rules.xml"),
+    ("siem", "agents", "/var/ossec/bin/agent_control -l"),
+]
+
 EXTRA: dict[str, list[tuple[str, str, str]]] = {
+    "qilin-affiliate-replay": [
+        ("affiliate", "ports the attacker sees", f"{NMAP} -p 22,80,88,135,139,389,443,445,1514,1515,3389,5985,55000 vpn-edge lab-dc files siem"),
+        *WAZUH,
+    ],
+    "identity-compromise-help-desk": [
+        ("operator", "ports the attacker sees", f"{NMAP} -p 22,80,88,135,139,389,443,445,1514,1515,3389,5985,8080,55000 idp lab-dc siem"),
+        *WAZUH,
+    ],
     "edge-breach-to-ransom": [
         ("affiliate", "ports the attacker sees", f"{NMAP} -p 22,80,88,135,139,389,443,445,1514,1515,3389,5985,55000 vpn-edge lab-dc files siem"),
         ("files", "finance share after the attack", "ls -l /srv/shares/finance; echo; cat /srv/shares/finance/README-RECOVER.txt; echo; testparm -s 2>/dev/null"),
-        ("siem", "alerts by rule", ALERTS),
-        ("siem", "own rules of the lab", "cat /var/ossec/etc/rules/local_rules.xml"),
-        ("siem", "agents", "/var/ossec/bin/agent_control -l"),
+        *WAZUH,
     ],
     "red-team-range": [
         ("kali", "ports on the published site", f"{NMAP} -p- --min-rate 2000 fw01"),
