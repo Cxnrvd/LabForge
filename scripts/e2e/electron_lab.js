@@ -39,6 +39,7 @@ function parseArgs(argv) {
     screenshots: "./screens",
     break: null,
     requireNotProven: false,
+    playFirst: false,
     openCloseOnly: false,
     runDir: null,
     // --leak <when>, for the CI "leftovers-*" jobs. Creates a labelled
@@ -65,6 +66,7 @@ function parseArgs(argv) {
       // reports Proven while something is broken fails the test.
       out.requireNotProven = true;
     }
+    else if (a === "--play-first") out.playFirst = true;
     else if (a === "--require-not-proven") out.requireNotProven = true;
     else if (a === "--open-close-only") out.openCloseOnly = true;
     else if (a === "--leak") out.leak = next();
@@ -74,6 +76,7 @@ function parseArgs(argv) {
         "node electron_lab.js --slug <id> [--name <name>] [--rounds 2]\n" +
           "  [--break lab|stop-container|stop-victim|stop-agent] [--require-not-proven]\n" +
           "                        (lab = this lab's own break, from steps/<id>.json)\n" +
+          "  [--play-first]        (with --break lab: play the exercise and Prove it, then break)\n" +
           "  [--open-close-only]   (just opens the app, confirms the real window,\n" +
           "                         closes it; checks no process is left. For the\n" +
           "                         windows-latest CI smoke job.)\n",
@@ -530,7 +533,13 @@ async function waitForRunning(page, seconds, labId, wsRoot) {
 
 async function runChecks(page, seconds) {
   const btn = page.getByRole("button", { name: /^Run the checks$|^Run again$/ });
-  await btn.click();
+  // Wait for the answer to this click: a second run on the same page still shows the old verdict
+  // for a moment.
+  const answer = page.waitForResponse(
+    (r) => r.request().method() === "POST" && /\/labs\/\d+\/proof$/.test(new URL(r.url()).pathname),
+    { timeout: seconds * 1000 },
+  );
+  await Promise.all([answer, btn.click()]);
   // The verdict badge appears next to the "Prove this lab" heading.
   const verdicts = ["Proven", "Partly proven", "Not proven", "Nothing to check"];
   const deadline = Date.now() + seconds * 1000;
@@ -714,6 +723,16 @@ async function runOnce(app, args, screensDir, round, repo) {
   if (isVm && (args.leak || (breakMode && breakMode !== "lab"))) {
     throw new Error("a virtual machine lab can only use --break lab with its own steps file");
   }
+  // One build can show both: the exercise works and Prove it says Proven, then the break is noticed.
+  let beforeBreak = null;
+  if (args.playFirst && breakMode === "lab" && round === 1) {
+    const steps = !exercise && labSteps.length > 0 ? await playSteps(args.slug, fullWorkspace) : [];
+    const verdict = await runChecks(page, args.proveSeconds);
+    await take(page, screensDir, `r${round}-06b-before-break`);
+    const failed = verdict === "Proven" ? [] : failedChecks(fullWorkspace);
+    for (const line of failed) stdoutLog(`[verdict] round ${round}, before the break: ${verdict}: ${line}`);
+    beforeBreak = { verdict, checks_failed: failed, steps };
+  }
   if (breakMode === "lab" && round === 1) {
     const [done] = await playSteps(args.slug, fullWorkspace, ["--break"]);
     if (!done.ok) throw new Error(`${done.title} did not work: ${done.output}`);
@@ -803,6 +822,7 @@ async function runOnce(app, args, screensDir, round, repo) {
     verdict,
     checks_failed: checksFailed,
     break_stopped: breakStopped,
+    before_break: beforeBreak,
     leaked_volume: leakedVolume,
     leftovers,
     workspace_present_after_delete: workspaceExists,
@@ -1174,7 +1194,10 @@ async function main() {
         if (left > 0 || r.workspace_present_after_delete) {
           anyFailure = true;
         }
-        if ((r.steps || []).some((step) => !step.ok)) {
+        if ([...(r.steps || []), ...(r.before_break?.steps || [])].some((step) => !step.ok)) {
+          anyFailure = true;
+        }
+        if (r.before_break && r.before_break.verdict !== "Proven") {
           anyFailure = true;
         }
         if (args.leak === "after-destroy" && left === 0) {

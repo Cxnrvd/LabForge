@@ -7,7 +7,10 @@
  * folder keeps the logs. Works on macOS, Linux and Windows.
  *
  *   node scripts/e2e/run_labs.js --run-dir <folder> <slug> [<slug> ...]
- *     [--rounds 2] [--no-break] [--stop-on-fail] [--build-seconds 3000] [--prove-seconds 600]
+ *     [--twice] [--rounds 2] [--no-break] [--stop-on-fail] [--build-seconds 3000] [--prove-seconds 600]
+ *
+ * --twice builds each lab two times instead of three, and still plays the exercise twice: one full
+ * round, then the break run, which plays the exercise and runs Prove it before it breaks the lab.
  */
 
 "use strict";
@@ -20,10 +23,12 @@ const slugs = [];
 const opt = { rounds: "2", "build-seconds": "3000", "prove-seconds": "600" };
 let withBreak = true;
 let stopOnFail = false;
+let twice = false;
 for (let i = 2; i < process.argv.length; i++) {
   const a = process.argv[i];
   if (a === "--no-break") withBreak = false;
   else if (a === "--stop-on-fail") stopOnFail = true;
+  else if (a === "--twice") twice = true;
   else if (a.startsWith("--")) opt[a.slice(2)] = process.argv[++i];
   else slugs.push(a);
 }
@@ -62,8 +67,10 @@ function run(slug, what, extra) {
   const folder = (out.match(/^run_folder=(.+)$/m) || [])[1];
   try {
     const report = JSON.parse(fs.readFileSync(path.join(folder.trim(), "run.json"), "utf8"));
-    note = report.rounds.map((x) => x.verdict).join(", ");
-    const failed = report.rounds.flatMap((x) => ((x.steps || []).filter((s) => !s.ok)).map((s) => s.title));
+    note = report.rounds
+      .map((x) => (x.before_break ? `${x.before_break.verdict}, after the break ${x.verdict}` : x.verdict))
+      .join(", ");
+    const failed = report.rounds.flatMap((x) => ([...(x.steps || []), ...(x.before_break?.steps || [])].filter((s) => !s.ok)).map((s) => s.title));
     if (failed.length) note += `; failed steps: ${failed.join(", ")}`;
     if (report.error) note += `; ${String(report.error).split("\n")[0]}`;
   } catch {
@@ -76,9 +83,9 @@ function run(slug, what, extra) {
 
 for (const slug of slugs) {
   if (stopOnFail && rows.some((r) => !r.ok)) break;
-  run(slug, "rounds", ["--rounds", opt.rounds]);
+  run(slug, "rounds", ["--rounds", twice ? "1" : opt.rounds]);
   if (stopOnFail && rows.some((r) => !r.ok)) break;
-  if (withBreak) run(slug, "break", ["--rounds", "1", "--break", "lab"]);
+  if (withBreak) run(slug, "break", ["--rounds", "1", "--break", "lab", ...(twice ? ["--play-first"] : [])]);
 }
 process.stdout.write(`\n${write()}summary: ${summary}\n`);
 process.exit(rows.every((r) => r.ok) ? 0 : 1);

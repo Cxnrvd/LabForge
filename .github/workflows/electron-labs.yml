@@ -2,7 +2,7 @@ name: electron-labs
 
 # The automated Electron test. Clicks through Templates, Launch,
 # Start lab, Run the checks, Stop and Destroy in the real window.
-# Every Docker lab gets two rounds with its exercise, then one round with a
+# Every Docker lab is built twice: one full round with its exercise, then a round that plays the exercise again before a
 # deliberate break that Prove it must notice. scripts/e2e/run_labs.js does the
 # same on any computer.
 
@@ -27,7 +27,7 @@ jobs:
   lab:
     name: ${{ matrix.slug }}
     runs-on: ubuntu-latest
-    # Each lab is three full rounds of build + Prove it + Stop + Destroy,
+    # Each lab is two full rounds of build + Prove it + Stop + Destroy,
     # driven by real clicks. Phantom's and Caldera's first builds alone can
     # take 15 to 25 minutes in CI, so the cap is generous.
     timeout-minutes: 120
@@ -109,13 +109,13 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y xvfb
 
-      - name: Run the Electron test (two rounds, then the break)
+      - name: Run the Electron test (one full round, then the break run)
         env:
           LABFORGE_WORKSPACE_ROOT: /tmp/labforge-workspaces
           LABFORGE_DATABASE_URL: sqlite:////tmp/labforge-ci.sqlite
         run: |
           mkdir -p /tmp/labforge-workspaces ci-runs
-          node scripts/e2e/run_labs.js --run-dir ci-runs ${{ matrix.slug }}
+          node scripts/e2e/run_labs.js --twice --run-dir ci-runs ${{ matrix.slug }}
 
       - name: Save logs on failure
         if: ${{ failure() || cancelled() }}
