@@ -9,6 +9,9 @@ const config: NextConfig = {
   reactStrictMode: true,
   transpilePackages: ["@labforge/schema"],
   env: process.env.NODE_ENV === "development" ? { NEXT_PUBLIC_LABFORGE_WS_ORIGIN: wsOrigin } : {},
+  // Without this, Next.js answers 500 after 30 seconds. Stopping or destroying a lab of virtual
+  // machines takes minutes, so the window showed an error while the lab was still being removed.
+  experimental: { proxyTimeout: 60 * 60 * 1000 },
   async rewrites() {
     return [
       {

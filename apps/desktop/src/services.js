@@ -17,7 +17,7 @@ const isWin = process.platform === "win32";
 // Treat the pre-built apps/web/.next as stale and rebuild when any watched source file is
 // newer than the stamp we write next to BUILD_ID. Without this, a Next production build left
 // over from an older commit can serve 500s to `next start` and the window hangs on splash.
-const WEB_WATCH = ["app", "components", "lib", "styles", "public", "package.json", "next.config.js", "next.config.mjs", "tsconfig.json"];
+const WEB_WATCH = ["app", "components", "lib", "styles", "public", "package.json", "next.config.ts", "next.config.js", "next.config.mjs", "tsconfig.json"];
 
 function latestMtime(root) {
   let newest = 0;

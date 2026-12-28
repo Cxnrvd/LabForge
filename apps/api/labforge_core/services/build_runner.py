@@ -966,14 +966,24 @@ def _wait_for_daemon_exit(workspace: Path, *, timeout: float = 5.0) -> None:
         time.sleep(0.1)
 
 
+def _machine_count(workspace: Path) -> int:
+    """How many machines the lab has, at least 1. Vagrant stops and removes them one after another."""
+    try:
+        topo = json.loads((workspace / "topology.json").read_text(encoding="utf-8"))
+        return max(1, len(topo["nodes"]))
+    except (OSError, ValueError, KeyError, TypeError):
+        return 1
+
+
 def _vagrant_teardown(workspace: Path) -> str | None:
     """Return an error string, or ``None`` on success."""
+    limit = max(600, 120 * _machine_count(workspace))
     if not vagrant_available():
         return "vagrant is not on PATH, so the VMs cannot be destroyed"
     try:
-        proc = _run_killtree(["vagrant", "destroy", "-f"], cwd=str(workspace), timeout=600)
+        proc = _run_killtree(["vagrant", "destroy", "-f"], cwd=str(workspace), timeout=limit)
     except subprocess.TimeoutExpired:
-        return "vagrant destroy timed out after 10 minutes"
+        return f"vagrant destroy timed out after {limit // 60} minutes"
     except OSError as exc:
         return f"could not run vagrant: {exc}"
     if proc.returncode == 0:
@@ -1636,9 +1646,14 @@ def destroy_lab(lab: Lab, session: Session, *, force: bool = False) -> None:
         _LAB_LOCKS.pop(lab_id, None)
 
 
-def _run_vagrant_lifecycle(workspace: Path, verb: str, timeout: int = 180) -> None:
-    """Run a quick Vagrant lifecycle command (``halt``/``suspend``) and raise
-    ``HaltFailed`` with the real error tail on anything but a clean exit."""
+def _run_vagrant_lifecycle(workspace: Path, verb: str) -> None:
+    """Run a Vagrant lifecycle command (``halt``/``suspend``) and raise
+    ``HaltFailed`` with the real error tail on anything but a clean exit.
+
+    One Windows machine may take 180 s to shut down (graceful_halt_timeout in the Vagrantfile),
+    and they go one after another, so the limit grows with the lab.
+    """
+    timeout = 60 + 200 * _machine_count(workspace)
     if not vagrant_available():
         raise HaltFailed("vagrant is not on PATH")
     try:

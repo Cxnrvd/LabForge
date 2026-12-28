@@ -563,22 +563,44 @@ function failedChecks(workspace) {
   ]);
 }
 
+// Run `wait` and end early, with the app's own reason, when it answers the request with an error.
+async function orRefused(page, method, urlPattern, wait) {
+  let onResponse;
+  const refused = new Promise((_, reject) => {
+    onResponse = async (res) => {
+      if (res.ok() || res.request().method() !== method || !urlPattern.test(new URL(res.url()).pathname)) return;
+      const text = await res.text().catch(() => "");
+      reject(new Error(`The app answered ${method} with HTTP ${res.status()} ${text}`));
+    };
+  });
+  page.on("response", onResponse);
+  try {
+    return await Promise.race([wait(), refused]);
+  } finally {
+    page.off("response", onResponse);
+  }
+}
+
 async function stopLab(page, minutes = 5) {
   // Stop also uses window.confirm — accept before the click.
   page.once("dialog", (d) => d.accept().catch(() => undefined));
-  await page.getByRole("button", { name: /^Stop$/ }).click();
-  // Wait for the toast or the header's Start/Resume button to come back.
-  await page
-    .getByRole("button", { name: /^(Start|Resume|Retry start)$/ })
-    .waitFor({ state: "visible", timeout: minutes * 60 * 1000 });
+  await orRefused(page, "POST", /\/labs\/\d+\/halt$/, async () => {
+    await page.getByRole("button", { name: /^Stop$/ }).click();
+    // Wait for the toast or the header's Start/Resume button to come back.
+    await page
+      .getByRole("button", { name: /^(Start|Resume|Retry start)$/ })
+      .waitFor({ state: "visible", timeout: minutes * 60 * 1000 });
+  });
 }
 
 async function destroyLab(page, minutes = 2) {
   // Open the kebab, click "Destroy lab", accept the confirm, wait for /labs.
   page.once("dialog", (d) => d.accept().catch(() => undefined));
   await page.getByRole("button", { name: "More lab actions" }).click();
-  await page.getByRole("menuitem", { name: "Destroy lab" }).click();
-  await page.waitForURL(/\/labs(\?|#|$)/, { timeout: minutes * 60 * 1000 });
+  await orRefused(page, "DELETE", /\/labs\/\d+$/, async () => {
+    await page.getByRole("menuitem", { name: "Destroy lab" }).click();
+    await page.waitForURL(/\/labs(\?|#|$)/, { timeout: minutes * 60 * 1000 });
+  });
 }
 
 async function breakOneContainer(project) {
@@ -745,7 +767,7 @@ async function runOnce(app, args, screensDir, round, repo) {
   for (const line of checksFailed) stdoutLog(`[verdict] round ${round}: ${verdict}: ${line}`);
 
   // Windows machines shut down one after another, each with minutes to finish.
-  await stopLab(page, isVm ? 20 : 5);
+  await stopLab(page, isVm ? 35 : 5);
   await take(page, screensDir, `r${round}-08-stopped`);
 
   // --leak before-destroy: create a labelled volume under this lab's
@@ -758,7 +780,7 @@ async function runOnce(app, args, screensDir, round, repo) {
     leakedVolume = leakLabelledVolume(project, "before-destroy");
   }
 
-  await destroyLab(page, isVm ? 12 : 2);
+  await destroyLab(page, isVm ? 20 : 2);
   await take(page, screensDir, `r${round}-09-destroyed`);
 
   // --leak after-destroy: create the labelled volume AFTER Destroy has

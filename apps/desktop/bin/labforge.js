@@ -184,7 +184,7 @@ function waitForUrl(url, label, seconds = 180) {
 
 // Watched source paths for the production-build-freshness check. Same list as
 // apps/desktop/src/services.js; keep them in sync.
-const WEB_WATCH = ["app", "components", "lib", "styles", "public", "package.json", "next.config.js", "next.config.mjs", "tsconfig.json"];
+const WEB_WATCH = ["app", "components", "lib", "styles", "public", "package.json", "next.config.ts", "next.config.js", "next.config.mjs", "tsconfig.json"];
 
 function latestWebMtime() {
   let newest = 0;
