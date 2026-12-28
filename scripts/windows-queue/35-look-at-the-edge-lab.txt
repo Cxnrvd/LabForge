@@ -13,8 +13,9 @@ limit fixed in `d956fac` was a second fault.
 2. When round 1 has ended (screens has r1-09-destroyed, or the run ended with an error), end the test 34 run script and that
    run, save the logs and remove only the machines of that lab. If the destroy failed, report the text after "The app
    answered DELETE" in the edge summary.txt or run.json.
-3. Set up `77bb5d2` and run, same rules, `workspaces-35`, `labforge-35.db`, `batch35-...`: red-team-range,
-   qilin-affiliate-replay, telecom-ad-rts, identity-compromise-help-desk, edge-breach-to-ransom, basic-ad.
+3. Set up `77bb5d2` and run, same rules, `workspaces-35`, `labforge-35.db`, `batch35-...`: in this order, the
+   shorter labs first: identity-compromise-help-desk, qilin-affiliate-replay, edge-breach-to-ransom, basic-ad, red-team-range,
+   telecom-ad-rts.
    From now on every lab is built twice, not three times, as the owner asked: add `--twice` to run_labs.js. That is
    one full round (build, exercise, Prove it, stop, destroy) and one break run on a second build (exercise, Prove it, break,
    Prove it again, stop, destroy). A pass shows "Proven" for the first and "Proven, after the break Not proven" for the second.
