@@ -1,9 +1,0 @@
-# Windows test 38: one changed test file for edge-breach-to-ransom
-
-This explains the tunnel failure of test 32. The step started the tunnel with `sshpass ... ssh -f`, and sshpass closed its terminal
-before ssh was fully in the background, which could kill the tunnel without any message. `3261353` fixes the step.
-
-1. Do not touch the lab that runs now. The app stays on `c8c5230`.
-2. In C:\LabForge-test\repo: `git fetch origin beta`, then
-   `git checkout 3261353 -- scripts/e2e/steps/edge-breach-to-ransom.json` and nothing else. Only the edge lab reads that file.
-3. The order stays as in 37: basic-ad, red-team-range, telecom-ad-rts, edge-breach-to-ransom.
