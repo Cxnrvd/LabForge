@@ -2,9 +2,14 @@
 
 from __future__ import annotations
 
+import io
 import subprocess
+import zipfile
 
 from labforge_core.services import build_runner as br
+from labforge_core.services import pack_verify
+from labforge_core.services.generator import generate_zip
+from labforge_core.services.template_loader import get_template
 
 
 def test_windows_prefers_git_ssh_over_the_builtin_openssh(monkeypatch, tmp_path):
@@ -56,3 +61,46 @@ def test_rejected_key_goes_straight_to_vagrant_without_a_slow_refresh(monkeypatc
     assert calls[0][0] == "ssh"
     assert calls[1][:3] == ["vagrant", "ssh", "ap-target"]
     assert refreshes == [False]
+
+
+def test_a_long_check_script_reaches_the_machine_whole_and_short(monkeypatch, tmp_path):
+    # dfir-lab, 28 December: the check of the Splunk server was a command of 9,440 characters, and the
+    # ssh of Git for Windows handed over only a part of it ("unexpected EOF while looking for matching `)'").
+    monkeypatch.setattr(br, "_ssh_binary", lambda: "ssh")
+    monkeypatch.setattr(br, "_ssh_info", lambda *a, **k: {
+        "HostName": "127.0.0.1", "Port": "2222", "User": "vagrant", "IdentityFile": "k"})
+    sent: list[str] = []
+
+    def run_here(argv, **k):
+        sent.append(argv[-1])
+        # The login shell of the machine, without sudo.
+        return subprocess.run(["bash", "-c", 'sudo() { "$@"; }; export -f sudo; ' + argv[-1]],
+                              capture_output=True, text=True, check=False)
+
+    monkeypatch.setattr(br, "_run_killtree", run_here)
+    script = "".join(f"lf_check_{i}() {{ echo \"line {i} it's $1\"; }}\n" for i in range(150)) + "lf_check_149 'a \"b\"'\n"
+    proc = pack_verify.run_in_machine(tmp_path, "splunk01", script, use_docker=False, timeout=10)
+    assert (proc.returncode, proc.stdout) == (0, "line 149 it's a \"b\"\n"), proc.stderr
+    assert len(script) > 6000
+    assert len(sent[0]) < 5000
+
+
+def test_every_vmware_labs_checks_fit_on_the_command_line(monkeypatch, tmp_path):
+    monkeypatch.setattr(br, "_ssh_binary", lambda: "ssh")
+    monkeypatch.setattr(br, "_ssh_info", lambda *a, **k: {
+        "HostName": "127.0.0.1", "Port": "2222", "User": "vagrant", "IdentityFile": "k"})
+    sizes: list[int] = []
+
+    def measure(argv, **k):
+        sizes.append(len(argv[-1]))
+        return subprocess.CompletedProcess(argv, 0, "", "")
+
+    monkeypatch.setattr(br, "_run_killtree", measure)
+    for slug in ("basic-ad", "dfir-lab", "edge-breach-to-ransom", "identity-compromise-help-desk",
+                 "qilin-affiliate-replay", "red-team-range", "telecom-ad-rts"):
+        with zipfile.ZipFile(io.BytesIO(generate_zip(get_template(slug)))) as zf:
+            names = [n for n in zf.namelist() if n.startswith("verify/") and n.endswith(".sh")]
+            assert names, slug
+            for name in names:
+                pack_verify.run_in_machine(tmp_path, "m", zf.read(name).decode(), use_docker=False, timeout=5)
+    assert max(sizes) < 6000

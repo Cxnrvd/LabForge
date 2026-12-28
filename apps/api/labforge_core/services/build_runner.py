@@ -30,6 +30,7 @@ from __future__ import annotations
 import base64
 import binascii
 import contextlib
+import gzip
 import json
 import logging
 import os
@@ -1095,6 +1096,7 @@ def guest_exec(workspace: Path, hostname: str, script: str, timeout: int = 60) -
     webinar dashboard's own log polling plus a scenario-switch click can
     otherwise overlap calls against the same VM.
     """
+    packed = base64.b64encode(gzip.compress(script.encode(), mtime=0)).decode()
     with _guest_lock(workspace, hostname):
         ssh = _ssh_binary()
         if ssh:
@@ -1109,7 +1111,8 @@ def guest_exec(workspace: Path, hostname: str, script: str, timeout: int = 60) -
                     f"{info['User']}@{info['HostName']}",
                     # Script travels as one base64 argument, not on stdin: commands
                     # inside it (sudo tee ...) would otherwise swallow the rest of it.
-                    f"bash -c \"$(echo {base64.b64encode(script.encode()).decode()} | base64 -d)\"",
+                    # Packed, because the ssh of Git for Windows cut a command of 9,440 characters short.
+                    f"bash -c \"$(echo {packed} | base64 -d | gzip -d)\"",
                 ]
                 try:
                     # Despite having no Ruby child underneath it, plain

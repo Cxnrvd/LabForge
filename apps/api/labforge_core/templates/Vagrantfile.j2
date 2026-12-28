@@ -95,7 +95,7 @@ unless defined?(LabForgeWindowsReady)
 
     config(:labforge_windows_ready, :provisioner) do
       Class.new(Vagrant.plugin("2", :config)) do
-        attr_accessor :computer_name, :timeout, :pause
+        attr_accessor :computer_name, :timeout, :pause, :restart_if_slow, :restart_wait
       end
     end
 
@@ -106,6 +106,7 @@ unless defined?(LabForgeWindowsReady)
           pause = config.pause || 5
           started = now
           good = 0
+          restarted = false
           while good < 3
             tried = now
             reason = problem(wanted)
@@ -114,13 +115,53 @@ unless defined?(LabForgeWindowsReady)
             good = reason ? 0 : good + 1
             @machine.ui.detail("[#{waited} s] #{reason ? "not ready yet: #{reason}" : "login #{good} of 3 worked"} (took #{took} s)")
             raise NotReady if reason && waited > (config.timeout || 2700)
+            if config.restart_if_slow && !restarted && reason.nil? && took > 20
+              restarted = true
+              good = 0
+              restart
+              next
+            end
             sleep(reason ? pause * 3 : pause) if good < 3
           end
           @machine.ui.detail("[+] Windows is ready#{wanted.empty? ? "" : " as #{wanted}"}")
         end
 
+        # A new Windows 10 machine can need more than a minute for every single command until it has
+        # restarted once, and each script takes a dozen of them. After the restart they take no time.
+        def restart
+          @machine.ui.detail("Windows is slow in its first start; restarting it once")
+          # The machine goes away while it still owes an answer, so watch the port instead of waiting.
+          asked = Thread.new do
+            connection.shell(:cmd) { |shell| shell.run("shutdown /r /t 5 /f") }
+          rescue StandardError
+            nil
+          end
+          started = now
+          sleep(2) while now - started < 300 && port_open?
+          asked.kill
+          @machine.ui.detail(port_open? ? "Windows did not go down, going on without the restart" : "Windows is restarting")
+          sleep(config.restart_wait || 60)
+        end
+
+        def port_open?
+          info = VagrantPlugins::CommunicatorWinRM::Helper.winrm_info(@machine)
+          Socket.tcp(info[:host], info[:port], connect_timeout: 5) { |s| s.close }
+          true
+        rescue StandardError
+          false
+        end
+
         def now
           Process.clock_gettime(Process::CLOCK_MONOTONIC)
+        end
+
+        def connection
+          info = VagrantPlugins::CommunicatorWinRM::Helper.winrm_info(@machine)
+          winrm = @machine.config.winrm
+          WinRM::Connection.new(
+            endpoint: "http://#{info[:host]}:#{info[:port]}/wsman", transport: :plaintext, basic_auth_only: true,
+            user: winrm.username, password: winrm.password, retry_limit: 1, retry_delay: 1
+          )
         end
 
         # nil when a fresh login works and the name is right, else what is wrong. This does not use
@@ -129,17 +170,13 @@ unless defined?(LabForgeWindowsReady)
         # leaves it more to do.
         def problem(wanted)
           info = VagrantPlugins::CommunicatorWinRM::Helper.winrm_info(@machine)
-          winrm = @machine.config.winrm
           begin
             Socket.tcp(info[:host], info[:port], connect_timeout: 10) { |s| s.close }
           rescue StandardError => e
             return "no connection to #{info[:host]}:#{info[:port]}, #{e.class}"
           end
           name = Timeout.timeout(300) do
-            WinRM::Connection.new(
-              endpoint: "http://#{info[:host]}:#{info[:port]}/wsman", transport: :plaintext, basic_auth_only: true,
-              user: winrm.username, password: winrm.password, retry_limit: 1, retry_delay: 1
-            ).shell(:cmd) { |shell| shell.run("echo %COMPUTERNAME%").stdout }
+            connection.shell(:cmd) { |shell| shell.run("echo %COMPUTERNAME%").stdout }
           end
           name = name.to_s.strip.upcase
           return "no answer" if name.empty?
@@ -339,7 +376,9 @@ Vagrant.configure("2") do |config|
     # bug seen on 872f6f7).
     m.winrm.host = {{ n.nat_ip | tojson }}
 {% endif %}
-    m.vm.provision "labforge-first-login", type: "labforge_windows_ready"
+    m.vm.provision "labforge-first-login", type: "labforge_windows_ready" do |w|
+      w.restart_if_slow = true
+    end
 {% for nic in n.vmware_lab_nics %}
     # Vagrant plugins/guests/windows/cap/configure_networks.rb prints
     # "Configuring secondary network adapters through VMware on Windows is

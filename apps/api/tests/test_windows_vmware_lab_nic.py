@@ -306,3 +306,12 @@ def test_questions_for_output_are_short(windows_vmware_topology):
     assert "session_opts.merge(operation_timeout: 10)" in vagrantfile
     for message in ("CommandOutput", "KeepAlive"):
         assert f"WinRM::WSMV::{message}.prepend(LabForgeShortQuestion)" in vagrantfile
+
+
+def test_a_slow_first_start_gets_one_restart_and_only_there(windows_vmware_topology):
+    with zipfile.ZipFile(io.BytesIO(generate_zip(windows_vmware_topology))) as zf:
+        vagrantfile = zf.read("Vagrantfile").decode("utf-8")
+    first = vagrantfile.index('"labforge-first-login"')
+    assert "w.restart_if_slow = true" in vagrantfile[first:first + 150]
+    logins = vagrantfile.count('provision "labforge-first-login"')
+    assert logins and vagrantfile.count("w.restart_if_slow = true") == logins

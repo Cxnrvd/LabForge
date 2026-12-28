@@ -9,6 +9,7 @@ monitor can show them without re-running.
 from __future__ import annotations
 
 import base64
+import gzip
 import json
 import shlex
 import subprocess
@@ -47,8 +48,10 @@ def _run_docker(workspace: Path, host: str, script: str, timeout: int) -> subpro
 def _run_vm(workspace: Path, host: str, script: str, timeout: int) -> subprocess.CompletedProcess[str]:
     from labforge_core.services.build_runner import guest_exec
 
-    encoded = base64.b64encode(script.encode()).decode()
-    return guest_exec(workspace, host, f"echo {encoded} | base64 -d | sudo sh", timeout=timeout)
+    # Packed, because the script travels on the command line: the ssh of Git for Windows cut a command
+    # of 9,440 characters short, and the machine then got half a script.
+    encoded = base64.b64encode(gzip.compress(script.encode(), mtime=0)).decode()
+    return guest_exec(workspace, host, f"echo {encoded} | base64 -d | gzip -d | sudo sh", timeout=timeout)
 
 
 def run_in_machine(workspace: Path, host: str, script: str, *, use_docker: bool,
