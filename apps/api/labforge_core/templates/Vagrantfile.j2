@@ -49,6 +49,47 @@ unless defined?(LabForgeWindowsReady)
   require Vagrant.source_root.join("plugins/communicators/winrm/communicator").to_s
   require Vagrant.source_root.join("plugins/guests/windows/cap/reboot").to_s
 
+  # Now and then VMware's own firmware crashes while Windows restarts ("The firmware encountered an
+  # unexpected exception"). VMware then switches the machine off, and nothing would start it again.
+  # This looks after every Windows machine for as long as the build runs. It only starts a machine
+  # whose log ends with that crash, so one that was switched off on purpose stays off.
+  module LabForgeFirmwareCrash
+    TRIES = 3
+    @watched = {}
+
+    def self.off?(machine)
+      machine.provider_name == :vmware_desktop && machine.provider.driver.read_state == :not_running
+    end
+
+    def self.crashed?(machine)
+      log = File.join(File.dirname(machine.id.to_s), "vmware.log")
+      File.open(log, "rb") do |f|
+        f.seek([f.size - 65_536, 0].max)
+        f.read.include?("msg.efi.exception")
+      end
+    rescue SystemCallError
+      false
+    end
+
+    def self.watch(machine)
+      return if machine.provider_name != :vmware_desktop || @watched[machine.name]
+      @watched[machine.name] = Thread.new do
+        starts = 0
+        while starts < TRIES
+          sleep(ENV.fetch("LABFORGE_WATCH_PAUSE", "10").to_i)
+          begin
+            next unless off?(machine) && crashed?(machine)
+            starts += 1
+            machine.ui.detail("VMware's firmware crashed during a restart and switched the machine off; starting it again (#{starts} of #{TRIES})")
+            machine.provider.driver.start(machine.provider_config.gui)
+          rescue StandardError => e
+            machine.ui.detail("could not look after the machine: #{e.class}: #{e.message.to_s.lines.first.to_s.strip[0, 200]}")
+          end
+        end
+      end
+    end
+  end
+
   # Before every script Vagrant asks Windows whether it is restarting, and ends the build if that one
   # question is cut off. It changes nothing in Windows, so asking again is safe.
   module LabForgeAskAgain
@@ -125,6 +166,7 @@ unless defined?(LabForgeWindowsReady)
     provisioner(:labforge_windows_ready) do
       Class.new(Vagrant.plugin("2", :provisioner)) do
         def provision
+          LabForgeFirmwareCrash.watch(@machine)
           wanted = config.computer_name.to_s[0, 15].upcase
           pause = config.pause || 5
           started = now
@@ -196,7 +238,8 @@ unless defined?(LabForgeWindowsReady)
           begin
             Socket.tcp(info[:host], info[:port], connect_timeout: 10) { |s| s.close }
           rescue StandardError => e
-            return "no connection to #{info[:host]}:#{info[:port]}, #{e.class}"
+            off = LabForgeFirmwareCrash.off?(@machine) rescue false
+            return "#{off ? "the machine is switched off" : "no connection to #{info[:host]}:#{info[:port]}"}, #{e.class}"
           end
           name = Timeout.timeout(300) do
             connection.shell(:cmd) { |shell| shell.run("echo %COMPUTERNAME%").stdout }

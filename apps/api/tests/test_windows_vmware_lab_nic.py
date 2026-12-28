@@ -9,6 +9,9 @@ that MAC. These tests pin the shape of the generated bundle.
 from __future__ import annotations
 
 import io
+import os
+import shutil
+import subprocess
 import zipfile
 
 import pytest
@@ -328,3 +331,60 @@ def test_the_first_small_scripts_are_tried_again_and_no_others(windows_vmware_to
         assert "trap {" in script and "Start-Sleep -Seconds 3" in script
     # A second try must not disturb a rename that is already on its way.
     assert scripts[0].index('.State -eq "Running"') < scripts[0].index("Register-ScheduledTask")
+
+
+FIRMWARE_CRASH_CHECK = r"""
+require "tmpdir"
+class Driver
+  attr_accessor :state, :starts, :broken
+  def initialize(state) = (@state, @starts, @broken = state, [], 0)
+  def read_state = (@broken > 0 ? (@broken -= 1; raise "vmrun failed") : @state)
+  def start(gui) = (@starts << gui; @state = @after || :running)
+  def after=(s); @after = s; end
+end
+Ui = Struct.new(:lines) { def detail(t) = lines << t }
+Machine = Struct.new(:name, :provider_name, :id, :provider, :provider_config, :ui)
+def machine(name, state, log, provider: :vmware_desktop)
+  dir = Dir.mktmpdir
+  File.write(File.join(dir, "vmware.log"), log) if log
+  Machine.new(name, provider, File.join(dir, "a.vmx"), Struct.new(:driver).new(Driver.new(state)),
+              Struct.new(:gui).new(true), Ui.new([]))
+end
+crash = "x\n" * 200_000 + "[msg.efi.exception] The firmware encountered an unexpected exception.\n" + "end\n" * 60
+crashed = machine(:a, :not_running, crash)
+on_purpose = machine(:b, :not_running, "guest shut down\n" * 50)
+running = machine(:c, :running, crash)
+no_log = machine(:d, :not_running, nil)
+other = machine(:e, :not_running, crash, provider: :virtualbox)
+again = machine(:f, :not_running, crash).tap { |m| m.provider.driver.after = :not_running }
+shaky = machine(:g, :not_running, crash).tap { |m| m.provider.driver.broken = 2 }
+all = [crashed, on_purpose, running, no_log, other, again, shaky]
+2.times { all.each { |m| LabForgeFirmwareCrash.watch(m) } }
+sleep 0.5
+puts all.map { |m| m.provider.driver.starts.size }.join(" ")
+puts crashed.provider.driver.starts.inspect, crashed.ui.lines
+"""
+
+
+def test_a_machine_is_started_again_only_after_a_firmware_crash(windows_vmware_topology, tmp_path):
+    # basic-ad, 28 December: VMware's firmware crashed while WKS02 restarted, and the build waited for
+    # a machine that was switched off.
+    with zipfile.ZipFile(io.BytesIO(generate_zip(windows_vmware_topology))) as zf:
+        vagrantfile = zf.read("Vagrantfile").decode("utf-8")
+    assert "LabForgeFirmwareCrash.watch(@machine)" in vagrantfile
+    assert "the machine is switched off" in vagrantfile
+    ruby = shutil.which("ruby")
+    if not ruby:
+        pytest.skip("needs ruby")
+    start = vagrantfile.index("  module LabForgeFirmwareCrash")
+    module = vagrantfile[start:vagrantfile.index("  # Before every script Vagrant asks", start)]
+    # No pause between looks: Ruby's sleep(0) returns at once.
+    script = tmp_path / "check.rb"
+    script.write_text(module + FIRMWARE_CRASH_CHECK, encoding="utf-8")
+    env = {**os.environ, "LABFORGE_WATCH_PAUSE": "0"}
+    out = subprocess.run([ruby, str(script)], env=env, capture_output=True, text=True, timeout=60)
+    assert out.returncode == 0, out.stderr
+    lines = out.stdout.splitlines()
+    assert lines[0] == "1 0 0 0 0 3 1"
+    assert lines[1] == "[true]"
+    assert "starting it again (1 of 3)" in lines[2]
