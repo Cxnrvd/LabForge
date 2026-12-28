@@ -548,6 +548,21 @@ async function runChecks(page, seconds) {
   throw new Error(`Prove it did not produce a verdict within ${seconds}s`);
 }
 
+// Which checks did not pass, from the results the app keeps in the lab's folder. Without this a
+// "Not proven" in the summary says nothing about the reason.
+function failedChecks(workspace) {
+  let hosts;
+  try {
+    hosts = JSON.parse(fs.readFileSync(path.join(workspace, ".labforge-verify.json"), "utf8")).hosts || {};
+  } catch (err) {
+    return [`no check results: ${err.message}`];
+  }
+  return Object.entries(hosts).flatMap(([host, r]) => [
+    ...(r.error ? [`${host}: ${r.error}`] : []),
+    ...(r.checks || []).filter((c) => c.status !== "ok").map((c) => `${host}: ${c.check}: ${c.detail}`),
+  ]);
+}
+
 async function stopLab(page, minutes = 5) {
   // Stop also uses window.confirm — accept before the click.
   page.once("dialog", (d) => d.accept().catch(() => undefined));
@@ -726,6 +741,8 @@ async function runOnce(app, args, screensDir, round, repo) {
 
   const verdict = await runChecks(page, args.proveSeconds);
   await take(page, screensDir, `r${round}-07-verdict`);
+  const checksFailed = verdict === "Proven" ? [] : failedChecks(fullWorkspace);
+  for (const line of checksFailed) stdoutLog(`[verdict] round ${round}: ${verdict}: ${line}`);
 
   // Windows machines shut down one after another, each with minutes to finish.
   await stopLab(page, isVm ? 20 : 5);
@@ -762,6 +779,7 @@ async function runOnce(app, args, screensDir, round, repo) {
     lab_id: labId,
     project,
     verdict,
+    checks_failed: checksFailed,
     break_stopped: breakStopped,
     leaked_volume: leakedVolume,
     leftovers,
