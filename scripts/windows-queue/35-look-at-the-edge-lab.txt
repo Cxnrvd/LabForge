@@ -15,6 +15,8 @@ limit fixed in `d956fac` was a second fault.
    answered DELETE" in the edge summary.txt or run.json.
 3. Set up `34abb60` and run, same rules, `workspaces-35`, `labforge-35.db`, `batch35-...`: red-team-range,
    qilin-affiliate-replay, telecom-ad-rts, identity-compromise-help-desk, edge-breach-to-ransom, basic-ad.
+   From now on every lab is built twice, not three times, as the owner asked: add `--rounds 1` to run_labs.js. That is
+   one full round (build, exercise, Prove it, stop, destroy) and one break run (build, break, Prove it, stop, destroy).
 4. For the help-desk destroy of test 30, if they exist: `saved-identity-compromise-help-desk\vagrant-destroy.txt`, and the list of
    files still in the lab's old folder in `C:\LabForge-test\workspaces-30` (names only, first 20).
 5. At every queue check, as in test 32, point 5, and also: `Select-String electron-app.log -Pattern 'destroy|folder not removed'`.
