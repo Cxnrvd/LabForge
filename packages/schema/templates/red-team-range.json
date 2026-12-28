@@ -365,7 +365,7 @@
       "opacity": 0.1
     }
   ],
-  "experimental": true,
-  "experimental_reason": "Moved to virtual machines with a real domain. It still has to pass the full test on a Windows computer.",
+  "experimental": false,
+  "experimental_reason": null,
   "enforce_edges": true
 }
