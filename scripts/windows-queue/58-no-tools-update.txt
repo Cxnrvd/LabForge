@@ -1,0 +1,18 @@
+# Windows test 58: both labs on a commit where VMware does not update its Tools
+
+Your event logs found it: VMwareToolsUpgrader.exe. `8cae507` sets tools.upgrade.policy = "manual" in every VMware machine, and still has
+the rerun of a cut-off setup script from `45b5df5` as a safety net. (The wininit.exe entries are most likely Vagrant's own check
+for a pending restart, which asks for one and takes it back at once.)
+
+1. basic-ad: the whole commit `8cae507` instead of `45b5df5`, otherwise as you set it up. If it has already started, stop it, destroy
+   that lab and start it again on `8cae507`, with workspaces-59, labforge-59.db and batch59-basic-ad.
+2. Afterwards telecom-ad-rts, also on `8cae507`: --twice --stop-on-fail --build-seconds 14400, workspaces-60, labforge-60.db,
+   batch60-telecom. Before that, save the failed telecom run's build.log and labforge-logs-MSSQL01.txt, as with earlier failures. If
+   basic-ad fails, save its logs and go on with telecom anyway.
+3. Once DC01 of basic-ad is past its setup, read-only please:
+   a. the tools.upgrade.policy line in DC01's .vmx
+   b. the Id 1074 events in DC01's System log: is VMwareToolsUpgrader.exe there or not?
+   c. the lines "VMware Tools" or "tools" with "upgrade" in DC01's vmware.log, if any (first ten)
+   If the updater still ran, tell me at once; the setting then does not do what it should on this VMware version.
+
+Only touch labs that these tests made.
