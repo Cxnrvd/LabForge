@@ -1,0 +1,18 @@
+# Windows test 53: look at WKS02 in the running basic-ad lab, change nothing
+
+The second build of basic-ad has written nothing since 12:36, right after WKS02's check of its computer system. Please do this first at
+this check, read-only, while the run goes on. If the build has moved on by itself, only do step 1 and say how long the pause was.
+Save the output in <reports>\basic-ad-wks02-look.
+
+1. build.log: its last write time, the time now, and the last 80 lines, with the name of the script that is running
+   (search upwards for the last "Running provisioner" or "Running:" line). Also how long WKS01 took for the same script.
+2. WKS02 from outside: the last 30 lines of its vmware.log, every line with "heartbeat", "Guest:" or "monitors active" of the last
+   30 minutes, and a picture of its screen (`vmrun captureScreen`, as in the picture script). Is the machine alive or frozen?
+3. Only if it is alive, a second connection, from the lab's folder in workspaces-50, stopped after 90 seconds if it does not answer:
+   `vagrant winrm WKS02 -c "Get-Date; (gcim Win32_OperatingSystem).LastBootUpTime; gcim Win32_ComputerSystem | fl PartOfDomain,Domain,FreePhysicalMemory; Get-Process | sort CPU -desc | select -First 12 Name,CPU,StartTime | ft -auto; Test-NetConnection DC01.labforge.local -Port 389 | fl RemoteAddress,TcpTestSucceeded; Get-DnsClientServerAddress -AddressFamily IPv4 | ft -auto"`
+   then `Get-Content C:\Windows\debug\NetSetup.LOG -Tail 60` and the System log's warnings and errors of the last 30 minutes, the same way.
+4. DC01: are NTDS, DNS, Netlogon and kdc running, and its free memory.
+5. The computer itself: free memory, CPU and disk load over 10 seconds, and which processes belong to the build (vagrant, ruby), with their
+   start times. Stop none of them.
+
+The run keeps its time limit of 14400 seconds. Test 52 goes on after it as planned. Nothing else changes.
