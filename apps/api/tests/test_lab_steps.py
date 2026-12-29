@@ -55,7 +55,9 @@ def test_steps_go_over_plain_ssh_and_use_vagrant_when_that_gets_no_answer(tmp_pa
     last = 'for a; do :; done; '
     fakes = {
         "ssh": 'case "$*" in *vagrant@gone*) exit 255;; esac; ' + last + f'echo ssh >> {tmp_path}/asked; sh -c "$a"',
-        "vagrant": last + f'echo "vagrant $2" >> {tmp_path}/asked; sh -c "$a"',
+        "vagrant": f'if [ "$1" = ssh-config ]; then echo "config $2" >> {tmp_path}/asked; [ "$2" = asked ] || exit 1; '
+                   """printf 'Host asked\\n  HostName here\\n  User vagrant\\n  Port 22\\n  IdentityFile "C:/a b/key"\\n'; exit 0; fi; """
+                   + last + f'echo "vagrant $2" >> {tmp_path}/asked; sh -c "$a"',
         "sudo": '"$@"',
     }
     for name, text in fakes.items():
@@ -63,10 +65,12 @@ def test_steps_go_over_plain_ssh_and_use_vagrant_when_that_gets_no_answer(tmp_pa
         (tools / name).chmod(0o755)
     script = (
         f"const p = require({json.dumps(str(PLAYER))}); const lab = p.makeVmLab({json.dumps(str(lab))});"
-        "for (const h of ['up', 'silent', 'unknown'])"
+        "for (const h of ['up', 'silent', 'asked', 'asked', 'unknown'])"
         " { const r = lab.inside(h, 'echo \"it is $((1+1))\"; exit 3'); console.log(h, r.status, r.stdout.trim()); }"
     )
     done = subprocess.run(["node", "-e", script], capture_output=True, text=True, timeout=30,
                           env={**os.environ, "PATH": f"{tools}:{os.environ['PATH']}"})
-    assert done.stdout == "up 3 it is 2\nsilent 3 it is 2\nunknown 3 it is 2\n", done.stderr
-    assert (tmp_path / "asked").read_text().split("\n")[:4] == ["ssh", "ssh", "vagrant silent", "vagrant unknown"]
+    said = [line for line in done.stdout.splitlines() if "slower" not in line]
+    assert said == [f"{h} 3 it is 2" for h in ("up", "silent", "asked", "asked", "unknown")], done.stderr
+    assert (tmp_path / "asked").read_text().splitlines() == [
+        "ssh", "ssh", "vagrant silent", "config asked", "ssh", "ssh", "ssh", "config unknown", "vagrant unknown"]

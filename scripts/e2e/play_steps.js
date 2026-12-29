@@ -74,13 +74,30 @@ function sshProgram() {
   return fs.existsSync(file) ? file : "ssh";
 }
 
-// "vagrant ssh" can take a minute for every command on a busy Windows computer. The app writes down
-// where each machine answers, so go there directly, and use Vagrant for a machine that does not answer.
+// Where a machine answers. The app writes it down once it has been inside, which can be after the
+// exercise, so ask Vagrant when the app does not know yet.
+function sshAddress(workspace, host) {
+  try {
+    const at = JSON.parse(fs.readFileSync(path.join(workspace, ".labforge-ssh.json"), "utf8"))[host];
+    if (at) return at;
+  } catch { /* not written yet */ }
+  const r = vagrant(workspace, ["ssh-config", host], VERIFY_MS);
+  const at = {};
+  for (const line of (r.stdout || "").split(/\r?\n/)) {
+    const [, key, value] = line.match(/^\s*(HostName|Port|User|IdentityFile)\s+"?(.*?)"?\s*$/) || [];
+    if (key && !at[key]) at[key] = value;
+  }
+  return r.status === 0 && at.HostName && at.Port && at.User && at.IdentityFile ? at : null;
+}
+
+// "vagrant ssh" can take a minute for every command on a busy Windows computer, so go to the machine
+// directly, and use Vagrant for one that does not answer.
 function directSsh(workspace) {
   const program = sshProgram();
   // Only Windows' own ssh knows NUL: the one of Git makes a file of that name.
   const nowhere = process.platform === "win32" && program === "ssh" ? "NUL" : "/dev/null";
   const known = new Map();
+  const silent = new Set();
   const call = (at, command, timeout) => spawnSync(program, [
     "-i", at.IdentityFile, "-p", at.Port,
     "-o", "StrictHostKeyChecking=no", "-o", `UserKnownHostsFile=${nowhere}`,
@@ -88,12 +105,14 @@ function directSsh(workspace) {
     `${at.User}@${at.HostName}`, command,
   ], { encoding: "utf8", timeout, windowsHide: true });
   return (host, command, timeout) => {
+    if (silent.has(host)) return null;
     if (!known.has(host)) {
-      let at = null;
-      try {
-        at = JSON.parse(fs.readFileSync(path.join(workspace, ".labforge-ssh.json"), "utf8"))[host] || null;
-      } catch { /* not written yet */ }
-      if (!at || call(at, "true", 20000).status !== 0) return null;
+      const at = sshAddress(workspace, host);
+      if (!at || call(at, "true", 20000).status !== 0) {
+        silent.add(host);
+        process.stdout.write(`     ${host} is reached with "vagrant ssh", which is slower\n`);
+        return null;
+      }
       known.set(host, at);
     }
     return call(known.get(host), command, timeout);
