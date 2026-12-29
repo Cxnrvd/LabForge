@@ -28,11 +28,12 @@ PROGRAMS = {
     "DC01": [("users", "dsa.msc")], "lab-dc": [("sysmon", EVENTS)], "IIS01": [("iis", "inetmgr")],
     "CA01": [("authority", "certsrv.msc")], "MSSQL01": [("services", "services.msc")],
 }
+BLOCKED = "sudo journalctl -k | grep fw-drop | grep -oE '(SRC|DST|DPT)=[^ ]+' | paste - - - | tail -n 5"
 TYPED = {
-    "red-team-range": {"kali": ["nmap -Pn -n --open -p 22,80,445,3306,3389,8080 fw01"], "fw01": ["sudo iptables -L LABFORGE-IN -v -n"],
+    "red-team-range": {"kali": ["nmap -Pn -n --open -p 22,80,445,3306,3389,8080 fw01"], "fw01": ["sudo nft list chain ip labforge_edge passing", BLOCKED],
                        "web01": ["systemctl --no-pager --type=service --state=running | grep -iE 'tomcat|shop|ssh'", "ss -lnt"],
                        "db01": ["systemctl status mysql --no-pager | head -n 9", "ss -lnt"]},
-    "telecom-ad-rts": {"kali": ["nmap -Pn -n --open -p 25,53,80,143,445,1433,3389 fw01 DNS01"], "fw01": ["sudo iptables -L LABFORGE-IN -v -n"],
+    "telecom-ad-rts": {"kali": ["nmap -Pn -n --open -p 25,53,80,143,445,1433,3389 fw01 DNS01"], "fw01": ["sudo nft list chain ip labforge_edge passing"],
                        "DNS01": ["systemctl status named --no-pager | head -n 9", "ss -lnt"], "MAIL01": ["ss -lnt", "systemctl --no-pager --type=service --state=running | grep -iE 'postfix|dovecot'"]},
     "identity-compromise-help-desk": {"operator": ["nmap -Pn -n --open -p 22,80,445,3389,8080 idp lab-dc"]},
     "edge-breach-to-ransom": {"affiliate": ["nmap -Pn -n --open -p 22,445,3389 vpn-edge lab-dc files"], "files": ["systemctl status smbd --no-pager | head -n 9", "ls -l /srv"]},
@@ -160,11 +161,23 @@ def collect_domain(nodes: dict) -> None:
     print(done.stdout[-1200:], done.stderr[-600:], sh("docker", "cp", f"{KALI}:/tmp/domain.zip", str(OUT / "domain.zip")).stderr, flush=True)
 
 
+def knock(nodes: dict) -> None:
+    """Kali tries to reach the database server through the firewall, which drops and logs it."""
+    firewall, target = nodes["fw01"].ip, nodes["db01"].ip
+    for step in (["ip", "route", "add", f"{target}/32", "via", firewall],
+                 ["nmap", "-Pn", "-n", "-sT", "--max-retries", "0", "-p", "22,445,3306,3389,8080", target],
+                 ["ip", "route", "del", f"{target}/32"]):
+        done = sh("docker", "exec", "--privileged", KALI, *step)
+        print("knock:", done.stdout[-400:], done.stderr[-200:], flush=True)
+
+
 def take(slug: str, nodes: dict, *, linux: dict, windows: dict[str, str], attacker: str = "") -> None:
     """``linux``: the LinuxGuest of each machine. ``windows``: the address of each Windows machine."""
     try:
         tools(windows=bool(windows))
         print(sh("npm", "install", "--no-audit", "--no-fund", cwd="scripts/e2e").stderr[-400:])
+        if slug == "red-team-range":
+            knock(nodes)
         jobs = pages(slug, nodes)
         for host, commands in TYPED.get(slug, {}).items():
             if host == attacker:
