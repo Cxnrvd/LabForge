@@ -134,13 +134,13 @@ def _readme_supported_block() -> list[str]:
     """Return the template ids listed under the Supported block in README.md.
 
     The block lives between the "**Supported** templates have passed" line
-    and the next "Every other template" paragraph. Rows are markdown bullets
+    and the "All 26 bundled templates are supported" paragraph. Rows are markdown bullets
     beginning with ``- `` then a backtick-quoted id.
     """
     import re
     text = README.read_text(encoding="utf-8")
     m = re.search(
-        r"\*\*Supported\*\* templates are.*?\n(.*?)\nEvery other template",
+        r"\*\*Supported\*\* templates are.*?\n(.*?)\nAll \d+ bundled templates are supported",
         text,
         flags=re.DOTALL,
     )

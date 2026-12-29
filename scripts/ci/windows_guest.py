@@ -216,6 +216,12 @@ class Guest:
             if (self.shared / done).exists() and marker in text(self.shared / done):
                 return True
             time.sleep(60)
+            state = sh("docker", "inspect", "-f", "{{.State.Status}}, exit {{.State.ExitCode}}, out of memory: {{.State.OOMKilled}}", self.name)
+            if state.returncode == 0 and state.stdout.startswith(("exited", "dead")):
+                said = sh("docker", "logs", "--tail", "60", self.name)
+                print(f"{self.name} stopped by itself: {state.stdout.strip()}\n{(said.stdout + said.stderr)[-5000:]}", flush=True)
+                print(sh("free", "-m").stdout + sh("df", "-h", "/", "/mnt").stdout, flush=True)
+                return False
             if not self.shares_files:
                 # Refused until the container has set up its network.
                 opened = sh("docker", "exec", self.name, "bash", "-c", OPEN_FILE_SHARING)

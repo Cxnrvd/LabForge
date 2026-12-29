@@ -79,8 +79,7 @@ stall and the dashboard has to repair a half-made index before it comes
 up. From the window:
 
 1. In the left sidebar, click **Templates**. The gallery loads 26 templates.
-2. Pick a supported lab: a card without the amber **Experimental** badge, for
-   example **Account Compromise Chain (Docker)**. The
+2. Pick a lab, for example **Account Compromise Chain (Docker)**. The
    [bundled templates](#bundled-templates) section lists them all.
 3. On the lab's card, click **Use template**. The canvas opens with the
    topology loaded.
@@ -99,8 +98,8 @@ up. From the window:
    **Destroy lab**. The workspace folder, the lab's containers and its
    Docker networks and volumes all go in one step.
 
-The cards with an amber **Experimental** badge have not passed the full test
-yet. The reason is written on the card itself. See [TEMPLATES.md](TEMPLATES.md) for the live table.
+A card with an amber **Experimental** badge has not passed the full test, and
+says why on the card. No bundled lab has one now. See [TEMPLATES.md](TEMPLATES.md) for the live table.
 
 > On Windows, Docker Desktop (WSL2) is the main path. Install Node 20, pnpm 9,
 > Python 3.12, `uv`, and Docker Desktop; VM labs also need Vagrant plus
@@ -229,11 +228,10 @@ Loaded from `packages/schema/templates/`.
 - `red-team-range` — firewall, a web shop with a known hole, a database and a Windows domain, with the connections on the canvas enforced, in VMware (~14 GB)
 - `ransomware-intrusion-lab` — Elastic/Kibana SIEM hunt over a synthetic double-extortion intrusion, plus 2 real Windows victims, Docker-only (~10 GB)
 - `basic-ad` — DC + 2 Windows 10 workstations + Kali attacker, with weak accounts to attack, in VMware (~10 GB)
+- `telecom-ad-rts` — a phone company to break into: IIS portal, SQL Server, certificate authority, public DNS, mail and a Windows domain, on VMware (~16 GB)
 - `wifi-lab` — real `hostapd` AP on passed-through hardware; switch live between open/WEP/WPA2/WPA3/WPS/hidden-SSID/MAC-filter/Enterprise scenarios from the dashboard, with a Wazuh SIEM watching (~11 GB, VMware, three USB Wi-Fi adapters)
 
-Every other template ships as **experimental**: it has not passed the full test yet. The gallery shows an "Experimental" badge on each; building isn't blocked, but a failed or partial result is a finding, not a regression.
-
-- `telecom-ad-rts` — a phone company to break into: IIS portal, SQL Server, certificate authority, public DNS, mail and a Windows domain, on VMware (~16 GB)
+All 26 bundled templates are supported. One that has not passed the full test shows an "Experimental" badge in the gallery; building it isn't blocked, but a failed or partial result is a finding, not a regression.
 
 Each template is just a JSON file; drop your own next to them.
 
