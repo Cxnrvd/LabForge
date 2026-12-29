@@ -1,0 +1,12 @@
+# Windows test 60: look through the lab pictures
+
+Both rounds of basic-ad and telecom-ad-rts passed. Thank you, that was the last lab. No other test is waiting on this computer.
+
+1. Read only, in C:\LabForge-reports: the folders ransomware-intrusion-labscreenshots, red-team-rangescreenshots,
+   telecom-ad-rtsscreenshots and basic-adscreenshots. List every picture with folder, name, size in pixels and time.
+2. Look at each picture yourself and give one line for it: what it shows, whether it is blank, half drawn or a duplicate, and whether
+   anything private can be seen (names, mail addresses, licence keys, paths with a user name, other windows, the owner's own machines).
+3. Copy the good ones, with nothing private in them, to C:\LabForge-reports\pictures-to-sort\<lab>\, with short clear names. Copy, do
+   not move, and change nothing in the originals. Do not publish or upload them anywhere.
+4. Send the owner that folder as one zip in your own conversation, if your tools can send files. If not, say so and give the path.
+5. Post the list. Start no lab.
