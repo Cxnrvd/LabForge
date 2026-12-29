@@ -6,6 +6,10 @@ Build a cyber range on your own computer. Pick one of 26 labs or draw your own n
 
 [Quick start](#quick-start) · [The labs](#the-labs) · [Pictures of every lab](docs/guide/labs/README.md) · [Installing](docs/guide/install.md)
 
+Pick a lab, build it, check it, attack it, and see the alert:
+
+![A lab from the first click to the alert in Wazuh](docs/pictures/labforge-clip.webp)
+
 ## How it works
 
 **1. Pick a lab, or draw your own.** Each card shows the machines, the memory it needs and the level. Every lab opens on the canvas as a copy, so change what you like.
