@@ -59,4 +59,18 @@ The firewall publishes the portal.
 
 On Windows, LabForge may move the lab to a VMware network your computer already has. The start of each address then changes, and the last number stays the same.
 
+## Inside the machines
+
+The customer portal, the only page the company shows to the outside.
+
+![The customer portal, the only page the company shows to the outside.](../../pictures/telecom-ad-rts-inside-portal.webp)
+
+The public name server.
+
+![The public name server.](../../pictures/telecom-ad-rts-inside-dns01.webp)
+
+The mail server.
+
+![The mail server.](../../pictures/telecom-ad-rts-inside-mail01.webp)
+
 [All labs](README.md)
