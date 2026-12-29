@@ -51,6 +51,18 @@ On Windows, LabForge may move the lab to a VMware network your computer already 
 
 ## Inside the machines
 
+The finance folder before the attack.
+
+![The finance folder before the attack.](../../pictures/edge-breach-to-ransom-inside-lab-dc-share-before.webp)
+
+The same folder after it.
+
+![The same folder after it.](../../pictures/edge-breach-to-ransom-inside-lab-dc-desktop.webp)
+
+The note that was left behind. It is an exercise, so the files are only renamed.
+
+![The note that was left behind. It is an exercise, so the files are only renamed.](../../pictures/edge-breach-to-ransom-inside-lab-dc-ransom-note.webp)
+
 Sysmon events in Event Viewer on the domain controller.
 
 ![Sysmon events in Event Viewer on the domain controller.](../../pictures/edge-breach-to-ransom-inside-lab-dc-sysmon.webp)
