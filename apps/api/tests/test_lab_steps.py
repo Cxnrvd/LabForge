@@ -51,6 +51,9 @@ def test_steps_go_over_plain_ssh_and_use_vagrant_when_that_gets_no_answer(tmp_pa
     (lab / "Vagrantfile").write_text("")
     at = {"HostName": "here", "Port": "22", "User": "vagrant", "IdentityFile": "key"}
     (lab / ".labforge-ssh.json").write_text(json.dumps({"up": at, "silent": {**at, "HostName": "gone"}}))
+    (lab / "build.log").write_text("    built: SSH address: old:22\n    built: SSH address: here:22\r\n    built: SSH username: vagrant\r\n")
+    (lab / ".vagrant/machines/built/vmware_desktop").mkdir(parents=True)
+    (lab / ".vagrant/machines/built/vmware_desktop/private_key").write_text("")
     # Each stand-in notes that it was asked, then runs the command it was given (the last argument).
     last = 'for a; do :; done; '
     fakes = {
@@ -65,12 +68,12 @@ def test_steps_go_over_plain_ssh_and_use_vagrant_when_that_gets_no_answer(tmp_pa
         (tools / name).chmod(0o755)
     script = (
         f"const p = require({json.dumps(str(PLAYER))}); const lab = p.makeVmLab({json.dumps(str(lab))});"
-        "for (const h of ['up', 'silent', 'asked', 'asked', 'unknown'])"
+        "for (const h of ['up', 'built', 'silent', 'asked', 'asked', 'unknown'])"
         " { const r = lab.inside(h, 'echo \"it is $((1+1))\"; exit 3'); console.log(h, r.status, r.stdout.trim()); }"
     )
     done = subprocess.run(["node", "-e", script], capture_output=True, text=True, timeout=30,
                           env={**os.environ, "PATH": f"{tools}:{os.environ['PATH']}"})
     said = [line for line in done.stdout.splitlines() if "slower" not in line]
-    assert said == [f"{h} 3 it is 2" for h in ("up", "silent", "asked", "asked", "unknown")], done.stderr
+    assert said == [f"{h} 3 it is 2" for h in ("up", "built", "silent", "asked", "asked", "unknown")], done.stderr
     assert (tmp_path / "asked").read_text().splitlines() == [
-        "ssh", "ssh", "vagrant silent", "config asked", "ssh", "ssh", "ssh", "config unknown", "vagrant unknown"]
+        "ssh", "ssh", "ssh", "ssh", "config silent", "vagrant silent", "config asked", "ssh", "ssh", "ssh", "config unknown", "vagrant unknown"]

@@ -8,6 +8,7 @@ On Windows with VMware that deleted the copy a build was making, and the build e
 from __future__ import annotations
 
 import json
+import socket
 import subprocess
 import sys
 import threading
@@ -106,3 +107,22 @@ def test_a_monitor_stops_when_its_folder_belongs_to_a_new_lab(tmp_path, monkeypa
     (tmp_path / daemon.MONITOR_ID).write_text("new")
     assert daemon._replaced(tmp_path)
     assert daemon.run(lab_id=1, workspace=tmp_path, interval=60) == 0
+
+
+def test_a_machine_is_found_from_the_build_log_without_vagrant(workspace, commands, monkeypatch):
+    _create(workspace)
+    key = workspace / ".vagrant/machines/victim/vmware_desktop/private_key"
+    key.write_text("")
+    with socket.create_server(("127.0.0.1", 0)) as server:
+        port = str(server.getsockname()[1])
+        (workspace / build_runner.BUILD_LOG).write_text(
+            "    victim: SSH address: 10.0.0.9:22\n    not-victim: SSH address: 10.0.0.8:22\n"
+            f"    victim: SSH address: 127.0.0.1:{port}\r\n    victim: SSH username: vagrant\r\n"
+        )
+        info = {"HostName": "127.0.0.1", "Port": port, "User": "vagrant", "IdentityFile": str(key)}
+        assert build_runner._ssh_info(workspace, "victim") == info
+    assert commands == []
+    # Nobody answers there any more: ask Vagrant.
+    (workspace / build_runner._SSH_CACHE_FILE).unlink()
+    assert build_runner._ssh_info(workspace, "victim") is None
+    assert commands == [["vagrant", "ssh-config", "victim"]]

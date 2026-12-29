@@ -74,13 +74,31 @@ function sshProgram() {
   return fs.existsSync(file) ? file : "ssh";
 }
 
-// Where a machine answers. The app writes it down once it has been inside, which can be after the
-// exercise, so ask Vagrant when the app does not know yet.
-function sshAddress(workspace, host) {
+// Where a machine answers, as the app wrote it down once it had been inside.
+function addressFromApp(workspace, host) {
   try {
-    const at = JSON.parse(fs.readFileSync(path.join(workspace, ".labforge-ssh.json"), "utf8"))[host];
-    if (at) return at;
-  } catch { /* not written yet */ }
+    return JSON.parse(fs.readFileSync(path.join(workspace, ".labforge-ssh.json"), "utf8"))[host];
+  } catch {
+    return null; // not written yet
+  }
+}
+
+// The same from what Vagrant printed during the build, and the key it made for that machine.
+function addressFromBuild(workspace, host) {
+  try {
+    const log = fs.readFileSync(path.join(workspace, "build.log"), "utf8").split(/\r?\n/);
+    const last = (what) => log.map((l) => l.trim()).filter((l) => l.startsWith(`${host}: SSH ${what}: `)).pop().split(": ").pop();
+    const [, HostName, Port] = last("address").match(/^(.+):(\d+)$/);
+    const machine = path.join(workspace, ".vagrant", "machines", host);
+    const keys = fs.readdirSync(machine).map((p) => path.join(machine, p, "private_key")).filter((f) => fs.existsSync(f));
+    return keys.length === 1 ? { HostName, Port, User: last("username"), IdentityFile: keys[0] } : null;
+  } catch {
+    return null; // no such line, or no key
+  }
+}
+
+// Asking Vagrant is the last resort: it took over two minutes on a computer with a busy processor.
+function addressFromVagrant(workspace, host) {
   const r = vagrant(workspace, ["ssh-config", host], VERIFY_MS);
   const at = {};
   for (const line of (r.stdout || "").split(/\r?\n/)) {
@@ -107,8 +125,11 @@ function directSsh(workspace) {
   return (host, command, timeout) => {
     if (silent.has(host)) return null;
     if (!known.has(host)) {
-      const at = sshAddress(workspace, host);
-      if (!at || call(at, "true", 20000).status !== 0) {
+      const at = [addressFromApp, addressFromBuild, addressFromVagrant].reduce((found, ask) => {
+        const next = found || ask(workspace, host);
+        return found || (next && call(next, "true", 20000).status === 0 ? next : null);
+      }, null);
+      if (!at) {
         silent.add(host);
         process.stdout.write(`     ${host} is reached with "vagrant ssh", which is slower\n`);
         return null;

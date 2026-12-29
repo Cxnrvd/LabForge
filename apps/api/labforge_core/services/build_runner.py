@@ -37,6 +37,7 @@ import os
 import re
 import shutil
 import signal
+import socket
 import subprocess
 import sys
 import tempfile
@@ -1058,7 +1059,11 @@ def _ssh_info(workspace: Path, hostname: str, *, refresh: bool = False) -> dict 
             cache = {}
         if hostname in cache:
             return cache[hostname]
-    if not vagrant_available() or not machine_created(workspace, hostname):
+    if not machine_created(workspace, hostname):
+        return None
+    if not refresh and (info := _ssh_info_from_build(workspace, hostname)):
+        return _remember_ssh_info(cache_path, cache, hostname, info)
+    if not vagrant_available():
         return None
     try:
         proc = _vagrant_when_free(["vagrant", "ssh-config", hostname], workspace, 90)
@@ -1074,10 +1079,40 @@ def _ssh_info(workspace: Path, hostname: str, *, refresh: bool = False) -> dict 
     if not {"HostName", "Port", "User", "IdentityFile"} <= fields.keys():
         return None
     info = {k: fields[k] for k in ("HostName", "Port", "User", "IdentityFile")}
+    return _remember_ssh_info(cache_path, cache, hostname, info)
+
+
+def _remember_ssh_info(cache_path: Path, cache: dict, hostname: str, info: dict) -> dict:
     cache[hostname] = info
     with contextlib.suppress(OSError):
         cache_path.write_text(json.dumps(cache), encoding="utf-8")
     return info
+
+
+def _ssh_info_from_build(workspace: Path, hostname: str) -> dict | None:
+    """Where the machine answers, from what Vagrant printed while it built the lab.
+
+    On a computer whose processor is fully used, `vagrant ssh-config` took longer than its 90
+    seconds for every machine of a lab. Each machine has a key of its own, so an address that now
+    belongs to another machine lets nobody in, and the caller then asks Vagrant.
+    """
+    try:
+        log = (workspace / BUILD_LOG).read_text(encoding="utf-8", errors="replace")
+        keys = list((workspace / ".vagrant" / "machines" / hostname).glob("*/private_key"))
+    except OSError:
+        return None
+    said = {
+        what: re.findall(rf"^\s*{re.escape(hostname)}: SSH {what}: (\S+)", log, re.MULTILINE)
+        for what in ("address", "username")
+    }
+    if len(keys) != 1 or not said["address"] or not said["username"]:
+        return None
+    host, _, port = said["address"][-1].rpartition(":")
+    try:
+        socket.create_connection((host, int(port)), timeout=3).close()
+    except (OSError, ValueError):
+        return None
+    return {"HostName": host, "Port": port, "User": said["username"][-1], "IdentityFile": str(keys[0])}
 
 
 def _vagrant_when_free(argv: list[str], workspace: Path, timeout: float) -> subprocess.CompletedProcess:
