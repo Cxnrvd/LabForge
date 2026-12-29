@@ -63,10 +63,12 @@ def test_only_the_two_network_scenario_has_a_second_interface(monkeypatch, tmp_p
 
 def test_the_two_networks_have_different_addresses(monkeypatch, tmp_path):
     script = _script(monkeypatch, tmp_path, "owe-transition")
-    line = next(x for x in script.splitlines() if x.startswith("SECOND_MAC="))
-    done = subprocess.run(
-        ["bash", "-c", f'IFACE_MAC=00:11:22:33:44:55\n{line}\necho "$SECOND_MAC"'],
-        capture_output=True, text=True, check=True,
-    )
-    assert done.stdout == "02:11:22:33:44:55\n"
+    lines = "\n".join(x for x in script.splitlines() if x.startswith(("FIRST=", "SECOND_MAC=")))
+    # A real adapter's address, and a simulated radio's: that one once became all zeros.
+    for own, second in (("00:11:22:33:44:55", "02:11:22:33:44:55"), ("02:00:00:00:00:00", "06:00:00:00:00:00")):
+        done = subprocess.run(
+            ["bash", "-c", f'IFACE_MAC={own}\n{lines}\necho "$SECOND_MAC"'],
+            capture_output=True, text=True, check=True,
+        )
+        assert done.stdout == f"{second}\n"
     assert "\nbss=$SECOND_IFACE\nbssid=$SECOND_MAC\n" in script

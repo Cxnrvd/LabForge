@@ -1426,10 +1426,12 @@ def apply_wifi_scenario(
             # Only computed for the OWE-transition scenario — every other
             # scenario's config text has no $SECOND_IFACE/$IFACE_MAC/
             # $SECOND_MAC references, so this is a no-op for them.
-            # The second BSS gets the adapter's address with the "locally administered" bit turned
-            # round: two interfaces with the same address cannot both be up.
+            # Two interfaces with the same address cannot both be up, so the second BSS gets the
+            # adapter's address marked as "locally administered". One that is marked already
+            # (02:...) changes in the next bit instead (06:...).
             "IFACE_MAC=$(cat /sys/class/net/$IFACE/address 2>/dev/null)\n"
-            "SECOND_MAC=$(printf '%02x:%s' $((0x${IFACE_MAC%%:*} ^ 2)) \"${IFACE_MAC#*:}\")\n"
+            "FIRST=$((0x${IFACE_MAC%%:*}))\n"
+            "SECOND_MAC=$(printf '%02x:%s' $(((FIRST | 2) ^ ((FIRST & 2) * 2))) \"${IFACE_MAC#*:}\")\n"
             "if ! sudo iw dev \"$IFACE\" interface add \"$SECOND_IFACE\" type __ap; then echo __NO_SECOND_IFACE__; exit 0; fi\n"
             "sudo iw dev \"$SECOND_IFACE\" del\n"
             if needs_second_bss

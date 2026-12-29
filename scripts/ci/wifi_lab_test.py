@@ -188,6 +188,8 @@ kill $(cat /tmp/client.pid); sleep 1""")
         print("ok  " if good else "FAIL", "scenario", name, "" if good else f"refused first: {refused}, got: {got}", flush=True)
         if not good:
             failed.append(f"scenario {name}")
+            print(vms[AP].run("iw dev; journalctl -u hostapd --no-pager -n 25 -o cat").stdout[-3000:])
+            print(radio("station", "tail -25 /tmp/client.log").stdout, flush=True)
     print("back to the first setting:", build_runner.apply_wifi_scenario(workspace, AP, False, "wpa2"))
 
     broken = vms[exercise["break"]["on_node"]].run(exercise["break"]["command"]).returncode
