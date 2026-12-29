@@ -97,12 +97,13 @@ async function page_(job) {
     const page = await newPage(job.viewport);
     await page.goto(job.login ? job.login.url : job.url, { waitUntil: "load" });
     if (job.login) {
-      await page.waitForSelector('input[type="password"]');
+      await page.locator('input[type="password"]').first().waitFor();
       await page.locator('input[name="username"]').fill(job.login.user);
-      await page.locator('input[type="password"]').fill(job.login.password);
+      await page.locator('input[type="password"]').first().fill(job.login.password);
       await page.keyboard.press("Enter");
       await page.waitForTimeout(12000);
-      await page.goto(job.url, { waitUntil: "load" });
+      if (job.url.includes("/app/search/")) await splunkSearch(page, job.url);
+      else await page.goto(job.url, { waitUntil: "load" });
     }
     await page.waitForTimeout(job.wait || 8000);
     await shot(page, job.name);
@@ -209,6 +210,21 @@ async function kibana() {
   });
 }
 
+// Splunk shows every notice and tour once. Closing one can bring the next, and loses the search.
+async function splunkSearch(page, url) {
+  for (let i = 0; i < 6; i++) {
+    await page.goto(url, { waitUntil: "load" });
+    await page.waitForTimeout(12000);
+    let closed = false;
+    for (const label of [/^Got it/, /^Skip( tour)?$/, /^Close$/]) {
+      const b = page.getByText(label).locator("visible=true");
+      if (await b.count()) closed = await b.first().click({ timeout: 3000 }).then(() => true, () => closed);
+    }
+    if (!closed) return;
+    await page.waitForTimeout(1500);
+  }
+}
+
 async function splunk() {
   await attempt("splunk", async () => {
     const page = await newPage();
@@ -230,14 +246,7 @@ async function splunk() {
     };
     for (const [name, q] of Object.entries(searches)) {
       await attempt(name, async () => {
-        await page.goto(`${base}/en-US/app/search/search?q=${encodeURIComponent(q)}&earliest=-60m&latest=now`, { waitUntil: "load" });
-        await page.waitForTimeout(14000);
-        await read();
-        for (const label of ["Skip", "Skip tour", "Close"]) {
-          const b = page.getByText(label, { exact: true });
-          if (await b.count()) await b.first().click({ timeout: 3000 }).catch(() => {});
-        }
-        await page.waitForTimeout(2000);
+        await splunkSearch(page, `${base}/en-US/app/search/search?q=${encodeURIComponent(q)}&earliest=-60m&latest=now`);
         await shot(page, name);
       });
     }
