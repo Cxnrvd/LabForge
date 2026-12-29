@@ -55,7 +55,7 @@ async function terminal(host, name, commands, { height = 620, wait = 4, shell = 
     const port = nextPort++;
     const tty = spawn("ttyd", ["-W", "-p", String(port), "-t", "fontSize=17", "-t", "rendererType=dom", "-t", "disableLeaveAlert=true",
       "-t", 'theme={"background":"#0c0c0c","foreground":"#d4d4d4"}',
-      ...(argv || ["docker", "exec", "-it", "-e", `PS1=\\u@${host}:\\w# `, "-e", "TERM=xterm-256color", container(host), ...shell.split(" ")])], { stdio: "ignore" });
+      ...(argv || ["docker", "exec", "-it", "-e", shell === "sh" ? `PS1=root@${host}:/# ` : `PS1=\\u@${host}:\\w# `, "-e", "TERM=xterm-256color", container(host), ...shell.split(" ")])], { stdio: "ignore" });
     tty.on("error", (e) => console.log(`ttyd: ${e.message}`)); // the page then does not open, which is reported
     try {
       await new Promise((r) => setTimeout(r, 1500));
@@ -116,7 +116,7 @@ async function fromJobs(list) {
 
 async function wazuh(views) {
   await attempt("wazuh", async () => {
-    const page = await newPage();
+    const page = await newPage({ width: 1440, height: 980 });
     const base = `https://127.0.0.1:${hostPort("wazuh-dashboard", 443)}`;
     await page.goto(base, { waitUntil: "load" });
     await page.waitForSelector('input[type="password"]', { timeout: 120000 });
@@ -134,8 +134,17 @@ async function wazuh(views) {
     };
     for (const v of views) {
       await attempt(`wazuh-${v}`, async () => {
-        await page.goto(base + all[v], { waitUntil: "load" });
+        // The exercise has just run, so the last half hour fills the charts.
+        const time = all[v].includes("tab=") ? "&_g=(filters:!(),refreshInterval:(pause:!t,value:0),time:(from:now-30m,to:now))" : "";
+        await page.goto(base + all[v] + time, { waitUntil: "load" });
+        await page.reload({ waitUntil: "load" });
         await page.waitForTimeout(18000);
+        const news = page.getByRole("button", { name: "Dismiss" });
+        if (await news.count()) {
+          await page.getByText("Disable updates notifications").first().click({ timeout: 3000 }).catch(() => {});
+          await news.first().click({ timeout: 3000 }).catch(() => {});
+          await page.waitForTimeout(1500);
+        }
         for (const b of await page.locator('[data-test-subj="toastCloseButton"]').all()) await b.click().catch(() => {});
         await shot(page, `wazuh-${v}`);
       });
@@ -158,13 +167,16 @@ async function kibana() {
     const found = await page.evaluate(async () => (await fetch("/api/saved_objects/_find?type=search&per_page=100")).json());
     const hunts = (found.saved_objects || []).map((o) => ({ id: o.id, title: o.attributes.title }));
     console.log(hunts.map((h) => h.title).join(" | "));
-    const range = "_g=(time:(from:now-5y,to:now))";
+    const range = "_g=(time:(from:now-10d,to:now))";
     for (const [name, start] of [["kibana-discover", ""], ["kibana-vpn", "01"], ["kibana-discovery", "04"], ["kibana-encryption", "16"]]) {
       const hunt = hunts.find((h) => start && h.title.startsWith(start));
       await attempt(name, async () => {
         await page.goto(`${base}/app/discover#/${hunt ? `view/${hunt.id}` : ""}?${range}`, { waitUntil: "load" });
         await page.reload({ waitUntil: "load" });
         await page.waitForTimeout(14000);
+        const tour = page.getByRole("button", { name: "Dismiss" });
+        if (await tour.count()) await tour.first().click({ timeout: 3000 }).catch(() => {});
+        await page.waitForTimeout(1500);
         await shot(page, name);
       });
     }
@@ -185,6 +197,10 @@ async function splunk() {
     await page.fill('input[name="password"]', password("splunk"));
     await page.keyboard.press("Enter");
     await page.waitForTimeout(12000);
+    // The notice comes back on every page until it has been read.
+    const read = () => page.getByRole("button", { name: /^Got it/ }).first().click({ timeout: 4000 }).catch(() => {});
+    await read();
+    await page.waitForTimeout(2000);
     await shot(page, "splunk-home");
     const searches = {
       "splunk-events": "search index=main sourcetype=linux_secure",
@@ -193,9 +209,10 @@ async function splunk() {
     };
     for (const [name, q] of Object.entries(searches)) {
       await attempt(name, async () => {
-        await page.goto(`${base}/en-US/app/search/search?q=${encodeURIComponent(q)}&earliest=-24h&latest=now`, { waitUntil: "load" });
+        await page.goto(`${base}/en-US/app/search/search?q=${encodeURIComponent(q)}&earliest=-60m&latest=now`, { waitUntil: "load" });
         await page.waitForTimeout(14000);
-        for (const label of ["Skip", "Skip tour", "Got it", "Close"]) {
+        await read();
+        for (const label of ["Skip", "Skip tour", "Close"]) {
           const b = page.getByRole("button", { name: label, exact: true });
           if (await b.count()) await b.first().click({ timeout: 3000 }).catch(() => {});
         }
@@ -290,11 +307,19 @@ const LABS = {
   },
   "k8s-attack-range": async () => {
     await terminal("k3s", "cluster", ["kubectl get nodes", "kubectl get pods -A"], { shell: "sh", height: 700 });
-    await terminal("k3s", "services", ["kubectl get deployments,services -A"], { shell: "sh", height: 760 });
+    // The training page that the cluster serves, through a forward that ends with the lab.
+    docker("exec", "-d", container("k3s"), "kubectl", "port-forward", "--address", "0.0.0.0", "svc/kubernetes-goat-home-service", "1234:80");
+    await attempt("goat", async () => {
+      const ip = docker("inspect", "-f", "{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}", container("k3s")).split(" ")[0];
+      const page = await newPage();
+      await page.waitForTimeout(5000);
+      await page.goto(`http://${ip}:1234/`, { waitUntil: "load" });
+      await page.waitForTimeout(5000);
+      await shot(page, "goat");
+    });
   },
   "cve-lab-log4shell": async () => {
-    await web("vuln-app", 8080, "app", "/", { viewport: { width: 1200, height: 420 } });
-    await terminal("kali", "kali", ["nmap -Pn -sV -p 8080 vuln-app", "curl -si http://vuln-app:8080/ | head -n 12"], { wait: 12 });
+    await terminal("kali", "kali", ["nmap -Pn -p 8080 vuln-app", "curl -si http://vuln-app:8080/"], { wait: 8 });
   },
   "solarwinds-walkthrough-lab": async () => {
     await web("orion", 17778, "plugins", "/plugins", { viewport: { width: 1200, height: 520 } });
@@ -306,10 +331,11 @@ const LABS = {
       wait: 6,
       before: async (page) => {
         const red = docker("exec", container("caldera"), "python3", "-c", "import yaml; print(yaml.safe_load(open('/opt/caldera/conf/local.yml'))['users']['red']['red'])");
-        await page.locator('input[type="text"], input:not([type])').first().fill("red");
-        await page.locator('input[type="password"]').fill(red);
-        await page.keyboard.press("Enter");
-        await page.waitForTimeout(10000);
+        await page.getByPlaceholder("username").fill("red");
+        await page.getByPlaceholder("password").fill(red.trim().split("\n").pop());
+        await page.getByRole("button", { name: /log in/i }).click();
+        await page.waitForTimeout(12000);
+        console.log(`caldera after login: ${page.url()}`);
       },
     });
   },
@@ -323,11 +349,11 @@ const LABS = {
   },
   "malware-triage-lab": async () => {
     await terminal("analysis", "samples", ["file /samples/*", "sha256sum /samples/* | cut -c1-90"], { height: 520 });
-    await terminal("analysis", "triage", ["triage /samples/invoice_viewer.exe | head -n 32"], { height: 800, wait: 10 });
+    await terminal("analysis", "triage", ["triage /samples/invoice_viewer.exe > /tmp/t; head -n 32 /tmp/t"], { height: 800, wait: 10 });
     await terminal("analysis", "yara", ["yara -r /opt/rules/lab_samples.yar /samples 2>/dev/null"], { height: 420 });
   },
   "wan-sim": async () => {
-    await terminal("rtr-hq", "rtr-hq", ["vtysh -c 'show ip ospf neighbor'", "vtysh -c 'show ip route'"], { height: 760 });
+    await terminal("rtr-hq", "rtr-hq", ["vtysh -c 'show ip ospf neighbor'", "ip route"], { height: 760 });
     await terminal("rtr-east", "rtr-east", ["vtysh -c 'show ip ospf neighbor'", "ip -br addr"], { height: 520 });
     await terminal("wks-west", "wks-west", ["ip route", "traceroute -n -q 1 srv-east"], { wait: 9, height: 460 });
   },
@@ -335,7 +361,7 @@ const LABS = {
     await terminal("rtr", "router", ["vtysh -c 'show version' | head -n 4", "vtysh -c 'show ip route'", "vtysh -c 'show interface brief'"], { height: 700 });
   },
   "network-standin-smoke-lab": async () => {
-    await terminal("fw", "firewall", ["ip -br addr", "sysctl net.ipv4.ip_forward", "ss -lntu"], { height: 560 });
+    await terminal("fw", "firewall", ["hostname -I", "cat /proc/sys/net/ipv4/ip_forward", "iptables -S"], { height: 560 });
     await terminal("client", "client", ["dig @fw lab.internal +noall +comments"], { height: 420 });
   },
 };

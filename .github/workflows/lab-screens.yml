@@ -11,8 +11,7 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: lab-screens-${{ github.ref }}
-  cancel-in-progress: true
+  group: lab-screens-${{ github.sha }}
 
 jobs:
   lab:
@@ -27,11 +26,9 @@ jobs:
           - beast-ransomware-walkthrough
           - caldera-lite-smoke-lab
           - cve-lab-log4shell
-          - frr-smoke-lab
           - wan-sim
           - smart-factory
           - llm-red-team-range
-          - honeypot-demo-lab
           - k8s-attack-range
           - linux-kill-chain-phantom
           - malware-triage-lab
@@ -39,7 +36,6 @@ jobs:
           - ransomware-intrusion-linux-lab
           - solarwinds-walkthrough-lab
           - splunk-walkthrough-lab
-          - ransomware-intrusion-lab
     steps:
       - uses: actions/checkout@v4
 
