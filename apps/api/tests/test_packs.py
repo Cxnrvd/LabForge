@@ -478,3 +478,21 @@ def test_missing_role_offers_an_add_role_fix(tmp_path, monkeypatch):
     needs = [i for i in issues if "needs a node with role" in i.message]
     assert needs and needs[0].fix is not None
     assert (needs[0].fix.kind, needs[0].fix.role, needs[0].fix.label) == ("add_role", "wazuh-manager", "Add role")
+
+
+@needs_posix
+def test_a_pinned_file_comes_from_the_second_address_when_the_first_does_not_answer(tmp_path):
+    import hashlib
+    import subprocess
+
+    from labforge_core.packs.render import _BASH_FETCH
+
+    lock = pack_artifacts.load_lock()
+    assert all(lock[f"apache-tomcat-{v}.tar.gz"].other_urls for v in ("7.0.99", "9.0.62"))
+    good = hashlib.sha256(b"file").hexdigest()
+    curl = 'curl() { for u; do :; done; case "$u" in *first*) return 35 ;; *) printf file > "$5" ;; esac; }'
+    dest = tmp_path / "out"
+    for sha, code in ((good, 0), ("0" * 64, 1)):
+        body = f"set -e\n{_BASH_FETCH}\n{curl}\nlf_artifact x.tgz {dest} {sha} https://first/x https://second/x"
+        assert subprocess.run(["bash", "-c", body], capture_output=True).returncode == code
+        assert dest.exists() is (code == 0)

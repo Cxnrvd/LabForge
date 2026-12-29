@@ -8,12 +8,18 @@
     "apache-tomcat-7.0.99.tar.gz": {
       "url": "https://archive.apache.org/dist/tomcat/tomcat-7/v7.0.99/bin/apache-tomcat-7.0.99.tar.gz",
       "sha256": "2485f0d74fc1ce8ffa83a6d1e52125dae9341fbb36c31f03c94fdb15625a4725",
-      "size": 9587605
+      "size": 9587605,
+      "other_urls": [
+        "https://repo1.maven.org/maven2/org/apache/tomcat/tomcat/7.0.99/tomcat-7.0.99.tar.gz"
+      ]
     },
     "apache-tomcat-9.0.62.tar.gz": {
       "url": "https://archive.apache.org/dist/tomcat/tomcat-9/v9.0.62/bin/apache-tomcat-9.0.62.tar.gz",
       "sha256": "03157728a832cf9c83048cdc28d09600cbb3e4fa087f8b97d74c8b4f34cd89bb",
-      "size": 11560971
+      "size": 11560971,
+      "other_urls": [
+        "https://repo1.maven.org/maven2/org/apache/tomcat/tomcat/9.0.62/tomcat-9.0.62.tar.gz"
+      ]
     },
     "bash-4.2.tar.gz": {
       "url": "https://ftp.gnu.org/gnu/bash/bash-4.2.tar.gz",

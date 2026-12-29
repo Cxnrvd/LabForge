@@ -45,7 +45,17 @@ on_the_internet() {
     return 1
 }
 curl() {
-    if on_the_internet "$@"; then command curl --retry 12 --retry-delay 15 --retry-connrefused "$@"; else command curl "$@"; fi
+    if ! on_the_internet "$@"; then command curl "$@"; return; fi
+    local try rc
+    for try in 1 2 3 4; do
+        rc=0
+        command curl --retry 12 --retry-delay 15 --retry-connrefused "$@" || rc=$?
+        # Its own retries leave out a connection cut before any answer: name not found, TLS cut off, empty reply.
+        case "$rc" in 6|35|52) ;; *) return "$rc" ;; esac
+        echo "[!] the connection was cut, try $try of 4" >&2
+        [ "$try" = 4 ] || sleep 20
+    done
+    return "$rc"
 }
 wget() {
     if on_the_internet "$@"; then command wget --tries=12 --waitretry=15 --retry-connrefused "$@"; else command wget "$@"; fi

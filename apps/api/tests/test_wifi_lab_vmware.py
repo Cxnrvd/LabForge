@@ -65,11 +65,11 @@ def test_a_short_network_fault_does_not_end_the_build():
         assert 'Acquire::Retries "8";' in script
 
 
-def _downloads(tmp_path, body: str, apt: str) -> subprocess.CompletedProcess:
+def _downloads(tmp_path, body: str, apt: str, curl: str = 'echo "$@"') -> subprocess.CompletedProcess:
     """Run the download functions of a real script with a made up apt-get and curl."""
     script = next(text for name, text in _artifacts().provisioner_scripts.items() if "ap-target" in name)
     functions = script[script.index("apt-get() {"):script.index("# Hostname")].replace("/run/labforge-no-network", str(tmp_path / "gone"))
-    for name, text in (("apt-get", apt), ("curl", 'echo "$@"'), ("sleep", "exit 0")):
+    for name, text in (("apt-get", apt), ("curl", curl), ("sleep", "exit 0")):
         (tmp_path / name).write_text(f"#!/bin/bash\n{text}\n")
         (tmp_path / name).chmod(0o755)
     return subprocess.run(["bash", "-c", f"set -e\n{functions}\n{body}"], capture_output=True, text=True,
@@ -278,3 +278,14 @@ def test_an_access_point_gets_its_settings_even_if_the_adapter_comes_later():
     for role in ("hostapd", "hostapd-second"):
         missing = role_installers.LINUX_INSTALLERS[role].script.split("No wireless interface found yet")[1].split("\nfi\n")[0]
         assert "IFACE=wlan0" in missing and "exit" not in missing
+
+
+def test_curl_starts_again_when_the_connection_was_cut(tmp_path):
+    # archive.apache.org, 29 December: "SSL_connect: Connection reset by peer", which --retry does not cover.
+    count = 'echo x >> "$N"; tries=$(wc -l < "$N"); '
+    done = _downloads(tmp_path, "curl https://example.org/a", "exit 0", count + '[ "$tries" -ge 3 ] && { echo body; exit 0; }; exit 35')
+    assert (done.returncode, done.stdout.strip()) == (0, "body")
+    for code, tries in ((35, 4), (22, 1)):
+        (tmp_path / "n").unlink()
+        done = _downloads(tmp_path, "curl https://example.org/a", "exit 0", count + f"exit {code}")
+        assert done.returncode == code and (tmp_path / "n").read_text().count("x") == tries

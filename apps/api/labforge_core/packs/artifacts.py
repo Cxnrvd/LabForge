@@ -32,6 +32,7 @@ class Artifact:
     url: str
     sha256: str
     size: int | None = None
+    other_urls: tuple[str, ...] = ()  # the same file elsewhere, tried when url does not answer
 
 
 def _lock_files() -> list[Path]:
@@ -55,7 +56,10 @@ def load_lock(paths: Iterable[Path] | None = None) -> dict[str, Artifact]:
             url = str(row.get("url", ""))
             if not url.startswith("https://"):
                 raise PackError(f"{path}: artifact {name} must use an https:// url")
-            entries[name] = Artifact(name=name, url=url, sha256=sha, size=row.get("size"))
+            others = tuple(str(other) for other in row.get("other_urls") or ())
+            if not all(other.startswith("https://") for other in others):
+                raise PackError(f"{path}: artifact {name} must use an https:// url")
+            entries[name] = Artifact(name=name, url=url, sha256=sha, size=row.get("size"), other_urls=others)
     return entries
 
 

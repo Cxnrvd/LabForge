@@ -200,15 +200,20 @@ def plan_topology(topology: LabConfig, registry: PackRegistry | None = None,
 
 _BASH_FETCH = r"""
 lf_artifact() {
-    # lf_artifact NAME DEST SHA256 URL: mirrored copy first, then the pinned URL; sha256 checked.
-    _n="$1"; _d="$2"; _s="$3"; _u="$4"
+    # lf_artifact NAME DEST SHA256 URL...: mirrored copy first, then each pinned URL; sha256 checked.
+    _n="$1"; _d="$2"; _s="$3"; shift 3
     mkdir -p "$(dirname "$_d")"
     if [ -f "/tmp/labforge-artifacts/$_n" ]; then
         cp "/tmp/labforge-artifacts/$_n" "$_d"
-    elif command -v curl >/dev/null 2>&1; then
-        curl -fsSL --retry 3 -o "$_d" "$_u"
     else
-        wget -q -O "$_d" "$_u"
+        for _u in "$@"; do
+            if command -v curl >/dev/null 2>&1; then
+                curl -fsSL --retry 3 -o "$_d" "$_u" && break
+            else
+                wget -q -O "$_d" "$_u" && break
+            fi
+            echo "[!] could not download $_n from $_u"
+        done
     fi
     if ! echo "$_s  $_d" | sha256sum -c - >/dev/null 2>&1; then
         echo "[!] checksum mismatch for $_n — refusing to use it"
@@ -242,9 +247,10 @@ def _script_context(use: PackUse, node: TopologyNode, topology: LabConfig,
 
     def fetch(name: str, dest: str) -> str:
         art = artifact(name)
+        urls = " ".join(bash_q(url) for url in (art["url"], *lookup(name, lock).other_urls))
         if windows:
             return f"LF-Artifact {ps_q(art['name'])} {ps_q(dest)} {ps_q(art['sha256'])} {ps_q(art['url'])}"
-        return f"lf_artifact {bash_q(art['name'])} {bash_q(dest)} {bash_q(art['sha256'])} {bash_q(art['url'])}"
+        return f"lf_artifact {bash_q(art['name'])} {bash_q(dest)} {bash_q(art['sha256'])} {urls}"
 
     ctx["artifact"] = artifact
     ctx["fetch"] = fetch
