@@ -188,6 +188,18 @@ def test_vm_template_only_needs_the_boxes_that_are_not_installed(local):
     assert after[first] == "ready" and any(v == "missing" for k, v in after.items() if k != first)
 
 
+def test_another_suitable_box_already_here_is_not_announced_as_a_download(local):
+    topology = get_template("wifi-lab")
+    assert "box:debian/bookworm64" in images.plan(topology)["missing_ids"]
+    local.boxes.update({"bento/debian-12": "vmware_desktop", "kalilinux/rolling": "vmware_desktop",
+                        "bento/ubuntu-22.04": "vmware_desktop"})
+    plan = images.plan(topology)
+    assert plan["missing_ids"] == [] and plan["download_mb"] == 0
+    assert "box:bento/debian-12" in plan["present_ids"]
+    local.boxes["bento/debian-12"] = "virtualbox"  # not for VMware: this one is still a download
+    assert images.plan(topology)["missing_ids"] == ["box:debian/bookworm64"]
+
+
 def test_an_installed_box_is_never_added_again(local, monkeypatch):
     calls: list[list[str]] = []
     monkeypatch.setattr(images.subprocess, "run", lambda argv, **k: (calls.append(argv), subprocess.CompletedProcess(argv, 0, "", ""))[1])

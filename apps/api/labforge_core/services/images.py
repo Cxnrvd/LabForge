@@ -184,8 +184,13 @@ def _box_for_os(os_id: str) -> str | None:
     return get_settings().box_overrides.get(os_id) or next((v for k, v in BOX_MAP.items() if k.value == os_id), None)
 
 
-def _vm_box_requirements(topology: LabConfig) -> list[dict[str, Any]]:
-    """Vagrant boxes a VM topology needs, one entry per box."""
+def _vm_box_requirements(topology: LabConfig, installed: dict[str, str] | None = None) -> list[dict[str, Any]]:
+    """Vagrant boxes a VM topology needs, one entry per box.
+
+    With ``installed`` (what is on this computer), a system whose usual box is not here is listed with
+    another suitable box that is, because the build uses that one and downloads nothing.
+    """
+    from labforge_core.services.boxes import candidates_for
     from labforge_core.services.generator import vagrant_provider_name
 
     provider = vagrant_provider_name(topology.provider)
@@ -194,6 +199,10 @@ def _vm_box_requirements(topology: LabConfig) -> list[dict[str, Any]]:
         box = _box_for_os(node.config.os.value)
         if not box:
             continue
+        box = next(
+            (b for b in candidates_for(node.config.os, box) if _box_state((installed or {}).get(b), {provider}) == "ready"),
+            box,
+        )
         item = reqs.setdefault(box, {"key": "box:" + box, "label": box, "kind": "vagrant-box", "provider": provider,
                                      "nodes": [], "ids": ["box:" + box]})
         item["nodes"].append(node.config.hostname)
@@ -855,8 +864,9 @@ def _queue(image_id: str) -> bool:
 
 def requirements(topology: LabConfig) -> list[dict[str, Any]]:
     """Requirements of a topology with their readiness, for the Launch dialog and the build."""
-    reqs = topology_images(topology)
-    if topology.provider.value == "docker" and not engine_up():
+    docker = topology.provider.value == "docker"
+    reqs = topology_images(topology) if docker else _vm_box_requirements(topology, _vagrant_boxes())
+    if docker and not engine_up():
         # Nothing can be said about what is local, so do not claim anything is missing either.
         return [{**r, "status": "unknown", "size_mb": 0, "present": [], "missing_ids": []} for r in reqs]
     status = {e["id"]: e for e in list_images()["images"]}
