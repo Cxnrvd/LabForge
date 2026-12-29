@@ -1604,7 +1604,11 @@ apt-get update -y && apt-get install -y vault
             "[Unit]\n"
             "Description=LabForge rolling capture of the hostapd interface\n"
             "After=hostapd.service\n"
+            # tcpdump ends while the interface is down (a slow start, a change of scenario). Without
+            # these two, five quick tries are used up in a second and the capture never comes back.
+            "StartLimitIntervalSec=0\n"
             "[Service]\n"
+            "RestartSec=3\n"
             "ExecStart=/usr/bin/tcpdump -i $IFACE -w /var/log/labforge/capture.pcap "
             "-U -Z root\n"
             "Restart=on-failure\n"
@@ -1669,7 +1673,11 @@ apt-get update -y && apt-get install -y vault
             "[Unit]\n"
             "Description=LabForge rolling capture of the hostapd interface\n"
             "After=hostapd.service\n"
+            # tcpdump ends while the interface is down (a slow start, a change of scenario). Without
+            # these two, five quick tries are used up in a second and the capture never comes back.
+            "StartLimitIntervalSec=0\n"
             "[Service]\n"
+            "RestartSec=3\n"
             "ExecStart=/usr/bin/tcpdump -i $IFACE -w /var/log/labforge/capture.pcap "
             "-U -Z root\n"
             "Restart=on-failure\n"

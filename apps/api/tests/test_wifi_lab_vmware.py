@@ -148,3 +148,10 @@ def test_the_adapters_own_interface_is_used_when_there_are_two():
 
 def test_every_machine_has_checks():
     assert set(_artifacts().verify_scripts) == {"kali-wifi", "ap-target", "ap-second", "radius", "siem"}
+
+
+def test_the_capture_keeps_trying_until_the_access_point_is_up():
+    for role in ("hostapd", "hostapd-second"):
+        unit = role_installers.LINUX_INSTALLERS[role].script.split("labforge-wifi-capture.service <<EOF")[1]
+        unit, service = unit.split("EOF")[0].split("[Service]")
+        assert "StartLimitIntervalSec=0" in unit and "RestartSec=3" in service
