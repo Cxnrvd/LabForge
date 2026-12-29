@@ -834,13 +834,6 @@ def run(
                     )
                     for vm in vms:
                         vm["ip"] = ip_map.get(vm["hostname"])
-                    if not network_checked and not docker_mode and lab_status in ("running", "partial"):
-                        network_checked = True
-                        net_lines = _ensure_vmware_private_network(workspace)
-                        net_lines += _ensure_guest_private_network(workspace, ip_map)
-                        if net_lines:
-                            with (workspace / "build.log").open("a", encoding="utf-8") as fh:
-                                fh.write("\n".join(net_lines) + "\n")
                 else:
                     lab_status, vms = "building", []
                 flows = _capture_flows(capture_ifaces, capture_window)
@@ -853,6 +846,15 @@ def run(
                     "captured_at": datetime.now(UTC).isoformat(),
                 }
                 client.post(f"/api/v1/labs/{lab_id}/heartbeat", json=payload)
+                # After the update is sent: this goes into every machine in turn, and on a busy computer
+                # the monitor said "No machines reported yet" about a running lab until it was done.
+                if not network_checked and not docker_mode and lab_status in ("running", "partial"):
+                    network_checked = True
+                    net_lines = _ensure_vmware_private_network(workspace)
+                    net_lines += _ensure_guest_private_network(workspace, ip_map)
+                    if net_lines:
+                        with (workspace / "build.log").open("a", encoding="utf-8") as fh:
+                            fh.write("\n".join(net_lines) + "\n")
             except Exception as exc:
                 # The daemon must outlive anything a single sample throws at it (an API outage,
                 # undecodable log bytes, a docker call that hangs). One bad sample is not the

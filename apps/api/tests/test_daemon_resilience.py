@@ -145,3 +145,28 @@ def test_heartbeat_payload_carries_never_built(monkeypatch, tmp_path):
     monkeypatch.setattr(daemon, "_detect_capture_ifaces", lambda ip_map: [])
     daemon.run(lab_id=1, workspace=tmp_path, api_base="http://127.0.0.1:9", one_shot=True)
     assert posted["never_built"] == [{"hostname": "DC01", "reason": "needs a full VM."}]
+
+
+def test_the_machines_are_reported_before_the_slow_network_check(tmp_path, monkeypatch) -> None:
+    (tmp_path / "Vagrantfile").write_text("")
+    (tmp_path / ".build.exit").write_text("0")
+    done: list = []
+
+    class Client:
+        def __init__(self, **_):
+            pass
+
+        def post(self, _url, json):
+            done.append([vm["hostname"] for vm in json["vms"]])
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(daemon.httpx, "Client", Client)
+    monkeypatch.setattr(daemon, "_detect_capture_ifaces", lambda _ips: [])
+    monkeypatch.setattr(daemon, "_capture_flows", lambda *_: [])
+    monkeypatch.setattr(daemon, "_vagrant_status", lambda _ws: ("running", [{"hostname": "kali", "state": "running"}]))
+    monkeypatch.setattr(daemon, "_ensure_vmware_private_network", lambda _ws: done.append("check") or [])
+    monkeypatch.setattr(daemon, "_ensure_guest_private_network", lambda *_: [])
+    assert daemon.run(lab_id=1, workspace=tmp_path, one_shot=True) == 0
+    assert done == [["kali"], "check"]
