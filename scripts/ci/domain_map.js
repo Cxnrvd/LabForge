@@ -59,7 +59,12 @@ const QUERY = "MATCH p=(a:Base)-[:MemberOf]->(b:Group) RETURN p LIMIT 120";
   await page.waitForTimeout(8000);
   const q = encodeURIComponent(Buffer.from(QUERY).toString("base64"));
   await page.goto(`${BASE}/ui/explore?searchType=cypher&exploreSearchTab=cypher&cypherSearch=${q}`, { waitUntil: "load" });
-  await page.waitForTimeout(20000);
+  const fit = page.getByRole("button", { name: "Reset Graph" });
+  for (let i = 0; i < 6; i++) {  // the map can still be empty just after loading: ask again
+    await page.waitForTimeout(20000);
+    if (await fit.count()) break;
+    await page.reload({ waitUntil: "load" });
+  }
   const close = page.getByRole("button", { name: "Close", exact: true });
   if (await close.count()) await close.first().click();
   await page.waitForTimeout(1500);
@@ -68,7 +73,7 @@ const QUERY = "MATCH p=(a:Base)-[:MemberOf]->(b:Group) RETURN p LIMIT 120";
   const fold = page.getByRole("button", { name: "Hide search widget" });
   if (await fold.count()) await fold.click();
   await page.waitForTimeout(1500);
-  await page.getByRole("button", { name: "Reset Graph" }).click(); // fit it in the window
+  await fit.click(); // fit it in the window
   await page.waitForTimeout(1500);
   await page.mouse.move(760, 470);
   await page.mouse.wheel(0, 120); // and leave some room around it

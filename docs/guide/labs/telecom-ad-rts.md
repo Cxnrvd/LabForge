@@ -73,4 +73,8 @@ The mail server.
 
 ![The mail server.](../../pictures/telecom-ad-rts-inside-mail01.webp)
 
+The domain in BloodHound: which accounts and computers belong to which groups.
+
+![The domain in BloodHound: which accounts and computers belong to which groups.](../../pictures/telecom-ad-rts-inside-domain-map.webp)
+
 [All labs](README.md)

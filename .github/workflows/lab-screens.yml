@@ -1,15 +1,8 @@
 name: lab-screens
 
 # Pictures of the labs from the inside, for docs/guide/labs: dashboards, control screens, terminals and
-# Windows desktops. Builds each lab, plays its exercise and photographs it. Not a test.
+# Windows desktops. Builds each lab, plays its exercise and photographs it. Not a test, so it only runs when asked.
 on:
-  push:
-    branches: [beta]
-    paths:
-      - "scripts/ci/lab_screens.js"
-      - "scripts/ci/pictures/**"
-      - "scripts/ci/app_tour.js"
-      - ".github/workflows/lab-screens.yml"
   workflow_dispatch:
 
 concurrency:
@@ -24,7 +17,25 @@ jobs:
       fail-fast: false
       matrix:
         slug:
+          - account-compromise-chain
+          - beast-ransomware-walkthrough
+          - caldera-lite-smoke-lab
+          - cve-lab-log4shell
+          - frr-smoke-lab
+          - honeypot-demo-lab
+          - hunt-and-mail
+          - k8s-attack-range
+          - linux-kill-chain-phantom
+          - llm-red-team-range
+          - malware-triage-lab
+          - network-standin-smoke-lab
           - operation
+          - ransomware-intrusion-lab
+          - ransomware-intrusion-linux-lab
+          - smart-factory
+          - solarwinds-walkthrough-lab
+          - splunk-walkthrough-lab
+          - wan-sim
     steps:
       - uses: actions/checkout@v4
 
