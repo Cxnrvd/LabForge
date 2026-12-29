@@ -24,4 +24,6 @@ A Windows 10 computer with Sysmon that sends its logs to Splunk.
 | ENDPOINT01 | 192.168.58.20 | Windows 10 |
 | splunk01 | 192.168.58.50 | Ubuntu 22.04 |
 
+On Windows, LabForge may move the lab to a VMware network your computer already has. The start of each address then changes, and the last number stays the same.
+
 [All labs](README.md)

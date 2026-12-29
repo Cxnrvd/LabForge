@@ -24,4 +24,6 @@ Find a Cobalt Strike beacon on a Linux victim. You bring your own licensed team 
 |---|---|---|
 | victim | 192.168.150.10 | Ubuntu 22.04 |
 
+On Windows, LabForge may move the lab to a VMware network your computer already has. The start of each address then changes, and the last number stays the same.
+
 [All labs](README.md)

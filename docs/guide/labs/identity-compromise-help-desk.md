@@ -44,4 +44,6 @@ The network as the staff portal sees it.
 
 ![The network as the staff portal sees it.](../../pictures/identity-compromise-help-desk-portal-network.webp)
 
+On Windows, LabForge may move the lab to a VMware network your computer already has. The start of each address then changes, and the last number stays the same.
+
 [All labs](README.md)

@@ -30,6 +30,8 @@ Real access points on USB adapters: open, WEP, WPA2, WPA3, WPS, hidden, MAC filt
 | radius | 10.71.0.25 | Debian 12 |
 | siem | 10.71.0.30 | Debian 12 |
 
+On Windows, LabForge may move the lab to a VMware network your computer already has. The start of each address then changes, and the last number stays the same.
+
 ## In LabForge
 
 Running:

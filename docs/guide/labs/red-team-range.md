@@ -58,4 +58,16 @@ The rules on the firewall, made from the lines on the canvas.
 
 ![The rules on the firewall, made from the lines on the canvas.](../../pictures/red-team-range-firewall-rules.webp)
 
+On Windows, LabForge may move the lab to a VMware network your computer already has. The start of each address then changes, and the last number stays the same.
+
+## In LabForge
+
+Running:
+
+![Red Team Range running](../../pictures/red-team-range-running.webp)
+
+After **Run the checks**:
+
+![Red Team Range proven](../../pictures/red-team-range-proven.webp)
+
 [All labs](README.md)

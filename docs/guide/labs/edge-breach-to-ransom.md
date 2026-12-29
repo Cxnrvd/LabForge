@@ -55,4 +55,6 @@ What Wazuh saw during an attack.
 
 ![What Wazuh saw during an attack.](../../pictures/edge-breach-to-ransom-wazuh-alerts.webp)
 
+On Windows, LabForge may move the lab to a VMware network your computer already has. The start of each address then changes, and the last number stays the same.
+
 [All labs](README.md)
