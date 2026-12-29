@@ -1139,9 +1139,11 @@ def guest_exec(workspace: Path, hostname: str, script: str, timeout: int = 60) -
                 info = _ssh_info(workspace, hostname, refresh=bool(attempt))
                 if not info:
                     break
+                # Only Windows' own ssh knows NUL: the one of Git makes a file of that name.
+                nowhere = "NUL" if hostenv.is_windows() and "git" not in ssh.lower() else "/dev/null"
                 argv = [
                     ssh, "-i", info["IdentityFile"], "-p", info["Port"],
-                    "-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=NUL",
+                    "-o", "StrictHostKeyChecking=no", "-o", f"UserKnownHostsFile={nowhere}",
                     "-o", "BatchMode=yes", "-o", "LogLevel=ERROR", "-o", "ConnectTimeout=5",
                     f"{info['User']}@{info['HostName']}",
                     # Script travels as one base64 argument, not on stdin: commands

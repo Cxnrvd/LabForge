@@ -185,6 +185,9 @@ def _hears(tmp_path, kind: str, scan: str) -> str:
 def test_prove_it_notices_an_adapter_that_receives_nothing(tmp_path):
     assert _hears(tmp_path, "managed", "echo 'BSS a'; echo 'BSS b'") == "hears 2 networks\n"
     assert "unplug this adapter" in _hears(tmp_path, "managed", "exit 0")
+    # A scan that fails is not a deaf adapter, so it gives its own reason.
+    busy = _hears(tmp_path, "managed", "echo 'command failed: Device or resource busy (-16)' >&2; exit 240")
+    assert busy == "the scan failed (240): command failed: Device or resource busy (-16)\n"
 
 
 def test_the_exercise_uses_the_adapter_and_not_hostapds_own_interface(tmp_path):

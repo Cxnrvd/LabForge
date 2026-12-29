@@ -7,7 +7,7 @@
  * folder keeps the logs. Works on macOS, Linux and Windows.
  *
  *   node scripts/e2e/run_labs.js --run-dir <folder> <slug> [<slug> ...]
- *     [--twice] [--rounds 2] [--no-break] [--stop-on-fail] [--build-seconds 3000] [--prove-seconds 600]
+ *     [--twice] [--rounds 2] [--no-break] [--stop-on-fail] [--keep-on-fail] [--build-seconds 3000] [--prove-seconds 600]
  *
  * --twice builds each lab two times instead of three, and still plays the exercise twice: one full
  * round, then the break run, which plays the exercise and runs Prove it before it breaks the lab.
@@ -24,11 +24,14 @@ const opt = { rounds: "2", "build-seconds": "3000", "prove-seconds": "600" };
 let withBreak = true;
 let stopOnFail = false;
 let twice = false;
+let keepOnFail = false;
 for (let i = 2; i < process.argv.length; i++) {
   const a = process.argv[i];
   if (a === "--no-break") withBreak = false;
   else if (a === "--stop-on-fail") stopOnFail = true;
   else if (a === "--twice") twice = true;
+  // Leaves the machines of the first lab that fails up, so nothing may be built after it.
+  else if (a === "--keep-on-fail") keepOnFail = stopOnFail = true;
   else if (a.startsWith("--")) opt[a.slice(2)] = process.argv[++i];
   else slugs.push(a);
 }
@@ -58,7 +61,8 @@ function run(slug, what, extra) {
   const r = spawnSync(
     process.execPath,
     [path.join(__dirname, "electron_lab.js"), "--slug", slug, "--run-dir", runDir,
-      "--build-seconds", opt["build-seconds"], "--prove-seconds", opt["prove-seconds"], ...extra],
+      "--build-seconds", opt["build-seconds"], "--prove-seconds", opt["prove-seconds"],
+      ...(keepOnFail ? ["--keep-on-fail"] : []), ...extra],
     { encoding: "utf8", maxBuffer: 256 * 1024 * 1024, windowsHide: true },
   );
   const out = `${r.stdout || ""}\n${r.stderr || ""}`;

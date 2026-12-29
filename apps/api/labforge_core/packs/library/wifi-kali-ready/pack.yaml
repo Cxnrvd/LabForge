@@ -23,10 +23,13 @@ verify:
       else
         ip link set "$W" up
         for i in 1 2 3 4 5 6; do
-          n=$(timeout 11 iw dev "$W" scan 2>/dev/null | grep -c '^BSS ')
+          said=$(timeout 11 iw dev "$W" scan 2>&1); rc=$?
+          n=$(echo "$said" | grep -c '^BSS ')
           [ "$n" -gt 0 ] && { echo "hears $n networks"; exit 0; }
           sleep 3
         done
+        # A scan that could not run says nothing about the adapter's hearing.
+        [ "$rc" -eq 0 ] || { echo "the scan failed ($rc): $(echo "$said" | tail -1)"; exit 1; }
       fi
       echo "hears nothing: unplug this adapter, wait 10 seconds, plug it back in and check again"
     expect_regex: '^hears (traffic|[1-9])'

@@ -40,6 +40,7 @@ function parseArgs(argv) {
     break: null,
     requireNotProven: false,
     playFirst: false,
+    keepOnFail: false,
     openCloseOnly: false,
     runDir: null,
     // --leak <when>, for the CI "leftovers-*" jobs. Creates a labelled
@@ -67,6 +68,7 @@ function parseArgs(argv) {
       out.requireNotProven = true;
     }
     else if (a === "--play-first") out.playFirst = true;
+    else if (a === "--keep-on-fail") out.keepOnFail = true;
     else if (a === "--require-not-proven") out.requireNotProven = true;
     else if (a === "--open-close-only") out.openCloseOnly = true;
     else if (a === "--leak") out.leak = next();
@@ -77,6 +79,7 @@ function parseArgs(argv) {
           "  [--break lab|stop-container|stop-victim|stop-agent] [--require-not-proven]\n" +
           "                        (lab = this lab's own break, from steps/<id>.json)\n" +
           "  [--play-first]        (with --break lab: play the exercise and Prove it, then break)\n" +
+          "  [--keep-on-fail]      (leave the lab up when a step or a check failed, to look at it)\n" +
           "  [--open-close-only]   (just opens the app, confirms the real window,\n" +
           "                         closes it; checks no process is left. For the\n" +
           "                         windows-latest CI smoke job.)\n",
@@ -736,6 +739,9 @@ async function runOnce(app, args, screensDir, round, repo) {
     const failed = verdict === "Proven" ? [] : failedChecks(fullWorkspace);
     for (const line of failed) stdoutLog(`[verdict] round ${round}, before the break: ${verdict}: ${line}`);
     beforeBreak = { verdict, checks_failed: failed, steps };
+    if (args.keepOnFail && (verdict !== "Proven" || steps.some((s) => !s.ok))) {
+      return keptLab({ round, lab_id: labId, project, verdict, checks_failed: failed, before_break: beforeBreak, steps: null });
+    }
   }
   if (breakMode === "lab" && round === 1) {
     const [done] = await playSteps(args.slug, fullWorkspace, ["--break"]);
@@ -788,6 +794,9 @@ async function runOnce(app, args, screensDir, round, repo) {
   await take(page, screensDir, `r${round}-07-verdict`);
   const checksFailed = verdict === "Proven" ? [] : failedChecks(fullWorkspace);
   for (const line of checksFailed) stdoutLog(`[verdict] round ${round}: ${verdict}: ${line}`);
+  if (args.keepOnFail && !args.break && (verdict !== "Proven" || (stepResults || []).some((s) => !s.ok))) {
+    return keptLab({ round, lab_id: labId, project, verdict, checks_failed: checksFailed, before_break: null, steps: stepResults });
+  }
 
   // Windows machines shut down one after another, each with minutes to finish.
   await stopLab(page, isVm ? 35 : 5);
@@ -834,6 +843,12 @@ async function runOnce(app, args, screensDir, round, repo) {
     exercise: exerciseReport,
     steps: stepResults,
   };
+}
+
+// The report of a round that failed under --keep-on-fail: its machines stay up for someone to look at.
+function keptLab(report) {
+  stdoutLog(`[kept] round ${report.round} failed, lab ${report.lab_id} is left running`);
+  return { ...report, kept: true, leftovers: {}, workspace_present_after_delete: false, workspace_hits: [] };
 }
 
 // Attack + reset + re-attack + assertion for a lab that has a slug-specific
@@ -1219,6 +1234,10 @@ async function main() {
           }
         } else if (r.verdict !== "Proven") {
           anyFailure = true;
+        }
+        if (r.kept) {
+          anyFailure = true;
+          break;
         }
       }
       // Same presence check for full-lab runs: snapshot BEFORE close so

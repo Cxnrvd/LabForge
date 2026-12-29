@@ -146,3 +146,18 @@ def test_finds_the_ssh_of_a_git_that_is_not_in_program_files(monkeypatch, tmp_pa
     for git in (other / "cmd" / "git.exe", other / "mingw64" / "bin" / "git.exe"):
         monkeypatch.setattr(br.shutil, "which", lambda name, git=git: str(git) if name == "git" else "builtin-ssh")
         assert br._ssh_binary() == str(other / "usr" / "bin" / "ssh.exe")
+
+
+def test_known_hosts_go_nowhere_and_leave_no_file_named_nul(monkeypatch, tmp_path):
+    asked = []
+    monkeypatch.setattr(br, "_ssh_info", lambda *a, **k: {"HostName": "h", "Port": "22", "User": "u", "IdentityFile": "k"})
+    monkeypatch.setattr(br, "_run_killtree", lambda argv, **k: asked.append(argv) or br.subprocess.CompletedProcess(argv, 0, "", ""))
+    for windows, ssh, nowhere in (
+        (True, r"C:\Program Files\Git\usr\bin\ssh.exe", "/dev/null"),
+        (True, r"C:\Windows\System32\OpenSSH\ssh.exe", "NUL"),
+        (False, "/usr/bin/ssh", "/dev/null"),
+    ):
+        monkeypatch.setattr(br.hostenv, "is_windows", lambda windows=windows: windows)
+        monkeypatch.setattr(br, "_ssh_binary", lambda ssh=ssh: ssh)
+        br.guest_exec(tmp_path, "host", "true")
+        assert f"UserKnownHostsFile={nowhere}" in asked[-1]

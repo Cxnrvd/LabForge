@@ -3,7 +3,7 @@
     {
       "title": "Find the network on the air",
       "on_node": "kali-wifi",
-      "command": "W=$(iw dev | awk '$1==\"Interface\" && $2 !~ /^mon[.]/{print $2}' | sort | head -1); nmcli dev set $W managed no 2>/dev/null; rfkill unblock all 2>/dev/null; ip link set $W up; for i in 1 2 3 4 5 6; do iw dev $W scan > /tmp/air.txt 2>&1; grep -q LabForge-Demo-AP /tmp/air.txt && break; sleep 3; done; grep SSID /tmp/air.txt",
+      "command": "W=$(iw dev | awk '$1==\"Interface\" && $2 !~ /^mon[.]/{print $2}' | sort | head -1); nmcli dev set $W managed no 2>/dev/null; rfkill unblock all 2>/dev/null; ip link set $W up; for i in 1 2 3 4 5 6; do iw dev $W scan > /tmp/air.txt 2>&1; grep -q LabForge-Demo-AP /tmp/air.txt && break; sleep 3; done; grep -m1 'SSID: LabForge' /tmp/air.txt || tail -1 /tmp/air.txt | cut -c1-80",
       "verify": {
         "kind": "exec",
         "on_node": "kali-wifi",

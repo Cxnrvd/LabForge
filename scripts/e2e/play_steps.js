@@ -78,10 +78,12 @@ function sshProgram() {
 // where each machine answers, so go there directly, and use Vagrant for a machine that does not answer.
 function directSsh(workspace) {
   const program = sshProgram();
+  // Only Windows' own ssh knows NUL: the one of Git makes a file of that name.
+  const nowhere = process.platform === "win32" && program === "ssh" ? "NUL" : "/dev/null";
   const known = new Map();
   const call = (at, command, timeout) => spawnSync(program, [
     "-i", at.IdentityFile, "-p", at.Port,
-    "-o", "StrictHostKeyChecking=no", "-o", `UserKnownHostsFile=${process.platform === "win32" ? "NUL" : "/dev/null"}`,
+    "-o", "StrictHostKeyChecking=no", "-o", `UserKnownHostsFile=${nowhere}`,
     "-o", "BatchMode=yes", "-o", "LogLevel=ERROR", "-o", "ConnectTimeout=5",
     `${at.User}@${at.HostName}`, command,
   ], { encoding: "utf8", timeout, windowsHide: true });
