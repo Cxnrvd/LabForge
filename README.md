@@ -128,7 +128,7 @@ A lab is one JSON file. Save it, share it, or put it next to the others in `pack
 
 ## Quick start
 
-You need **Node 20+**, **pnpm 9+**, **Python 3.12+**, [**uv**](https://docs.astral.sh/uv/getting-started/installation/) and **Docker Desktop**. The VMware labs also need Vagrant and VMware Workstation or Fusion.
+**You need:** Git, Node 20+, pnpm 9+, Python 3.12+, [uv](https://docs.astral.sh/uv/getting-started/installation/) and Docker Desktop. For the VMware labs, also VMware Workstation or Fusion, and Vagrant with its VMware plugin.
 
 ```bash
 git clone https://github.com/Cxnrvd/LabForge.git
@@ -146,9 +146,9 @@ The first build of a lab downloads what it needs. Wazuh labs take 30 to 40 minut
 
 | Page | What is in it |
 |---|---|
-| [Installing](docs/guide/install.md) | Windows, Mac and Docker notes, and the `labforge` command |
+| [Installing](docs/guide/install.md) | What you need, and how to install it |
 | [Your own images](docs/guide/images.md) | Use ISO, OVA and box files you already have |
-| [API and command line](docs/guide/api-and-cli.md) | Run LabForge from scripts |
+| [API and command line](docs/guide/api-and-cli.md) | The `labforge` command, and running LabForge from scripts |
 | [Development](docs/guide/development.md) | Work on LabForge itself |
 | [Test results](docs/guide/testing.md) | How each lab was tested |
 
