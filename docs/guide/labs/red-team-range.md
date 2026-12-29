@@ -66,6 +66,14 @@ The web shop's server from outside: the demo app that comes with this old Struts
 
 ![The web shop's server from outside: the demo app that comes with this old Struts.](../../pictures/red-team-range-inside-web-shop.webp)
 
+The firewall: its rules, and five tries by Kali to reach the database server that it dropped. This is the Linux firewall that LabForge uses in place of pfSense.
+
+![The firewall: its rules, and five tries by Kali to reach the database server that it dropped. This is the Linux firewall that LabForge uses in place of pfSense.](../../pictures/red-team-range-inside-fw01.webp)
+
+The database server behind it.
+
+![The database server behind it.](../../pictures/red-team-range-inside-db01.webp)
+
 ## In LabForge
 
 Running:
