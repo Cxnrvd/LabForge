@@ -73,7 +73,7 @@ def test_every_experimental_template_has_a_reason():
 
 def test_experimental_reasons_are_written_for_users_not_engineers():
     """The reason text shows in the gallery preview. Keep it in plain English:
-    no S-numbers (``S48``), commit hashes (``1cf59c6``, ``f04541f``), Vagrant
+    no S-numbers (``S48``), commit hashes (``084e922``, ``aad73c0``), Vagrant
     or Windows exit codes (``267014``, ``VERR_NEM_VM_CREATE_FAILED``), plugin
     or error names (``vagrant-vmware-desktop``, ``dhcplease``). The technical
     detail belongs in docs/guide/testing.md, not in the reason text.

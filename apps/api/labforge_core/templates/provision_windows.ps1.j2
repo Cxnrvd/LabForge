@@ -19,7 +19,7 @@ Write-Host "=== LabForge provisioner start for {{ node.config.hostname }} ==="
 
 # Disable Windows power management. The Windows 10 gusztavvargadr box's
 # default power plan sent WKS01 to ACPI S1 11 min after lab-nic finished
-# on e093baa, suspending the guest while Vagrant was still mid-connect
+# on 9091b4c, suspending the guest while Vagrant was still mid-connect
 # for the next provisioner. This is idempotent (runs from the lab-nic
 # scheduled task too) and cheap. Keeps running the belt-and-suspenders
 # version here so a post-reboot regression doesn't re-sleep us.

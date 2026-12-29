@@ -113,7 +113,7 @@ def test_buildstatus_model_accepts_failed_host_and_step():
     # partial / failed phases so the dashboard can show which VM died and
     # where. BuildStatus has extra="forbid", so until this schema caught up
     # every /labs/{id}/build/status poll on a partial build raised 500.
-    # Observed across every Windows retest on 01153da through e093baa.
+    # Observed across every Windows retest on 01b6a1c through 9091b4c.
     from labforge_core.schemas.api import BuildStatus
 
     snap = {

@@ -1,7 +1,7 @@
 """A GET must never run vagrant (retest item 3).
 
 _reconcile_stale_statuses runs on every GET /labs and GET /labs/{id}. After
-609449c it called _live_lab_status for every stopped/partial/building lab, and
+168d934 it called _live_lab_status for every stopped/partial/building lab, and
 for a VM lab that runs `vagrant status`, which blocks for seconds per lab while
 the dashboard polls /labs every few seconds. The live runtime read is now done
 for Docker labs only (a quick `docker compose ps`); VM labs move only on the

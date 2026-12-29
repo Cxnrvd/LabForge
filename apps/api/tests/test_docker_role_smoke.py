@@ -225,7 +225,7 @@ def _wait_healthy_or_running(workspace: Path, service: str, budget_s: int, *, ha
     With a healthcheck: wait for ``healthy``; return early on ``exited``.
 
     Without a healthcheck: a container can be ``running`` right now and still
-    be in a crash-and-restart loop (the retest flagged suricata on 41adc60).
+    be in a crash-and-restart loop (the retest flagged suricata on 523387a).
     Wait at least _NO_HC_SETTLE_S after the first time the container reports
     ``running``, then require ``RestartCount == 0`` for the verdict to
     stand. Any restart in that window is a fail.

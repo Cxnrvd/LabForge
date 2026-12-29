@@ -344,7 +344,7 @@ function providerFromSlug(repo, slug) {
 // Full docker-state snapshot, used to catch cleanup that touches resources
 // which belong to ANOTHER project. Networks are compared by NAME, not ID:
 // Docker gives its default bridge/host/none networks a new ID each time
-// the engine restarts (this is what hit Windows on fd36454). The three
+// the engine restarts (this is what hit Windows on c5c7355). The three
 // built-in networks (bridge, host, none) are also excluded entirely —
 // they are managed by the engine and always present. Throws on any
 // Docker error, so a broken `before` snapshot never silently passes.

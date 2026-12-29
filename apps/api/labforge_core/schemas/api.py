@@ -68,7 +68,7 @@ class BuildStatus(BaseModel):
     # for partial and failed phases, so the dashboard can name which machine
     # and which step broke the build. Without them here the model's
     # extra="forbid" turned every /build/status poll on a partial build into
-    # a 500 (observed across every Windows retest on 01153da..e093baa).
+    # a 500 (observed across every Windows retest on 01b6a1c..9091b4c).
     failed_host: str | None = None
     failed_step: str | None = None
 

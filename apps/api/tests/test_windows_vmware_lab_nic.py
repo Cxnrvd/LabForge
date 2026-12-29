@@ -130,8 +130,8 @@ def test_bundle_pins_mac_and_ships_lab_nic_script(windows_vmware_topology):
 
 def test_windows_bundle_owns_the_rename_not_vagrant(windows_vmware_topology):
     # Vagrant's own Windows rename step raises WinRM connection refused with
-    # no retry on vmware_desktop (debug log of 1f13f1e, same shape on
-    # 2506a76). We skip m.vm.hostname for Windows guests and rename in a task
+    # no retry on vmware_desktop (debug log of 0f15f9e, same shape on
+    # c67652f). We skip m.vm.hostname for Windows guests and rename in a task
     # inside Windows, after Vagrant has closed its connection.
     data = generate_zip(windows_vmware_topology)
     with zipfile.ZipFile(io.BytesIO(data)) as zf:

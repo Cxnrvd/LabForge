@@ -2,7 +2,7 @@
 
 The older ``test_script_escaping.py`` tests role bodies in isolation, before
 the Jinja template wraps them in ``try { ... }`` with extra indentation. On
-41adc60 the AD-Domain-Services role shipped a PowerShell here-string with
+523387a the AD-Domain-Services role shipped a PowerShell here-string with
 ``'@`` at column 0 inside the role body; the Windows template then indented
 that line, which PowerShell rejects as "White space is not allowed before
 the string terminator". The role-body test passed; the final file did not.

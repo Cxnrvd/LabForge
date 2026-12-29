@@ -2,7 +2,7 @@
 
 The destroy fallback runs only when `vagrant destroy -f` already exited
 non-zero. The gate then tells the caller whether what Vagrant now reports
-is "really gone". On 41adc60 the function was a blacklist (bail out if
+is "really gone". On 523387a the function was a blacklist (bail out if
 state is in {running, poweroff, aborted, saved, stopped, suspended}); any
 state not in that list, including paused, not_running, gurumeditation,
 stuck, unknown and empty output, let the delete go ahead. That is now an

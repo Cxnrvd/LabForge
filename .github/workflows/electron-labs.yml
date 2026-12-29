@@ -264,7 +264,7 @@ jobs:
       - name: Pre-create an unlabelled stand-in volume from an older lab
         run: |
           # Matches the shape of the volumes the Windows agent reported as
-          # false leftovers on fd36454. The label query must not touch it.
+          # false leftovers on c5c7355. The label query must not touch it.
           docker volume create lf1-test-old_data
       - name: Run the test with --leak before-destroy (one round)
         env:

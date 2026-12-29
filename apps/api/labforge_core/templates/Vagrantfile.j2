@@ -567,7 +567,7 @@ Vagrant.configure("2") do |config|
     # does zero address lookups for WinRM and so cannot hit the utility's
     # dhcplease-by-MAC flap. Keeps working even if the lab leg briefly
     # answers on vmnet8 lease lookups (the "ignores vmnetN in the path"
-    # bug seen on 872f6f7).
+    # bug seen on 2375bcf).
     m.winrm.host = {{ n.nat_ip | tojson }}
 {% endif %}
     m.vm.provision "labforge-first-login", type: "labforge_windows_ready" do |w|
