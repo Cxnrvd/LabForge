@@ -179,7 +179,7 @@ apt-get install -y curl
 curl -fsSO https://packages.wazuh.com/4.9/wazuh-install.sh
 # A second run on the same machine would stop at "already installed".
 if [ ! -d /var/ossec/etc ]; then
-  bash ./wazuh-install.sh -a -i || { tail -n 40 /var/log/wazuh-install.log; echo "ERROR: the Wazuh installer failed"; exit 1; }
+  bash ./wazuh-install.sh -a -i || { grep -v 'Reading database' /var/log/wazuh-install.log | tail -n 40; echo "--- what went wrong"; grep -E 'ERROR|WARNING|^E: |rror:' /var/log/wazuh-install.log | tail -n 8; echo "ERROR: the Wazuh installer failed"; exit 1; }
 fi
 
 # The installer generates a random dashboard admin password and only ever
