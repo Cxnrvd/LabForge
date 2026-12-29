@@ -43,7 +43,7 @@
     {
       "title": "Join with the cracked password and get an address",
       "on_node": "kali-wifi",
-      "command": "W=$(iw dev | awk '$1==\"Interface\" && $2 !~ /^mon[.]/{print $2}' | sort | head -1); key=$(sed -n 's/.*KEY FOUND! \\[ \\(.*\\) \\].*/\\1/p' /tmp/crack.txt | head -1); ip link set $W down; iw dev $W set type managed; ip link set $W up; wpa_passphrase LabForge-Demo-AP \"$key\" > /tmp/join.conf; wpa_supplicant -B -i $W -c /tmp/join.conf -P /tmp/join.pid; for i in $(seq 1 20); do sleep 2; iw dev $W link | grep -q 'SSID: LabForge-Demo-AP' && break; done; if command -v dhclient >/dev/null; then dhclient -1 -pf /tmp/dhclient.pid $W; else dhcpcd -1 -4 -G -C resolv.conf $W; fi; ip -4 -o addr show dev $W",
+      "command": "W=$(iw dev | awk '$1==\"Interface\" && $2 !~ /^mon[.]/{print $2}' | sort | head -1); key=$(sed -n 's/.*KEY FOUND! \\[ \\(.*\\) \\].*/\\1/p' /tmp/crack.txt | head -1); ip link set $W down; iw dev $W set type managed; ip link set $W up; wpa_passphrase LabForge-Demo-AP \"$key\" > /tmp/join.conf; wpa_supplicant -B -i $W -c /tmp/join.conf -P /tmp/join.pid; for i in $(seq 1 20); do sleep 2; iw dev $W link | grep -q 'SSID: LabForge-Demo-AP' && break; done; if command -v dhclient >/dev/null; then dhclient -1 -pf /tmp/dhclient.pid $W; else dhcpcd -1 -4 -L -t 60 -G -C resolv.conf $W; fi; ip -4 -o addr show dev $W",
       "verify": {
         "kind": "exec",
         "on_node": "kali-wifi",

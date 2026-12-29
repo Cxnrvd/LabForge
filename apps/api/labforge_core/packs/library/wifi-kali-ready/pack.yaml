@@ -22,8 +22,9 @@ verify:
         [ "$b" -gt "$a" ] && { echo "hears traffic"; exit 0; }
       else
         ip link set "$W" up
-        for i in 1 2 3 4 5 6; do
-          said=$(timeout 11 iw dev "$W" scan 2>&1); rc=$?
+        # A scan of both bands takes 17 seconds on some adapters.
+        for i in 1 2; do
+          said=$(timeout 35 iw dev "$W" scan 2>&1); rc=$?
           n=$(echo "$said" | grep -c '^BSS ')
           [ "$n" -gt 0 ] && { echo "hears $n networks"; exit 0; }
           sleep 3

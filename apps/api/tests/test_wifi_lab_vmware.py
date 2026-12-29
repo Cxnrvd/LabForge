@@ -185,6 +185,9 @@ def _hears(tmp_path, kind: str, scan: str) -> str:
 def test_prove_it_notices_an_adapter_that_receives_nothing(tmp_path):
     assert _hears(tmp_path, "managed", "echo 'BSS a'; echo 'BSS b'") == "hears 2 networks\n"
     assert "unplug this adapter" in _hears(tmp_path, "managed", "exit 0")
+    # Slow is not deaf either: a scan of both bands takes 17 seconds on some adapters.
+    pack = Path(role_installers.__file__).parents[1] / "packs" / "library" / "wifi-kali-ready" / "pack.yaml"
+    assert "timeout 35 iw dev" in pack.read_text()
     # A scan that fails is not a deaf adapter, so it gives its own reason.
     busy = _hears(tmp_path, "managed", "echo 'command failed: Device or resource busy (-16)' >&2; exit 240")
     assert busy == "the scan failed (240): command failed: Device or resource busy (-16)\n"
