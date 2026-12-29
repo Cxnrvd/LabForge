@@ -193,7 +193,7 @@ export default function SetupGuidePage(): React.JSX.Element {
     {
       id: "start",
       title: "Start LabForge",
-      hint: "Three commands",
+      hint: "Five commands",
       done: api?.state === "ok",
     },
     {

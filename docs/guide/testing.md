@@ -31,7 +31,7 @@ A lab is **Supported** when it was built twice, **Run the checks** said **Proven
 | [FRRouting smoke test](labs/frr-smoke-lab.md) | Docker | 0.4 GB | Passed (d4d0d41) | Passed (d4d0d41) | Proven, both times | Nothing left | Supported |
 | [pfSense stand-in smoke test](labs/network-standin-smoke-lab.md) | Docker | 0.8 GB | Passed (ed9a846) | Passed (ed9a846) | Proven, both times | Nothing left | Supported |
 
-- 16 of the 17 Docker labs also run in the app on GitHub when LabForge changes. The VMware labs were tested on Windows with VMware Workstation.
+- 16 of the 17 Docker labs also run in the app on GitHub when LabForge changes. The VMware labs were tested on Windows with VMware Workstation, and GitHub repeats as much of them as it can.
 - The Wi-Fi lab was tested with three real USB adapters. GitHub tests it with simulated ones.
 - The Beacon was tested with a harmless check-in in place of a Cobalt Strike server.
 - A lab that has not passed shows an **Experimental** badge in the app. None does now.

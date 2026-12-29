@@ -6,7 +6,7 @@ Destroy with real clicks. Test files only. Nothing in `apps/`, `packages/` or
 
 ## What it clicks
 
-1. `/templates` — type the template id into the search box, then click **Use template** on the card that is left.
+1. `/templates`: type the template id into the search box, then click **Use template** on the card that is left.
 2. **Launch** in the `UseTemplateDialog`, which goes to `/build/generate`.
 3. **Launch lab** in the Launch validate screen, which opens the Launch dialog.
 4. **Start lab** in the dialog, which navigates to `/monitor/<lab_id>`.
@@ -19,7 +19,7 @@ The verdict must be **Proven** for a round to pass. After Destroy, Docker is
 checked for containers, networks and volumes whose
 `com.docker.compose.project` label matches **this lab's exact compose
 project**, read from the workspace's `.labforge-project` file (the same
-source the build runner writes to — `lf<id>-<install_tag>-<slug>`). One
+source the build runner writes to: `lf<id>-<install_tag>-<slug>`). One
 leftover fails the round.
 
 Before the test starts, it also snapshots the full Docker state. After the
@@ -85,11 +85,11 @@ never touched because they are not descendants.
 ## Artifacts
 
 With `--run-dir`, each run's folder holds:
-- `run.json` — one entry per round (lab id, project, verdict, break mode,
+- `run.json`: one entry per round (lab id, project, verdict, break mode,
   leaked-volume name, Docker leftovers, workspace leftovers, every process
   we recorded, the api/web presence check, and any straggler).
-- `screens/` — one screenshot per step.
-- `labforge-desktop.log` — copied from Electron's user-data dir if present.
+- `screens/`: one screenshot per step.
+- `labforge-desktop.log`: copied from Electron's user-data dir if present.
 
 Without `--run-dir`, `--out` names a single report file and `--screenshots`
 a single folder; a retry overwrites them, so avoid it for anything you

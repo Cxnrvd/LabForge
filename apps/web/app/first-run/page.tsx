@@ -2,8 +2,8 @@
 
 /**
  * First run: the window the desktop installer opens, shown without the app shell.
- * What it lists is read from this computer (GET /api/v1/host/metrics): VirtualBox, Docker and Vagrant,
- * each found with its version or missing with a way to install it.
+ * What it lists is read from this computer (GET /api/v1/host/metrics): Docker, VMware and Vagrant,
+ * each found or missing with a way to install it. Only the VMware labs need the last two.
  */
 
 import * as React from "react";
@@ -15,10 +15,6 @@ import { useTheme } from "next-themes";
 import { Button } from "@/components/ui/button";
 import { api } from "@/lib/api/client";
 
-function cleanVersion(v: string): string {
-  return v.replace(/r\d+$/, "");
-}
-
 export default function FirstRunPage(): React.JSX.Element {
   const q = useQuery({ queryKey: ["first-run-metrics"], queryFn: () => api.hostMetrics(), retry: 0 });
   const { resolvedTheme, setTheme } = useTheme();
@@ -27,11 +23,11 @@ export default function FirstRunPage(): React.JSX.Element {
   const dark = mounted && resolvedTheme === "dark";
 
   const e = q.data?.engine;
-  const tools: Array<{ id: string; name: string; version: string | null }> = e
+  const tools: Array<{ id: string; name: string; found: boolean; version?: string | null; vmOnly?: boolean }> = e
     ? [
-        { id: "vbox", name: "VirtualBox", version: e.virtualbox_version ? cleanVersion(e.virtualbox_version) : null },
-        { id: "docker", name: "Docker", version: e.docker_version },
-        { id: "vagrant", name: "Vagrant", version: e.vagrant_version },
+        { id: "docker", name: "Docker", found: !!e.docker_version, version: e.docker_version },
+        { id: "vmware", name: "VMware", found: !!e.vmware_installed, vmOnly: true },
+        { id: "vagrant", name: "Vagrant", found: !!e.vagrant_version, version: e.vagrant_version, vmOnly: true },
       ]
     : [];
 
@@ -76,24 +72,25 @@ export default function FirstRunPage(): React.JSX.Element {
             <ul className="divide-y divide-border border-y border-border">
               {tools.map((t) => (
                 <li key={t.id} className="flex items-center gap-2.5 py-2.5 text-sm">
-                  {t.version ? (
+                  {t.found ? (
                     <CircleCheck className="size-4 shrink-0 text-[var(--ok)]" aria-hidden="true" />
                   ) : (
                     <CircleAlert className="size-4 shrink-0 text-[var(--warn)]" aria-hidden="true" />
                   )}
                   <span className="min-w-0 flex-1">
-                    {t.version ? (
+                    {t.found ? (
                       <>
                         {t.name} {t.version}
-                        <span className="sr-only"> found</span>
+                        <span className={t.version ? "sr-only" : undefined}> found</span>
                       </>
                     ) : (
                       <>
                         {t.name} is not installed
+                        {t.vmOnly && <span className="text-muted-foreground"> (only for the VMware labs)</span>}
                       </>
                     )}
                   </span>
-                  {!t.version && (
+                  {!t.found && (
                     <Button asChild size="sm" variant="outline">
                       <Link href="/onboard" aria-label={`Install ${t.name}`}>
                         Install

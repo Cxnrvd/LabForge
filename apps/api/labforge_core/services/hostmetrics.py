@@ -176,6 +176,7 @@ def _probe_engine() -> dict[str, Any]:
         "docker_disk": _safe(preflight.docker_disk),
         "vagrant_version": _safe(hostenv.vagrant_version),
         "virtualbox_version": _safe(hostenv.virtualbox_version),
+        "vmware_installed": bool(_safe(hostenv.vmrun_path)),
         "hypervisor_present": _safe(hostenv.hypervisor_present),
     }
 
@@ -197,6 +198,7 @@ def engine() -> dict[str, Any]:
             "docker_memory_mb": None,
             "vagrant_version": None,
             "virtualbox_version": None,
+            "vmware_installed": False,
             "hypervisor_present": None,
         }
     _engine_cache = (now, result)

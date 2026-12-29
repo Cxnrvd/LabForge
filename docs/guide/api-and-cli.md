@@ -28,7 +28,7 @@ The command line builds labs with Vagrant, so use it for the VMware labs. Keep t
 ```bash
 uv run --project apps/api labforge templates list
 uv run --project apps/api labforge templates pull basic-ad --output basic-ad.json
-uv run --project apps/api labforge run basic-ad.json
+uv run --project apps/api labforge run basic-ad.json --name basic-ad
 uv run --project apps/api labforge status
 uv run --project apps/api labforge destroy basic-ad
 ```

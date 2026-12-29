@@ -95,6 +95,7 @@ def _patch_helpers(monkeypatch):
     monkeypatch.setattr(docker_runtime, "runtime_status", runtime)
     monkeypatch.setattr(hostenv, "vagrant_version", vagrant)
     monkeypatch.setattr(hostenv, "virtualbox_version", lambda: "7.0.18")
+    monkeypatch.setattr(hostenv, "vmrun_path", lambda: "vmrun")
     monkeypatch.setattr(hostenv, "hypervisor_present", lambda: None)
     monkeypatch.setattr(hostmetrics_preflight(), "docker_memory_mb", lambda: 16000)
     monkeypatch.setattr(hostmetrics_preflight(), "docker_disk", lambda: {"path": "D:/docker", "free_gb": 100.0, "total_gb": 200.0})
@@ -113,6 +114,7 @@ def test_engine_values_and_caching(monkeypatch):
         "docker_disk": {"path": "D:/docker", "free_gb": 100.0, "total_gb": 200.0},
         "vagrant_version": "2.4.1",
         "virtualbox_version": "7.0.18",
+        "vmware_installed": True,
         "hypervisor_present": None,
     }
     assert calls == {"docker": 1, "vagrant": 1}

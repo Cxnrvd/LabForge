@@ -273,6 +273,7 @@ export interface HostMetrics {
     docker_disk?: { path: string | null; free_gb: number | null; total_gb: number | null } | null;
     vagrant_version: string | null;
     virtualbox_version: string | null;
+    vmware_installed?: boolean;
     hypervisor_present: boolean | null;
   };
 }
