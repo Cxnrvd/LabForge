@@ -56,3 +56,9 @@ def test_starting_again_does_not_add_the_settings_twice(path: Path, tmp_path: Pa
     first = run()
     assert "<localfile>" in first
     assert run() == first
+
+
+def test_a_machine_that_is_built_again_can_report_to_wazuh_again() -> None:
+    dockerfile = (ROLES / "wazuh-manager" / "Dockerfile").read_text(encoding="utf-8")
+    assert '<disconnected_time enabled="no">' in dockerfile
+    assert "<after_registration_time>0</after_registration_time>" in dockerfile
