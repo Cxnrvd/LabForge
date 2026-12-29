@@ -19,13 +19,14 @@ SPLUNK = "http://127.0.0.1:8000/en-US"
 SYSMON = "index=* source=*Sysmon*"
 EVENTS = "eventvwr /c:Microsoft-Windows-Sysmon/Operational"
 
-# Their office computers cannot run on GitHub, and the domain controller alone says too little.
-WITHOUT_DESKTOPS = ("red-team-range", "basic-ad")
+# The office computers of the first two cannot run on GitHub, and the domain controller alone says too
+# little. The third has the pictures of its own console.
+WITHOUT_DESKTOPS = ("red-team-range", "basic-ad", "dfir-lab")
 
 # Windows: what to open next to the desktop itself. Linux: what to type.
 PROGRAMS = {
-    "DC01": [("users", "dsa.msc")], "lab-dc": [("users", "dsa.msc")], "IIS01": [("iis", "inetmgr")],
-    "CA01": [("authority", "certsrv.msc")], "MSSQL01": [("services", "services.msc")], "ENDPOINT01": [("sysmon", EVENTS)],
+    "DC01": [("users", "dsa.msc")], "lab-dc": [("sysmon", EVENTS)], "IIS01": [("iis", "inetmgr")],
+    "CA01": [("authority", "certsrv.msc")], "MSSQL01": [("services", "services.msc")],
 }
 TYPED = {
     "red-team-range": {"kali": ["nmap -Pn -n --open -p 22,80,445,3306,3389,8080 fw01"], "fw01": ["ip -br addr", "sudo iptables -S FORWARD | head -n 20"],
@@ -37,7 +38,7 @@ TYPED = {
     "edge-breach-to-ransom": {"affiliate": ["nmap -Pn -n --open -p 22,445,3389 vpn-edge lab-dc files"], "files": ["systemctl status smbd --no-pager | head -n 9", "ls -l /srv"]},
     "qilin-affiliate-replay": {"affiliate": ["nmap -Pn -n --open -p 22,445,3389 vpn-edge lab-dc files"], "files": ["systemctl status smbd --no-pager | head -n 9", "ls -l /srv"]},
     "basic-ad": {"kali": ["nmap -Pn -n --open -p 53,88,135,389,445,3389,5985 DC01"]},
-    "wifi-lab": {"ap-target": ["systemctl --no-pager --type=service --state=running | grep -iE 'hostapd|dnsmasq|portal|wazuh'", "ip -br addr | head -n 8"],
+    "wifi-lab": {"ap-target": ["systemctl --no-pager --type=service --state=running | grep -iE 'hostapd|dnsmasq|portal|wazuh'"],
                  "radius": ["systemctl status freeradius --no-pager | head -n 9"]},
     "the-beacon": {"victim": ["hostnamectl | head -n 8", "systemctl list-timers --no-pager | head -n 8", "ip -br addr"]},
 }
@@ -108,6 +109,10 @@ def take(slug: str, nodes: dict, *, linux: dict, windows: dict[str, str], attack
     try:
         OUT.mkdir(exist_ok=True)
         # Newer Ubuntu releases only have version 3 of the Remote Desktop program.
+        # Freeing the disk of the runner removes Chrome.
+        if not Path("/opt/google/chrome/chrome").exists():
+            deb = "https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb"
+            print(sh("bash", "-c", f"curl -fsSL --retry 3 -o /tmp/chrome.deb {deb} && sudo apt-get install -y -qq /tmp/chrome.deb").stderr[-400:])
         for tools in (["ttyd", "xvfb", "xdotool", "imagemagick"], ["freerdp3-x11"] if windows else []):
             print(sh("sudo", "apt-get", "install", "-y", "-qq", *tools).stderr[-400:]) if tools else None
         print(sh("npm", "install", "--no-audit", "--no-fund", cwd="scripts/e2e").stderr[-400:])
@@ -119,6 +124,8 @@ def take(slug: str, nodes: dict, *, linux: dict, windows: dict[str, str], attack
                 argv = ["ssh", "-t", "-i", str(linux[host].key), "-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null",
                         "-o", "LogLevel=ERROR", f"vagrant@{linux[host].ip}"]
             jobs.append({"kind": "terminal", "host": host, "name": host.lower(), "commands": commands, "argv": argv, "wait": 9})
+        if "ENDPOINT01" in windows:  # its own user is logged in there, and Remote Desktop would log that one off
+            jobs.append({"kind": "console", "host": "ENDPOINT01", "url": f"http://{windows['ENDPOINT01']}:8006/"})
         listed = OUT / "jobs.json"
         listed.write_text(json.dumps(jobs))
         done = sh("node", "scripts/ci/lab_screens.js", slug, str(OUT), str(listed), timeout=1200)
@@ -126,7 +133,7 @@ def take(slug: str, nodes: dict, *, linux: dict, windows: dict[str, str], attack
         print(done.stdout[-4000:], done.stderr[-1500:], flush=True)
         for host, ip in windows.items() if slug not in WITHOUT_DESKTOPS else []:
             who = nodes[host].credentials
-            login = who.username if host == "ENDPOINT01" else "Administrator" if host == "MSSQL01" else who.username
+            login = "Administrator" if host == "MSSQL01" else who.username
             desktop(slug, host, ip, login, who.password)
     except Exception as why:  # a missing picture is worth a line, not a failed lab
         print(f"pictures: {why!r}", flush=True)

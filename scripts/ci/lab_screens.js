@@ -110,6 +110,7 @@ async function page_(job) {
 async function fromJobs(list) {
   for (const job of list) {
     if (job.kind === "terminal") await terminal(job.host, job.name, job.commands, job);
+    else if (job.kind === "console") await windowsConsole(job.host, job.url);
     else await page_(job);
   }
 }
@@ -213,7 +214,7 @@ async function splunk() {
         await page.waitForTimeout(14000);
         await read();
         for (const label of ["Skip", "Skip tour", "Close"]) {
-          const b = page.getByRole("button", { name: label, exact: true });
+          const b = page.getByText(label, { exact: true });
           if (await b.count()) await b.first().click({ timeout: 3000 }).catch(() => {});
         }
         await page.waitForTimeout(2000);
@@ -223,22 +224,22 @@ async function splunk() {
   });
 }
 
-// The console page of a Windows machine that runs in a container.
-async function windowsConsole(host) {
-  await attempt(`${host}-desktop`, async () => {
+// The console page of a Windows machine that runs in a container. It loses the shift key, so the
+// command has no character that needs one.
+async function windowsConsole(host, url = `http://127.0.0.1:${hostPort(host, 8006)}/`) {
+  await attempt(`${host}-sysmon`, async () => {
     const page = await newPage({ width: 1280, height: 760 });
-    await page.goto(`http://127.0.0.1:${hostPort(host, 8006)}/`, { waitUntil: "load" });
+    await page.goto(url, { waitUntil: "load" });
     await page.waitForTimeout(8000);
-    await shot(page, `${host}-desktop`);
     await page.locator("canvas").first().click();
-    for (const [name, program] of [["services", "powershell -NoExit Get-Service Sysmon*,winlogbeat*"], ["events", "eventvwr /c:Microsoft-Windows-Sysmon/Operational"]]) {
-      await page.keyboard.press("Meta+r");
-      await page.waitForTimeout(2500);
-      await page.keyboard.type(program, { delay: 40 });
-      await page.keyboard.press("Enter");
-      await page.waitForTimeout(25000);
-      await shot(page, `${host}-${name}`);
-    }
+    await page.keyboard.press("Meta+r");
+    await page.waitForTimeout(3000);
+    await page.keyboard.type("powershell -noexit get-winevent -logname microsoft-windows-sysmon/operational -maxevents 25", { delay: 60 });
+    await page.keyboard.press("Enter");
+    await page.waitForTimeout(12000);
+    await page.keyboard.press("Meta+ArrowUp");
+    await page.waitForTimeout(8000);
+    await shot(page, `${host.toLowerCase()}-sysmon`);
   });
 }
 
@@ -255,7 +256,7 @@ const LABS = {
   },
   "beast-ransomware-walkthrough": async () => {
     await wazuh(["overview", "agents", "hunting", "events", "mitre", "files"]);
-    await terminal("attacker", "attacker", ["nmap -Pn -p 22 exposed-app virt-host dc-stand-in"], { wait: 12 });
+    await terminal("attacker", "attacker", ["nmap -Pn -n -p 22 exposed-app virt-host dc-stand-in"], { wait: 12 });
     await terminal("virt-host", "virt-host", ["ls -l /home/svcuser | head -n 14", "cat /home/svcuser/README.txt"]);
   },
   "linux-kill-chain-phantom": async () => {
@@ -294,7 +295,7 @@ const LABS = {
   },
   "splunk-walkthrough-lab": async () => {
     await splunk();
-    await terminal("attacker", "attacker", ["nmap -Pn -p 22 -sV victim"], { wait: 10, height: 420 });
+    await terminal("attacker", "attacker", ["nmap -Pn -n -p 22 -sV victim"], { wait: 10, height: 420 });
   },
   "ransomware-intrusion-linux-lab": async () => {
     await kibana();
@@ -319,7 +320,7 @@ const LABS = {
     });
   },
   "cve-lab-log4shell": async () => {
-    await terminal("kali", "kali", ["nmap -Pn -p 8080 vuln-app", "curl -si http://vuln-app:8080/"], { wait: 8 });
+    await terminal("kali", "kali", ["nmap -Pn -n -p 8080 vuln-app", "curl -si http://vuln-app:8080/"], { wait: 8 });
   },
   "solarwinds-walkthrough-lab": async () => {
     await web("orion", 17778, "plugins", "/plugins", { viewport: { width: 1200, height: 520 } });
@@ -327,20 +328,9 @@ const LABS = {
   },
   "caldera-lite-smoke-lab": async () => {
     await web("caldera", 8888, "login", "/", { wait: 8 });
-    await web("caldera", 8888, "agents", "/", {
-      wait: 6,
-      before: async (page) => {
-        const red = docker("exec", container("caldera"), "python3", "-c", "import yaml; print(yaml.safe_load(open('/opt/caldera/conf/local.yml'))['users']['red']['red'])");
-        await page.getByPlaceholder("username").fill("red");
-        await page.getByPlaceholder("password").fill(red.trim().split("\n").pop());
-        await page.getByRole("button", { name: /log in/i }).click();
-        await page.waitForTimeout(12000);
-        console.log(`caldera after login: ${page.url()}`);
-      },
-    });
   },
   "honeypot-demo-lab": async () => {
-    await terminal("attacker", "attacker", ["nmap -Pn -p 2222,2223,21,80,443,445 cowrie dionaea"], { wait: 12 });
+    await terminal("attacker", "attacker", ["nmap -Pn -n -p 2222,2223,21,80,443,445 cowrie dionaea"], { wait: 12 });
     await attempt("cowrie-log", async () => {
       const log = path.join(out, "cowrie.txt");
       const r = spawnSync("sh", ["-c", `docker logs ${container("cowrie")} 2>&1 | tail -n 400 > ${log}`]);

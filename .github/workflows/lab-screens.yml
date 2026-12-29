@@ -22,20 +22,11 @@ jobs:
       fail-fast: false
       matrix:
         slug:
-          - account-compromise-chain
-          - beast-ransomware-walkthrough
-          - caldera-lite-smoke-lab
-          - cve-lab-log4shell
-          - wan-sim
-          - smart-factory
-          - llm-red-team-range
-          - k8s-attack-range
-          - linux-kill-chain-phantom
-          - malware-triage-lab
-          - network-standin-smoke-lab
-          - ransomware-intrusion-linux-lab
-          - solarwinds-walkthrough-lab
           - splunk-walkthrough-lab
+          - ransomware-intrusion-lab
+          - beast-ransomware-walkthrough
+          - honeypot-demo-lab
+          - cve-lab-log4shell
     steps:
       - uses: actions/checkout@v4
 
