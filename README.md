@@ -18,6 +18,8 @@ Click a machine to change its address, VLAN, memory, CVEs and packs. **Attack pa
 
 **2. Launch it and watch it run.** LabForge checks your computer first, then builds. The monitor shows every machine, its address and its open ports. You can pause, take a snapshot, open a console or break things on purpose.
 
+![The Beast lab while it is being built](docs/pictures/building.webp)
+
 ![The Smart Factory with all 13 machines running](docs/pictures/smart-factory-running.webp)
 
 **3. Prove it works.** Click **Run the checks**. LabForge looks inside the machines and tells you whether the lab is **Proven**, **Partly proven** or **Not proven**.
@@ -97,6 +99,12 @@ These come from the [Red Team Range](docs/guide/labs/red-team-range.md). Kali se
 On the other side, Wazuh watches. This is its dashboard after the attack in the [Beast ransomware walkthrough](docs/guide/labs/beast-ransomware-walkthrough.md).
 
 ![The Wazuh dashboard after the Beast attack](docs/pictures/beast-ransomware-walkthrough-inside-wazuh-hunting.webp)
+
+You can add a mailbox or a hunting tool to a lab of your own. Here is a phishing mail in a staff mailbox, and a Velociraptor hunt that asks three machines who can log in.
+
+![A phishing mail opened in the mailbox](docs/pictures/phishing-mail.webp)
+
+![The results of a hunt in Velociraptor](docs/pictures/velociraptor-hunt.webp)
 
 ## Build your own
 

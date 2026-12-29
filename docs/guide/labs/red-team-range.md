@@ -60,6 +60,12 @@ The rules on the firewall, made from the lines on the canvas.
 
 On Windows, LabForge may move the lab to a VMware network your computer already has. The start of each address then changes, and the last number stays the same.
 
+## Inside the machines
+
+The web shop's server from outside: the demo app that comes with this old Struts.
+
+![The web shop's server from outside: the demo app that comes with this old Struts.](../../pictures/red-team-range-inside-web-shop.webp)
+
 ## In LabForge
 
 Running:

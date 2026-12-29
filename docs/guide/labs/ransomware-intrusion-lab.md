@@ -46,6 +46,16 @@ Hunt a full intrusion in Kibana: about 24,000 events and two real Windows comput
 | kali | ws-acc-014 | RDP 3389, SMB 445, WinRM 5985 |
 | kali | ws-ops-003 | SMB 445, WinRM 5985 |
 
+## Inside the machines
+
+Kibana with the company's logs.
+
+![Kibana with the company's logs.](../../pictures/ransomware-intrusion-lab-inside-kibana-discover.webp)
+
+Sysmon events on one of the two Windows computers.
+
+![Sysmon events on one of the two Windows computers.](../../pictures/ransomware-intrusion-lab-inside-ws-acc-014-sysmon.webp)
+
 ## In LabForge
 
 After **Run the checks**:
