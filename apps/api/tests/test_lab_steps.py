@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import subprocess
 from pathlib import Path
@@ -40,3 +41,32 @@ def test_every_step_names_a_machine_of_its_lab(path: Path) -> None:
 def test_the_player_starts() -> None:
     done = subprocess.run(["node", str(PLAYER)], capture_output=True, text=True, timeout=30)
     assert done.returncode == 2 and "usage" in done.stderr
+
+
+@pytest.mark.skipif(shutil.which("node") is None or os.name == "nt", reason="needs node and a Unix shell")
+def test_steps_go_over_plain_ssh_and_use_vagrant_when_that_gets_no_answer(tmp_path) -> None:
+    lab, tools = tmp_path / "lab", tmp_path / "bin"
+    lab.mkdir()
+    tools.mkdir()
+    (lab / "Vagrantfile").write_text("")
+    at = {"HostName": "here", "Port": "22", "User": "vagrant", "IdentityFile": "key"}
+    (lab / ".labforge-ssh.json").write_text(json.dumps({"up": at, "silent": {**at, "HostName": "gone"}}))
+    # Each stand-in notes that it was asked, then runs the command it was given (the last argument).
+    last = 'for a; do :; done; '
+    fakes = {
+        "ssh": 'case "$*" in *vagrant@gone*) exit 255;; esac; ' + last + f'echo ssh >> {tmp_path}/asked; sh -c "$a"',
+        "vagrant": last + f'echo "vagrant $2" >> {tmp_path}/asked; sh -c "$a"',
+        "sudo": '"$@"',
+    }
+    for name, text in fakes.items():
+        (tools / name).write_text(f"#!/bin/sh\n{text}\n")
+        (tools / name).chmod(0o755)
+    script = (
+        f"const p = require({json.dumps(str(PLAYER))}); const lab = p.makeVmLab({json.dumps(str(lab))});"
+        "for (const h of ['up', 'silent', 'unknown'])"
+        " { const r = lab.inside(h, 'echo \"it is $((1+1))\"; exit 3'); console.log(h, r.status, r.stdout.trim()); }"
+    )
+    done = subprocess.run(["node", "-e", script], capture_output=True, text=True, timeout=30,
+                          env={**os.environ, "PATH": f"{tools}:{os.environ['PATH']}"})
+    assert done.stdout == "up 3 it is 2\nsilent 3 it is 2\nunknown 3 it is 2\n", done.stderr
+    assert (tmp_path / "asked").read_text().split("\n")[:4] == ["ssh", "ssh", "vagrant silent", "vagrant unknown"]

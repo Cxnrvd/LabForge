@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * Play a lab's own exercise against a running lab, and check every step. Works for Docker labs and
- * for virtual machines (commands there go through "vagrant ssh", so to the Linux machines only).
+ * for virtual machines (commands there go over ssh, so to the Linux machines only).
  *
  * The steps are the template's walkthrough (`story`), then the extra ones in
  * scripts/e2e/steps/<slug>.json. A step runs its command inside the machine named by
@@ -19,6 +19,7 @@
 const { spawnSync } = require("node:child_process");
 const fs = require("node:fs");
 const path = require("node:path");
+const zlib = require("node:zlib");
 
 const REPO = path.resolve(__dirname, "..", "..");
 const COMMAND_MS = 240 * 1000;
@@ -65,10 +66,45 @@ function vagrant(workspace, args, timeout) {
   }
 }
 
+// Windows' own ssh refuses Vagrant's key, the one that comes with Git takes it.
+function sshProgram() {
+  if (process.platform !== "win32") return "ssh";
+  const r = spawnSync("git", ["--exec-path"], { encoding: "utf8", windowsHide: true });
+  const file = path.resolve((r.stdout || "").trim(), "..", "..", "..", "usr", "bin", "ssh.exe");
+  return fs.existsSync(file) ? file : "ssh";
+}
+
+// "vagrant ssh" can take a minute for every command on a busy Windows computer. The app writes down
+// where each machine answers, so go there directly, and use Vagrant for a machine that does not answer.
+function directSsh(workspace) {
+  const program = sshProgram();
+  const known = new Map();
+  const call = (at, command, timeout) => spawnSync(program, [
+    "-i", at.IdentityFile, "-p", at.Port,
+    "-o", "StrictHostKeyChecking=no", "-o", `UserKnownHostsFile=${process.platform === "win32" ? "NUL" : "/dev/null"}`,
+    "-o", "BatchMode=yes", "-o", "LogLevel=ERROR", "-o", "ConnectTimeout=5",
+    `${at.User}@${at.HostName}`, command,
+  ], { encoding: "utf8", timeout, windowsHide: true });
+  return (host, command, timeout) => {
+    if (!known.has(host)) {
+      let at = null;
+      try {
+        at = JSON.parse(fs.readFileSync(path.join(workspace, ".labforge-ssh.json"), "utf8"))[host] || null;
+      } catch { /* not written yet */ }
+      if (!at || call(at, "true", 20000).status !== 0) return null;
+      known.set(host, at);
+    }
+    return call(known.get(host), command, timeout);
+  };
+}
+
 function makeVmLab(workspace) {
+  const direct = directSsh(workspace);
   const inside = (host, script, timeout = COMMAND_MS) => {
-    const b64 = Buffer.from(bootScript(script)).toString("base64");
-    return vagrant(workspace, ["ssh", host, "-c", `echo ${b64} | base64 -d | sudo sh`], timeout + 60 * 1000);
+    // Packed: the ssh of Git for Windows cuts very long commands short.
+    const b64 = zlib.gzipSync(bootScript(script)).toString("base64");
+    const command = `echo ${b64} | base64 -d | gzip -d | sudo sh`;
+    return direct(host, command, timeout) || vagrant(workspace, ["ssh", host, "-c", command], timeout + 60 * 1000);
   };
   const run = (step) => {
     if (!step.on_node || !step.command) throw new Error(`"${step.title}" needs on_node and command`);
@@ -181,5 +217,5 @@ function main() {
   process.exit(results.every((r) => r.ok) ? 0 : 1);
 }
 
-module.exports = { loadSteps, play, breakLab };
+module.exports = { loadSteps, makeVmLab, play, breakLab };
 if (require.main === module) main();

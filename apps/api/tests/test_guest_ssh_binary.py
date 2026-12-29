@@ -127,3 +127,22 @@ def test_any_other_failure_is_not_tried_again(monkeypatch, tmp_path):
     monkeypatch.setattr(br, "_run_killtree", fail)
     assert br._vagrant_when_free(["vagrant", "ssh", "kali"], tmp_path, 90).returncode == 1
     assert calls == [1]
+
+
+def test_finds_the_ssh_of_a_git_that_is_not_in_program_files(monkeypatch, tmp_path):
+    monkeypatch.setattr(br.hostenv, "is_windows", lambda: True)
+    monkeypatch.setattr(br, "_GIT_SSH_CANDIDATES", (tmp_path / "nope.exe",))
+    monkeypatch.setattr(br.shutil, "which", lambda name: None)
+    own = tmp_path / "Local" / "Programs" / "Git" / "usr" / "bin" / "ssh.exe"
+    own.parent.mkdir(parents=True)
+    own.write_text("")
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "Local"))
+    assert br._ssh_binary() == str(own)
+
+    monkeypatch.delenv("LOCALAPPDATA")
+    other = tmp_path / "Tools" / "Git"
+    (other / "usr" / "bin").mkdir(parents=True)
+    (other / "usr" / "bin" / "ssh.exe").write_text("")
+    for git in (other / "cmd" / "git.exe", other / "mingw64" / "bin" / "git.exe"):
+        monkeypatch.setattr(br.shutil, "which", lambda name, git=git: str(git) if name == "git" else "builtin-ssh")
+        assert br._ssh_binary() == str(other / "usr" / "bin" / "ssh.exe")

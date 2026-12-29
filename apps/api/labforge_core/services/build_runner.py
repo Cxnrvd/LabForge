@@ -1107,10 +1107,21 @@ def _ssh_binary() -> str | None:
     Git's ssh first on PATH. Git for Windows' ssh does not enforce Windows ACLs, so prefer it.
     """
     if hostenv.is_windows():
-        for candidate in _GIT_SSH_CANDIDATES:
+        for candidate in (*_GIT_SSH_CANDIDATES, *_git_ssh_elsewhere()):
             if candidate.is_file():
                 return str(candidate)
     return shutil.which("ssh")
+
+
+def _git_ssh_elsewhere() -> list[Path]:
+    """Git's ssh when Git is not in Program Files: installed for one user, or on another drive."""
+    found = []
+    if local := os.environ.get("LOCALAPPDATA"):
+        found.append(Path(local) / "Programs" / "Git" / "usr" / "bin" / "ssh.exe")
+    if git := shutil.which("git"):
+        # git.exe is in <Git>/cmd, <Git>/bin or <Git>/mingw64/bin.
+        found += [folder / "usr" / "bin" / "ssh.exe" for folder in list(Path(git).parents)[1:3]]
+    return found
 
 
 def guest_exec(workspace: Path, hostname: str, script: str, timeout: int = 60) -> subprocess.CompletedProcess:
