@@ -1315,17 +1315,15 @@ _MAC_FILTER_ALLOWED = "AA:BB:CC:DD:EE:FF"
 
 # Real OWE transition mode needs TWO BSSIDs (one Open, one OWE, each
 # advertising the other's address/SSID) — unlike SAE's transition mode,
-# which is a single BSS. The hostapd role attempts to bring up a second
-# AP-mode VIF ($IFACE + "1") for exactly this; $SECOND_IFACE/$IFACE_MAC/
-# $SECOND_MAC are bash variables the remote script below fills in from
-# whatever that attempt produced, expanded by the unquoted heredoc same as
-# $IFACE already is for every other scenario.
+# which is a single BSS. hostapd makes the second interface ($IFACE + "1") itself and removes it
+# when it stops. $SECOND_IFACE/$IFACE_MAC/$SECOND_MAC are bash variables the remote script below
+# fills in, expanded by the unquoted heredoc same as $IFACE already is for every other scenario.
 WIFI_MULTI_BSS_SCENARIOS: dict[str, str] = {
     "owe-transition": (
         "hw_mode=g\nchannel=6\nwpa=2\nwpa_key_mgmt=OWE\nrsn_pairwise=CCMP\n"
         "ieee80211w=2\nowe_transition_bssid=$SECOND_MAC\n"
         'owe_transition_ssid="LabForge-Open"\n'
-        "\nbss=$SECOND_IFACE\nssid=LabForge-Open\nowe_transition_bssid=$IFACE_MAC\n"
+        "\nbss=$SECOND_IFACE\nbssid=$SECOND_MAC\nssid=LabForge-Open\nowe_transition_bssid=$IFACE_MAC\n"
         'owe_transition_ssid="LabForge-Demo-AP"\n'
     ),
 }
@@ -1419,16 +1417,21 @@ def apply_wifi_scenario(
     remote = (
         "IFACE=$(sudo grep -oP '^interface=\\K.*' /etc/hostapd/hostapd.conf 2>/dev/null || true)\n"
         "if [ -z \"$IFACE\" ]; then echo __NO_IFACE__; exit 0; fi\n"
+        # A second interface left by a lab built with an older version blocks the first one.
+        "SECOND_IFACE=\"${IFACE}1\"\n"
+        "sudo iw dev \"$SECOND_IFACE\" del 2>/dev/null\n"
         # Read before the config is overwritten below; see the reload step after the tee.
         "OLD_HIDDEN=$(sudo grep -c '^ignore_broadcast_ssid=1' /etc/hostapd/hostapd.conf 2>/dev/null || true)\n"
         + (
             # Only computed for the OWE-transition scenario — every other
             # scenario's config text has no $SECOND_IFACE/$IFACE_MAC/
             # $SECOND_MAC references, so this is a no-op for them.
-            "SECOND_IFACE=\"${IFACE}1\"\n"
-            "if ! iw dev | grep -q \"$SECOND_IFACE\"; then echo __NO_SECOND_IFACE__; exit 0; fi\n"
+            # The second BSS gets the adapter's address with the "locally administered" bit turned
+            # round: two interfaces with the same address cannot both be up.
             "IFACE_MAC=$(cat /sys/class/net/$IFACE/address 2>/dev/null)\n"
-            "SECOND_MAC=$(cat /sys/class/net/$SECOND_IFACE/address 2>/dev/null)\n"
+            "SECOND_MAC=$(printf '%02x:%s' $((0x${IFACE_MAC%%:*} ^ 2)) \"${IFACE_MAC#*:}\")\n"
+            "if ! sudo iw dev \"$IFACE\" interface add \"$SECOND_IFACE\" type __ap; then echo __NO_SECOND_IFACE__; exit 0; fi\n"
+            "sudo iw dev \"$SECOND_IFACE\" del\n"
             if needs_second_bss
             else ""
         )
@@ -1517,8 +1520,7 @@ def apply_wifi_scenario(
         return False, (
             f"scenario {scenario!r} needs a second AP-mode interface on this adapter "
             "(real OWE-transition is two BSSIDs, unlike SAE's single-BSS transition "
-            "mode) — this adapter/driver only brought up one AP VIF, see the hostapd "
-            "role's provision log for what it tried"
+            "mode) — this adapter/driver can only have one"
         )
     if proc.returncode != 0 and not out:
         # The script never ran (VM suspended/off, ssh refused, vagrant error), so there is no

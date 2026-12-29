@@ -83,8 +83,8 @@ _APT_PREAMBLE = (
 )
 
 
-# The adapter's own interface. `iw dev` lists the newest one first, and the hostapd role adds a second
-# one (wlan01), so the first line is the wrong one from then on. The shortest name is the adapter's.
+# The adapter's own interface. `iw dev` lists the newest one first, and the OWE-transition scenario has a
+# second one (wlan01), so the first line can be the wrong one. The shortest name is the adapter's.
 _WIFI_IFACE = (
     "IFACE=$(iw dev 2>/dev/null | awk '$1==\"Interface\" && $2 !~ /^mon\\./{print $2}' | sort | head -n 1) || true\n"
 )
@@ -1564,28 +1564,11 @@ apt-get update -y && apt-get install -y vault
             "(see README) then re-run: systemctl restart hostapd dnsmasq' \n"
             "  exit 0\n"
             "fi\n"
-            # A second AP-mode virtual interface on the same radio, for the
-            # OWE-transition scenario — real OWE (unlike SAE's transition
-            # mode) needs two separate BSSIDs, one Open and one OWE, pointing
-            # at each other. Whether a chipset's driver can run two AP VIFs
-            # concurrently varies (check `iw list` → "valid interface
-            # combinations"); this is best-effort and logged either way, not
-            # assumed. hostapd itself stays single-BSS unless the
-            # owe-transition scenario is selected, so this sits idle and
-            # harmless the rest of the time.\n"
-            "SECOND_IFACE=\"${IFACE}1\"\n"
-            "if ! iw dev | grep -q \"$SECOND_IFACE\"; then\n"
-            "  iw dev \"$IFACE\" interface add \"$SECOND_IFACE\" type __ap 2>/dev/null && "
-            "ip link set \"$SECOND_IFACE\" up 2>/dev/null || true\n"
-            "fi\n"
-            "if iw dev | grep -q \"$SECOND_IFACE\"; then\n"
-            "  echo \"[hostapd role] second AP-mode interface $SECOND_IFACE is up — the "
-            "OWE-transition scenario is available\"\n"
-            "else\n"
-            "  echo '[hostapd role] this adapter/driver only brings up one AP-mode "
-            "interface at a time — the OWE-transition scenario will fail with a clear "
-            "hostapd error if selected (single-BSS hardware limitation, not a lab bug)'\n"
-            "fi\n"
+            # Only one interface may use the adapter's address. A second one (made by an older version for
+            # the OWE-transition scenario) kept a Realtek adapter from ever starting its access point:
+            # "Could not set interface wlan0 flags (UP): Name not unique on network". That scenario now
+            # makes its own second interface when it is chosen (build_runner.apply_wifi_scenario).
+            "iw dev \"${IFACE}1\" del 2>/dev/null || true\n"
             "cat > /etc/hostapd/hostapd.conf <<EOF\n"
             "interface=$IFACE\n"
             "driver=nl80211\n"

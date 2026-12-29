@@ -137,7 +137,7 @@ def test_vmware_gui_node_gets_both_cursor_fixes():
 
 
 def test_the_adapters_own_interface_is_used_when_there_are_two():
-    # `iw dev` lists the newest interface first, and the hostapd role adds wlan01 to wlan0.
+    # `iw dev` lists the newest interface first, and the OWE-transition scenario adds wlan01 to wlan0.
     listing = "phy#0\n\tInterface wlan01\n\t\ttype AP\n\tInterface mon.wlan0\n\tInterface wlan0\n\t\ttype AP\n"
     script = f"iw() {{ printf '%s' '{listing}'; }}\n{role_installers._WIFI_IFACE}echo $IFACE"
     done = subprocess.run(["bash", "-e", "-o", "pipefail", "-c", script], capture_output=True, text=True, check=True)

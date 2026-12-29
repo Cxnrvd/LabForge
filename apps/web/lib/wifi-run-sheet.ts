@@ -257,8 +257,8 @@ export const SEGMENTS: Segment[] = [
     status: "live",
     statusNote:
       "Real OWE transition needs TWO BSSIDs (one Open, one OWE, each pointing at the other) — " +
-      "unlike SAE's single-BSS transition mode in segment 9. The hostapd role tries to bring up a " +
-      "second AP-mode VIF for this at provision time; whether the adapter/driver actually supports " +
+      "unlike SAE's single-BSS transition mode in segment 9. Switching to this scenario makes the " +
+      "second AP-mode VIF; whether the adapter/driver actually supports " +
       "two concurrent AP interfaces is hardware-dependent. If it doesn't, switching to this scenario " +
       "fails with a clear message instead of silently doing nothing — check that message before " +
       "assuming the lab is broken.",

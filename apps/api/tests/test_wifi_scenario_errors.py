@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import subprocess
 
+from labforge_core.provisioners.role_installers import LINUX_INSTALLERS
 from labforge_core.services import build_runner as br
 
 
@@ -39,3 +40,33 @@ def test_no_interface_sentinel_is_unchanged(monkeypatch, tmp_path):
     ok, msg = _run(monkeypatch, tmp_path, rc=0, stdout="__NO_IFACE__")
     assert not ok
     assert "no interface found" in msg
+
+
+def _script(monkeypatch, tmp_path, scenario):
+    sent = []
+    monkeypatch.setattr(br, "vagrant_available", lambda: True)
+    monkeypatch.setattr(
+        br, "guest_exec",
+        lambda w, h, script, **k: sent.append(script) or subprocess.CompletedProcess([], 0, "active", ""),
+    )
+    br.apply_wifi_scenario(tmp_path, "ap-target", False, scenario)
+    return sent[0]
+
+
+def test_only_the_two_network_scenario_has_a_second_interface(monkeypatch, tmp_path):
+    # A spare wlan01 with wlan0's address stopped a Realtek access point from ever starting.
+    role = LINUX_INSTALLERS["hostapd"].script
+    assert "interface add" not in role and 'iw dev "${IFACE}1" del' in role
+    assert "interface add" not in _script(monkeypatch, tmp_path, "wpa2")
+    assert "interface add" in _script(monkeypatch, tmp_path, "owe-transition")
+
+
+def test_the_two_networks_have_different_addresses(monkeypatch, tmp_path):
+    script = _script(monkeypatch, tmp_path, "owe-transition")
+    line = next(x for x in script.splitlines() if x.startswith("SECOND_MAC="))
+    done = subprocess.run(
+        ["bash", "-c", f'IFACE_MAC=00:11:22:33:44:55\n{line}\necho "$SECOND_MAC"'],
+        capture_output=True, text=True, check=True,
+    )
+    assert done.stdout == "02:11:22:33:44:55\n"
+    assert "\nbss=$SECOND_IFACE\nbssid=$SECOND_MAC\n" in script
