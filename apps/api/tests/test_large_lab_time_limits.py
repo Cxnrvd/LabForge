@@ -46,12 +46,27 @@ def test_an_unreadable_topology_still_gets_a_limit(limits, tmp_path):
     assert limits["halt"] >= 180 and limits["destroy"] == 600
 
 
-@pytest.mark.parametrize(("answers", "gone"), [(["busy", None], True), (["busy", "busy", "busy", None], False)])
+@pytest.mark.parametrize(("answers", "gone"), [
+    (["busy", None], True),
+    (["busy", "busy", "busy", None], False),
+    # VMware refused once for every machine, and each time one more was gone.
+    (["busy, one gone"] * 4 + [None], True),
+])
 def test_a_refused_destroy_is_tried_again_and_its_reason_logged(monkeypatch, tmp_path, caplog, answers, gone):
     (tmp_path / "lab").mkdir()
     ws = _lab(tmp_path / "lab", 1)
     left = list(answers)
-    monkeypatch.setattr(build_runner, "_vagrant_teardown", lambda _ws: left.pop(0))
+    for n in range(5):
+        (ws / f".vagrant/machines/vm{n}/vmware_desktop").mkdir(parents=True)
+        (ws / f".vagrant/machines/vm{n}/vmware_desktop/id").write_text("x")
+
+    def teardown(_ws):
+        answer = left.pop(0)
+        if answer and "one gone" in answer:
+            next(ws.glob(".vagrant/machines/*/*/id")).unlink()
+        return answer
+
+    monkeypatch.setattr(build_runner, "_vagrant_teardown", teardown)
     monkeypatch.setattr(build_runner, "_stop_daemon", lambda _ws: None)
     monkeypatch.setattr(build_runner, "read_build_status", lambda _ws: {"phase": "succeeded"})
     monkeypatch.setattr(build_runner, "runtime_of", lambda _ws: "vagrant")

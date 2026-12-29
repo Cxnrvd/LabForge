@@ -978,6 +978,11 @@ def _machine_count(workspace: Path) -> int:
         return 1
 
 
+def _machines_left(workspace: Path) -> int:
+    """How many machines Vagrant still has written down for this lab."""
+    return len(list((workspace / ".vagrant" / "machines").glob("*/*/id")))
+
+
 def _vagrant_teardown(workspace: Path) -> str | None:
     """Return an error string, or ``None`` on success."""
     limit = max(600, 120 * _machine_count(workspace))
@@ -1668,13 +1673,16 @@ def destroy_lab(lab: Lab, session: Session, *, force: bool = False) -> None:
                 error = _vagrant_teardown(workspace)
                 # Another command of the app (a log, a check) can still hold a machine for a moment.
                 # Destroying twice is safe, so a refusal gets two more tries before it counts.
-                for _ in range(2):
-                    if not error:
-                        break
+                # VMware can refuse once for each machine ("The virtual machine is not powered on",
+                # when the machine went off by itself), so the count starts again when one is gone.
+                tries, left = 2, _machines_left(workspace)
+                while error and tries:
                     _LOGGER.warning("lab %s: destroy did not work, trying again: %s", lab_id, error)
                     time.sleep(10)
                     _end_commands_in(workspace)
                     error = _vagrant_teardown(workspace)
+                    now = _machines_left(workspace)
+                    tries, left = (2 if now < left else tries - 1), now
             if error and not force:
                 _LOGGER.error("lab %s: destroy failed: %s", lab_id, error)
                 lab.status = "destroy_failed"
