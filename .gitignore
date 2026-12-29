@@ -57,7 +57,7 @@ dashboard-proposals.html
 labforge-designs.html
 docs/design/
 
-# Claude Code session data (per-machine).
+# Editor session data (per-machine).
 .claude/
 
 # Tool caches that occasionally end up tracked.
@@ -73,12 +73,10 @@ apps/web/lib/api/generated.ts
 .audit-shots/
 .labforge-ui-audit.txt
 
-# Claude Code working files, not part of the product
+# Working files, not part of the product
 .labforge-audit.txt
 .labforge-ui-audit.txt
 .audit-shots/
-docs/CLAUDE-QA-PROMPT.md
-.claude/
 
 # Instructor-only / answer-key material for live scenarios — these spell out
 # exact lab credentials, full step-by-step attack procedures, Wazuh rule
@@ -93,7 +91,7 @@ docs/labs/wifi/
 docs/labs/ransomware-intrusion.md
 docs/labs/malware-triage.md
 
-# Markdown notes and docs stay on the local machine. README.md is the only one that is pushed.
+# Markdown notes and docs stay on the local machine. Only README.md files and docs/guide are pushed.
 *.md
 !README.md
 
@@ -101,5 +99,6 @@ apps/desktop/dist/
 *.db-shm
 *.db-wal
 
-# v1.1 known-problem list is pushed
-!V1_1_LIST.md
+
+# The public guide is pushed. Private notes in docs/ and docs/labs/ stay local.
+!docs/guide/**/*.md

@@ -16,7 +16,7 @@ tears a lab down on failure too, so the runner doesn't leak Docker state.
 Two kinds of pass: BUILDS (succeeded + running + every machine up after hold
 + clean delete, twice in a row) and PROVEN (proof verdict is "proven"). The
 job exits non-zero on a BUILDS failure; the PROVEN verdict is written into
-the per-run report either way so TEMPLATES.md can fill in what Prove it said.
+the per-run report either way so docs/guide/testing.md can fill in what Prove it said.
 """
 
 from __future__ import annotations

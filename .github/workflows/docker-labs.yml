@@ -2,7 +2,7 @@ name: docker-labs
 
 # Whole-Docker-lab CI. Each listed template runs twice through
 # build + Prove it + delete via the real API; no retries. A lab that
-# gets two clean passes + no leftovers moves to "supported" in TEMPLATES.md.
+# gets two clean passes + no leftovers moves to "supported" in docs/guide/testing.md.
 #
 # GitHub only fires `schedule` from workflows on the default branch, and this
 # project ships from beta, not main, so a push trigger on beta + manual dispatch

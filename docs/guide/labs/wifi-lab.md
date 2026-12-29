@@ -1,0 +1,43 @@
+# WiFi Lab
+
+Real access points on USB adapters: open, WEP, WPA2, WPA3, WPS, hidden, MAC filter and Enterprise.
+
+| Machines | Memory | Runs in | Level |
+|---|---|---|---|
+| 5 | 13 GB | VMware | Intermediate |
+
+> Needs three USB Wi-Fi adapters: MediaTek for Kali, Realtek RTL8188FU and AltoBeam for the two access points.
+
+## What it covers
+
+- Listening to Wi-Fi and capturing a handshake
+- WEP, WPA2, WPA3, WPS and Enterprise weaknesses
+- Hidden networks, MAC filters and guest portals
+- Evil twin access points
+- Seeing Wi-Fi attacks in Wazuh
+
+## Network
+
+![WiFi Lab on the canvas](../../pictures/wifi-lab-canvas.webp)
+
+## Machines
+
+| Name | Address | System |
+|---|---|---|
+| kali-wifi | 10.71.0.10 | Kali Linux |
+| ap-target | 10.71.0.20 | Debian 12 |
+| ap-second | 10.71.0.21 | Debian 12 |
+| radius | 10.71.0.25 | Debian 12 |
+| siem | 10.71.0.30 | Debian 12 |
+
+## In LabForge
+
+Running:
+
+![WiFi Lab running](../../pictures/wifi-lab-running.webp)
+
+After **Run the checks**:
+
+![WiFi Lab proven](../../pictures/wifi-lab-proven.webp)
+
+[All labs](README.md)

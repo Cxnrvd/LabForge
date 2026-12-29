@@ -1,0 +1,37 @@
+# Test results
+
+A lab is **Supported** when it was built twice, **Run the checks** said **Proven** both times, and deleting it left nothing behind. The code in brackets is the commit that was tested.
+
+| Lab | Runs in | Memory | First build | Second build | Checks | Delete | Result |
+|---|---|---|---|---|---|---|---|
+| [Red Team Range](labs/red-team-range.md) | VMware | 14 GB | Passed (42627ba) | Passed (42627ba) | Proven, both times | Nothing left | Supported |
+| [Telecom AD Red Team Range](labs/telecom-ad-rts.md) | VMware | 15.5 GB | Passed (8cae507) | Passed (8cae507) | Proven, both times | Nothing left | Supported |
+| [Basic Active Directory](labs/basic-ad.md) | VMware | 10 GB | Passed (8cae507) | Passed (8cae507) | Proven, both times | Nothing left | Supported |
+| [SolarWinds supply-chain walkthrough](labs/solarwinds-walkthrough-lab.md) | Docker | 1.8 GB | Passed (324a204) | Passed (324a204) | Proven, both times | Nothing left | Supported |
+| [Edge Breach to Ransom](labs/edge-breach-to-ransom.md) | VMware | 12 GB | Passed (607e410) | Passed (607e410) | Proven, both times | Nothing left | Supported |
+| [Qilin Affiliate Replay](labs/qilin-affiliate-replay.md) | VMware | 12 GB | Passed (c8c5230) | Passed (c8c5230) | Proven, both times | Nothing left | Supported |
+| [Ransomware Intrusion Hunt](labs/ransomware-intrusion-lab.md) | Docker | 10 GB | Passed (dfd2c26) | Passed (dfd2c26) | Proven, both times | Nothing left | Supported |
+| [Ransomware Intrusion Hunt, Linux only](labs/ransomware-intrusion-linux-lab.md) | Docker | 3 GB | Passed (324a204) | Passed (324a204) | Proven, both times | Nothing left | Supported |
+| [Beast ransomware walkthrough](labs/beast-ransomware-walkthrough.md) | Docker | 8 GB | Passed (baa270a) | Passed (baa270a) | Proven, both times | Nothing left | Supported |
+| [Identity Compromise and Help Desk](labs/identity-compromise-help-desk.md) | VMware | 12 GB | Passed (c8c5230) | Passed (c8c5230) | Proven, both times | Nothing left | Supported |
+| [DFIR Lab](labs/dfir-lab.md) | VMware | 10 GB | Passed (1edd8ec) | Passed (1edd8ec) | Proven, both times | Nothing left | Supported |
+| [Account Compromise Chain](labs/account-compromise-chain.md) | Docker | 5.5 GB | Passed (baa270a) | Passed (baa270a) | Proven, both times | Nothing left | Supported |
+| [Linux Kill Chain: Phantom Dropper](labs/linux-kill-chain-phantom.md) | Docker | 5.8 GB | Passed (baa270a) | Passed (baa270a) | Proven, both times | Nothing left | Supported |
+| [Splunk walkthrough lab](labs/splunk-walkthrough-lab.md) | Docker | 5.5 GB | Passed (420edf0) | Passed (420edf0) | Proven, both times | Nothing left | Supported |
+| [Malware Triage Bench](labs/malware-triage-lab.md) | Docker | 1 GB | Passed (324a204) | Passed (324a204) | Proven, both times | Nothing left | Supported |
+| [The Beacon](labs/the-beacon.md) | VMware | 2 GB | Passed (728eb63) | Passed (728eb63) | Proven, both times | Nothing left | Supported |
+| [Honeypot demo](labs/honeypot-demo-lab.md) | Docker | 1.8 GB | Passed (324a204) | Passed (324a204) | Proven, both times | Nothing left | Supported |
+| [Log4Shell (CVE-2021-44228) Lab](labs/cve-lab-log4shell.md) | Docker | 4 GB | Passed (324a204) | Passed (324a204) | Proven, both times | Nothing left | Supported |
+| [Kubernetes Attack Range](labs/k8s-attack-range.md) | Docker | 5.5 GB | Passed (324a204) | Passed (324a204) | Proven, both times | Nothing left | Supported |
+| [LLM Red Team Range](labs/llm-red-team-range.md) | Docker | 9.5 GB | Passed (420edf0) | Passed (420edf0) | Proven, both times | Nothing left | Supported |
+| [WiFi Lab](labs/wifi-lab.md) | VMware | 13 GB | Passed (15ef55e) | Passed (7c75bf6) | Proven, both times | Nothing left | Supported |
+| [Smart Factory](labs/smart-factory.md) | Docker | 10 GB | Passed (420edf0) | Passed (420edf0) | Proven, both times | Nothing left | Supported |
+| [WAN Simulation](labs/wan-sim.md) | Docker | 1.2 GB | Passed (420edf0) | Passed (420edf0) | Proven, both times | Nothing left | Supported |
+| [Caldera-lite smoke test](labs/caldera-lite-smoke-lab.md) | Docker | 1 GB | Passed (324a204) | Passed (324a204) | Proven, both times | Nothing left | Supported |
+| [FRRouting smoke test](labs/frr-smoke-lab.md) | Docker | 0.4 GB | Passed (420edf0) | Passed (420edf0) | Proven, both times | Nothing left | Supported |
+| [pfSense stand-in smoke test](labs/network-standin-smoke-lab.md) | Docker | 0.8 GB | Passed (324a204) | Passed (324a204) | Proven, both times | Nothing left | Supported |
+
+- 16 of the 17 Docker labs also run in the app on GitHub when LabForge changes. The VMware labs were tested on Windows with VMware Workstation.
+- The Wi-Fi lab was tested with three real USB adapters. GitHub tests it with simulated ones.
+- The Beacon was tested with a harmless check-in in place of a Cobalt Strike server.
+- A lab that has not passed shows an **Experimental** badge in the app. None does now.

@@ -1,6 +1,6 @@
-"""TEMPLATES.md and the schema templates' experimental flags must agree.
+"""docs/guide/testing.md and the schema templates' experimental flags must agree.
 
-TEMPLATES.md is the human-readable source for which templates are supported
+docs/guide/testing.md is the human-readable source for which templates are supported
 and which are experimental. The LabConfig.experimental flag in each
 packages/schema/templates/*.json is the machine-readable copy the gallery,
 the API and the build code act on. If one says supported and the other says
@@ -14,28 +14,23 @@ import re
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
-TEMPLATES_MD = REPO_ROOT / "TEMPLATES.md"
+TESTING_MD = REPO_ROOT / "docs" / "guide" / "testing.md"
+LAB_PAGES = REPO_ROOT / "docs" / "guide" / "labs"
 TEMPLATES_DIR = REPO_ROOT / "packages" / "schema" / "templates"
 
 
 def _md_flags() -> dict[str, bool]:
-    """Parse TEMPLATES.md's table: map template id -> is_experimental.
+    """Parse docs/guide/testing.md's table: map template id -> is_experimental.
 
-    A row's Verdict column is "experimental" (case-insensitive) if the
-    template is shipped experimental. Anything else counts as supported.
+    A row's last column is "Supported" or "Experimental".
     """
-    text = TEMPLATES_MD.read_text(encoding="utf-8")
+    text = TESTING_MD.read_text(encoding="utf-8")
+    # Rows look like `| [Name](labs/<id>.md) | ... | <result> |`.
+    row = re.compile(r"^\| \[[^\]]+\]\(labs/([a-z0-9-]+)\.md\) \|.*\|\s*([^|]+?)\s*\|\s*$", re.MULTILINE)
     out: dict[str, bool] = {}
-    # Rows start with `| <id> | ... | <verdict> |`. The id in column 1 has no spaces.
-    row = re.compile(r"^\|\s*([a-z0-9-]+)\s*\|.*\|\s*([^|]+?)\s*\|\s*$", re.MULTILINE)
-    for m in row.finditer(text):
-        tid, verdict = m.group(1), m.group(2).lower()
-        # Skip the header row ("| ID | ... |") and the separator row
-        # ("|---|---|...|"), which both match the same shape.
-        if tid in {"id"} or set(tid) <= {"-"}:
-            continue
-        # Treat any verdict containing the word "experimental" as experimental.
-        out[tid] = "experimental" in verdict
+    for tid, result in row.findall(text):
+        assert result in {"Supported", "Experimental"}, f"{tid}: unknown result {result!r}"
+        out[tid] = result == "Experimental"
     return out
 
 
@@ -54,11 +49,11 @@ def test_templates_md_and_json_agree_on_experimental_flag():
     js = _json_flags()
     only_md = set(md) - set(js)
     only_js = set(js) - set(md)
-    assert not only_md, f"TEMPLATES.md has rows for templates with no JSON file: {sorted(only_md)}"
-    assert not only_js, f"Templates have no row in TEMPLATES.md: {sorted(only_js)}"
+    assert not only_md, f"docs/guide/testing.md has rows for templates with no JSON file: {sorted(only_md)}"
+    assert not only_js, f"Templates have no row in docs/guide/testing.md: {sorted(only_js)}"
     mismatches = {t: (md[t], js[t]) for t in md if md[t] != js[t]}
     assert not mismatches, (
-        "TEMPLATES.md verdict and template JSON 'experimental' disagree. "
+        "docs/guide/testing.md verdict and template JSON 'experimental' disagree. "
         "Each entry is {template_id: (md_experimental, json_experimental)}: "
         f"{mismatches}"
     )
@@ -81,7 +76,7 @@ def test_experimental_reasons_are_written_for_users_not_engineers():
     no S-numbers (``S48``), commit hashes (``1cf59c6``, ``f04541f``), Vagrant
     or Windows exit codes (``267014``, ``VERR_NEM_VM_CREATE_FAILED``), plugin
     or error names (``vagrant-vmware-desktop``, ``dhcplease``). The technical
-    detail belongs in TEMPLATES.md, not in the reason text.
+    detail belongs in docs/guide/testing.md, not in the reason text.
     """
     import re
 
@@ -121,45 +116,43 @@ def test_experimental_reasons_are_written_for_users_not_engineers():
                 problems.append(f"{p.stem}: reason contains {label}: {hit.group(0)!r}")
     assert not problems, (
         "experimental_reason text must be written for users; the technical "
-        "detail belongs in TEMPLATES.md. Problems:\n  " + "\n  ".join(problems)
+        "detail belongs in docs/guide/testing.md. Problems:\n  " + "\n  ".join(problems)
     )
 
 
-# --- README supported-list agreement ---
+# --- README lab table and lab pages ---
 
 README = REPO_ROOT / "README.md"
+_LINK = re.compile(r"\]\(([^)#\s]+)(?:#[^)]*)?\)|(?:src|href)=\"([^\"#]+)\"")
 
 
-def _readme_supported_block() -> list[str]:
-    """Return the template ids listed under the Supported block in README.md.
-
-    The block lives between the "**Supported** templates have passed" line
-    and the "All 26 bundled templates are supported" paragraph. Rows are markdown bullets
-    beginning with ``- `` then a backtick-quoted id.
-    """
-    import re
+def _readme_labs() -> dict[str, int]:
+    """Template id -> number of machines, from the tables under "## The labs"."""
     text = README.read_text(encoding="utf-8")
-    m = re.search(
-        r"\*\*Supported\*\* templates are.*?\n(.*?)\nAll \d+ bundled templates are supported",
-        text,
-        flags=re.DOTALL,
-    )
-    assert m, "README.md Supported block not found"
-    ids: list[str] = []
-    for line in m.group(1).splitlines():
-        hit = re.match(r"-\s+`([a-z0-9-]+)`", line.strip())
-        if hit:
-            ids.append(hit.group(1))
-    return ids
+    m = re.search(r"^## The labs$(.*?)^## ", text, flags=re.DOTALL | re.MULTILINE)
+    assert m, 'README.md has no "## The labs" section'
+    row = re.compile(r"^\| \[[^\]]+\]\(docs/guide/labs/([a-z0-9-]+)\.md\) \|[^|]*\| (\d+) \|", re.MULTILINE)
+    return {tid: int(n) for tid, n in row.findall(m.group(1))}
 
 
-def test_readme_supported_list_matches_schema_flags():
-    readme = set(_readme_supported_block())
-    not_experimental_in_schema = {
-        t for t, exp in _json_flags().items() if not exp
-    }
-    assert readme == not_experimental_in_schema, (
-        "README.md Supported block and schema experimental flags disagree. "
-        f"Only in README: {sorted(readme - not_experimental_in_schema)}. "
-        f"Only supported in schema: {sorted(not_experimental_in_schema - readme)}."
-    )
+def test_readme_lists_every_lab_with_its_machine_count():
+    want = {}
+    for p in TEMPLATES_DIR.glob("*.json"):
+        if not p.name.startswith("._"):
+            want[p.stem] = len(json.loads(p.read_text(encoding="utf-8"))["nodes"])
+    assert _readme_labs() == want
+
+
+def test_every_lab_has_a_page():
+    pages = {p.stem for p in LAB_PAGES.glob("*.md")} - {"README"}
+    assert pages == set(_json_flags())
+
+
+def test_links_and_pictures_in_the_readme_and_guide_exist():
+    missing = []
+    for page in [README, *(REPO_ROOT / "docs" / "guide").rglob("*.md")]:
+        for groups in _LINK.findall(page.read_text(encoding="utf-8")):
+            target = groups[0] or groups[1]
+            if target and "://" not in target and not (page.parent / target).exists():
+                missing.append(f"{page.relative_to(REPO_ROOT)} -> {target}")
+    assert not missing, "Broken links:\n" + "\n".join(missing)
