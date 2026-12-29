@@ -254,7 +254,17 @@ def _exercise_and_break(slug: str, lab_id: int, last: bool, report: dict) -> Non
         _collect_failure_logs(lab_id, report)
 
 
-def _run_once(slug: str, attempt: int, last: bool) -> dict:
+def _take_pictures(slug: str, lab_id: int, report: dict) -> None:
+    """Run the exercise, so the dashboards have something to show, and photograph the lab."""
+    if (STEPS_DIR / f"{slug}.json").exists():
+        report["exercise"] = _play(slug, _call("GET", f"/labs/{lab_id}").get("workspace_path"))
+        time.sleep(30)  # the last alerts still have to reach the dashboard
+    script = Path(__file__).with_name("lab_screens.js")
+    done = subprocess.run(["node", str(script), slug, "lab-screens"], check=False, timeout=40 * 60)
+    report["pictures_ok"] = done.returncode == 0
+
+
+def _run_once(slug: str, attempt: int, last: bool, pictures: bool = False) -> dict:
     report: dict = {"attempt": attempt, "slug": slug}
     print(f"=== attempt {attempt}: POST /labs/build with {slug} ===", flush=True)
     build_resp = _call("POST", "/labs/build", body={"topology": _template(slug)})
@@ -297,7 +307,10 @@ def _run_once(slug: str, attempt: int, last: bool) -> dict:
     # PROVEN lab). On the success path we keep them for a few files only.
     if down_after_hold:
         _collect_failure_logs(lab_id, report)
-    _exercise_and_break(slug, lab_id, last, report)
+    if pictures:
+        _take_pictures(slug, lab_id, report)
+    else:
+        _exercise_and_break(slug, lab_id, last, report)
     print("    DELETE /labs/{id}", flush=True)
     leftover = _safe_delete(lab_id, report)
     report["docker_leftovers"] = leftover
@@ -333,13 +346,14 @@ def main() -> int:
     ap.add_argument("slug")
     ap.add_argument("--out", type=Path, default=Path("lab-run-report.json"))
     ap.add_argument("--cycles", type=int, default=2, help="1 only for labs that install Windows")
+    ap.add_argument("--pictures", action="store_true", help="photograph the running lab instead of breaking it")
     args = ap.parse_args()
 
     runs: list[dict] = []
     builds_ok_overall = True
     for attempt in range(1, args.cycles + 1):
         try:
-            report = _run_once(args.slug, attempt, attempt == args.cycles)
+            report = _run_once(args.slug, attempt, attempt == args.cycles, args.pictures)
         except Exception as exc:  # noqa: BLE001
             report = {
                 "attempt": attempt,
