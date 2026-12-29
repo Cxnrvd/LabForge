@@ -208,37 +208,63 @@ def test_the_exercise_uses_the_adapter_and_not_hostapds_own_interface(tmp_path):
         assert out == "wlan0\n", pick
 
 
-def _start_adapter(tmp_path, works_after: int) -> tuple[int, str, str]:
-    """Run the adapter's start script against stand-ins: it comes up at the given load of the driver."""
-    usb, net = tmp_path / "usb" / "1-1", tmp_path / "net"
-    for folder in (usb, net):
-        folder.mkdir(parents=True)
-    (usb / "idVendor").write_text("0bda\n")
-    (usb / "idProduct").write_text("f179\n")
-    (usb / "authorized").write_text("1\n")
-    (tmp_path / "bin").mkdir()
-    log = tmp_path / "log"
-    for name, text in (
-        ("modprobe", f'echo start >> {log}; [ "$(grep -c start {log})" -lt {works_after} ] || touch {net}/wlan0'),
-        ("rmmod", f"echo stop >> {log}"),
-        ("sleep", f'[ "$(cat {usb}/authorized)" = 1 ] || echo off >> {log}'),
-    ):
-        (tmp_path / "bin" / name).write_text(f"#!/bin/bash\n{text}\n")
-        (tmp_path / "bin" / name).chmod(0o755)
-    script = role_installers._RTL_UP.replace("/sys/bus/usb/devices", str(usb.parent)).replace("/sys/class/net", str(net))
-    done = subprocess.run(["bash", "-c", script], capture_output=True, text=True, timeout=30,
-                          env={"PATH": f"{tmp_path}/bin:/usr/bin:/bin"})
-    return done.returncode, log.read_text(), (usb / "authorized").read_text().strip()
+class _Chip:
+    """The Realtek chip as read on a real one: the driver can only start it when it is off."""
+
+    def __init__(self):
+        self.regs = {0x03: 0x14, 0x05: 0x01, 0x1F: 0x07, 0x4E: 0x80, 0x80: 0x05, 0xC4: 0x47}
+
+    def read(self, address):
+        return self.regs.get(address, 0)
+
+    def write(self, address, value):
+        self.regs[address] = value & 0xFF
+        if address == 0x05 and value & 0x02:
+            self.regs[address] &= ~0x03
 
 
-def test_an_adapter_that_did_not_switch_on_is_reset_and_started_again(tmp_path):
-    # Seen on a real one: "Failed power on" after a start without firmware, and nothing tried again.
-    assert _start_adapter(tmp_path / "fine", 1) == (0, "start\n", "1")
-    code, log, authorized = _start_adapter(tmp_path / "stuck", 3)
-    assert code == 0 and authorized == "1"
-    assert log.split() == ["start", "stop", "start", "stop", "off", "start"]
-    code, log, _ = _start_adapter(tmp_path / "dead", 99)
-    assert code == 1 and log.count("off") == 4
+def _starter(tmp_path, monkeypatch, chip, broken=False):
+    script: dict = {"__name__": "labforge_rtl_up"}
+    exec(compile(role_installers._RTL_UP, "labforge-rtl-up", "exec"), script)
+    wlan, ran = tmp_path / "wlan0", []
+
+    def run(*command):
+        ran.append(command[0])
+        if command[0] == "modprobe" and not chip.read(0x05) & 0x01 and not broken:
+            wlan.touch()
+
+    real_open = open
+    script.update(WLAN=str(wlan), adapter=lambda: "/dev/bus/usb/001/002", run=run,
+                  switch_off_adapter=lambda _node: script["switch_off"](chip.read, chip.write),
+                  open=lambda _path, mode: real_open(tmp_path / "lock", mode))
+    monkeypatch.setattr(script["time"], "sleep", lambda _seconds: None)
+    return script["main"], ran
+
+
+def test_an_adapter_that_is_still_on_is_switched_off_and_started_again(tmp_path, monkeypatch):
+    # Seen on a real one: the chip was still on from the lab before, and every start ended in "Failed power on".
+    chip = _Chip()
+    main, ran = _starter(tmp_path, monkeypatch, chip)
+    assert main() == 0
+    assert ran == ["modprobe", "rmmod", "modprobe"]
+    # What the real chip read after the same steps: radio off, processor stopped, suspended.
+    assert (chip.regs[0x03], chip.regs[0x05], chip.regs[0x1F], chip.regs[0xC4]) == (0x10, 0x08, 0, 0x57)
+    assert main() == 0 and len(ran) == 3  # already up: nothing is touched
+
+
+def test_an_adapter_that_is_off_starts_without_a_reset_and_a_dead_one_ends(tmp_path, monkeypatch):
+    chip = _Chip()
+    chip.regs[0x05] = 0
+    main, ran = _starter(tmp_path, monkeypatch, chip)
+    assert main() == 0 and ran == ["modprobe"]
+    (tmp_path / "wlan0").unlink()
+    main, ran = _starter(tmp_path, monkeypatch, chip, broken=True)
+    assert main() == 1 and ran == ["modprobe", "rmmod", "modprobe", "rmmod", "modprobe"]
+
+
+def test_the_access_point_starts_the_adapter_itself_after_a_restart():
+    script = role_installers.LINUX_INSTALLERS["rtl8188fu-wifi-driver"].script
+    assert "ExecStartPre=-/usr/local/sbin/labforge-rtl-up" in script
 
 
 def test_the_firmware_is_there_before_the_new_kernel_loads_the_driver():

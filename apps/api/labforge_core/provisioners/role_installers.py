@@ -92,26 +92,101 @@ _AP_ADAPTER_CAME_BACK = (
     "EOF\n"
     "udevadm control --reload 2>/dev/null || true\n"
 )
-# Starts the Realtek adapter, also when an earlier start left it stuck ("Failed power on"): from the second
-# try on, the adapter is switched off and on again on its USB port, like unplugging it.
-_RTL_UP = r"""#!/bin/bash
-up() { for i in $(seq 1 15); do [ -e /sys/class/net/wlan0 ] && return 0; sleep 1; done; return 1; }
-modprobe rtl8xxxu 2>/dev/null
-up && exit 0
-for try in 1 2 3 4 5; do
-  echo "[rtl8188fu-wifi-driver] the adapter did not start, trying again ($try)"
-  rmmod rtl8xxxu 2>/dev/null
-  if [ "$try" -gt 1 ]; then
-    for d in /sys/bus/usb/devices/*; do
-      [ "$(cat "$d/idVendor" 2>/dev/null):$(cat "$d/idProduct" 2>/dev/null)" = 0bda:f179 ] || continue
-      echo 0 > "$d/authorized"; sleep 2; echo 1 > "$d/authorized"; sleep 1
-    done
-  fi
-  modprobe rtl8xxxu 2>/dev/null
-  up && exit 0
-done
-exit 1
-"""
+# Starts the Realtek adapter (rtl8xxxu). Shutting a machine down does not switch the chip off, and the driver
+# cannot start a chip that is still on: "Failed power on", again on every reload, USB reset and new machine.
+# So when wlan0 does not come up, the chip is switched off with the same register writes the driver uses to
+# power it down (rtl8188fu_active_to_emu and _emu_to_disabled), and the driver is loaded again.
+_RTL_UP = r'''#!/usr/bin/python3
+import ctypes, fcntl, glob, os, subprocess, time
+
+WLAN = "/sys/class/net/wlan0"
+
+
+class Ctrl(ctypes.Structure):
+    _fields_ = [("type", ctypes.c_uint8), ("request", ctypes.c_uint8), ("value", ctypes.c_uint16),
+                ("index", ctypes.c_uint16), ("length", ctypes.c_uint16), ("ms", ctypes.c_uint32),
+                ("data", ctypes.c_void_p)]
+
+
+def adapter():
+    for d in glob.glob("/sys/bus/usb/devices/*"):
+        try:
+            ids = [open(f"{d}/{name}").read().strip() for name in ("idVendor", "idProduct", "busnum", "devnum")]
+        except OSError:
+            continue
+        if ids[:2] == ["0bda", "f179"]:
+            return f"/dev/bus/usb/{int(ids[2]):03d}/{int(ids[3]):03d}"
+    return None
+
+
+def wait(test, seconds):
+    for _ in range(seconds):
+        if test():
+            return True
+        time.sleep(1)
+    return bool(test())
+
+
+def run(*command):
+    subprocess.run(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def switch_off(rd, wr):
+    wr(0x1F, 0)                       # radio off
+    wr(0x03, rd(0x03) & ~0x04)        # stop the chip's own processor
+    wr(0x80, 0)
+    wr(0x4E, rd(0x4E) & 0x7F)
+    wr(0x27, 0x34)
+    wr(0x05, rd(0x05) | 0x02)         # MAC off, the chip clears the bit when done
+    for _ in range(500):
+        if not rd(0x05) & 0x02:
+            break
+    wr(0x05, rd(0x05) & ~0x18 | 0x08)
+    wr(0xC4, rd(0xC4) | 0x10)
+
+
+def switch_off_adapter(node):
+    fd = os.open(node, os.O_RDWR)
+
+    def transfer(kind, address, data):
+        fcntl.ioctl(fd, 0xC0185500, Ctrl(kind, 5, address, 0, 1, 500, ctypes.cast(data, ctypes.c_void_p).value))
+        return data.raw[0]
+
+    try:
+        switch_off(lambda a: transfer(0xC0, a, ctypes.create_string_buffer(1)),
+                   lambda a, v: transfer(0x40, a, ctypes.create_string_buffer(bytes([v & 0xFF]), 1)))
+    finally:
+        os.close(fd)
+
+
+def main():
+    if os.path.exists(WLAN):
+        return 0
+    with open("/run/labforge-rtl-up.lock", "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        if not wait(adapter, 30):
+            print("[rtl8188fu-wifi-driver] no 0bda:f179 adapter on this machine")
+            return 1
+        run("modprobe", "rtl8xxxu")
+        if wait(lambda: os.path.exists(WLAN), 12):
+            return 0
+        for attempt in (1, 2):
+            print("[rtl8188fu-wifi-driver] the adapter did not start, switching it off and on", flush=True)
+            run("rmmod", "rtl8xxxu")
+            time.sleep(1)
+            try:
+                switch_off_adapter(adapter() or "")
+            except OSError as error:
+                print(f"[rtl8188fu-wifi-driver] could not switch it off: {error}", flush=True)
+            run("modprobe", "rtl8xxxu")
+            if wait(lambda: os.path.exists(WLAN), 12):
+                return 0
+    return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
+'''
 # The adapter's own interface. `iw dev` lists the newest one first, and the OWE-transition scenario has a
 # second one (wlan01), so the first line can be the wrong one. The shortest name is the adapter's.
 _WIFI_IFACE = (
@@ -1445,7 +1520,7 @@ apt-get update -y && apt-get install -y vault
         "rtl8188fu-wifi-driver",
         "Realtek RTL8188FU (0bda:f179) AP-mode driver via mainline rtl8xxxu (needs kernel 6.10+)",
         _APT_PREAMBLE + (
-            "apt-get install -y -qq usbutils iw\n"
+            "apt-get install -y -qq usbutils iw python3\n"
             "cat > /usr/local/sbin/labforge-rtl-up <<'EOF'\n"
             + _RTL_UP +
             "EOF\n"
@@ -1469,11 +1544,12 @@ apt-get update -y && apt-get install -y vault
             "start — check dmesg | grep rtl8xxxu'\n"
             "  iw dev || true\n"
             # Same rationale as atbm-wifi-driver's matching drop-in: hostapd can
-            # start before the dongle has enumerated after a reboot/resume.
+            # start before the dongle has enumerated after a reboot/resume. The chip also stays on over a
+            # restart, so hostapd starts it with labforge-rtl-up, which waits and switches it off if needed.
             "  mkdir -p /etc/systemd/system/hostapd.service.d\n"
             "  cat > /etc/systemd/system/hostapd.service.d/labforge-rtl.conf <<'EOF'\n"
             "[Service]\n"
-            "ExecStartPre=/bin/sh -c 'for i in $(seq 1 60); do [ -e /sys/class/net/wlan0 ] && exit 0; sleep 1; done; exit 0'\n"
+            "ExecStartPre=-/usr/local/sbin/labforge-rtl-up\n"
             "ExecStartPost=-/bin/sh -c 'ip addr add 10.50.50.1/24 dev wlan0'\n"
             "Restart=on-failure\n"
             "RestartSec=5\n"
