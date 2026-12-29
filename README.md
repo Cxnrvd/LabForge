@@ -2,7 +2,7 @@
 
 Build a cyber range on your own computer. Pick one of 26 labs or draw your own network, click **Generate lab**, and LabForge starts real virtual machines and containers. No cloud account and no shared servers.
 
-![The Red Team Range on the canvas](docs/pictures/canvas.webp)
+![The Telecom range on the canvas with its attack path in red and the domain controller selected](docs/pictures/canvas.webp)
 
 [Quick start](#quick-start) · [The labs](#the-labs) · [Pictures of every lab](docs/guide/labs/README.md) · [Installing](docs/guide/install.md)
 
