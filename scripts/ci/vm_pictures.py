@@ -156,8 +156,11 @@ def before(slug: str, nodes: dict, windows: dict[str, str]) -> None:
 def collect_domain(nodes: dict) -> None:
     """Read the domain with BloodHound's collector. A later job of the workflow draws the map."""
     who, dc = nodes["DC01"].credentials, nodes["DC01"].ip
-    done = kali(f"nxc ldap {dc} -d labforge.local -u '{who.username}' -p '{who.password}' --bloodhound -c All --dns-server {dc} | tail -n 8; "
-                "cp $(ls -t $(find / -name '*bloodhound.zip' -not -path '/proc/*' 2>/dev/null) | head -n 1) /tmp/domain.zip", timeout=600)
+    done = kali("(command -v bloodhound-ce-python || apt-get install -y bloodhound-ce-python || "
+                "{ apt-get install -y python3-venv && python3 -m venv /opt/bh && /opt/bh/bin/pip install -q bloodhound-ce && "
+                "ln -s /opt/bh/bin/bloodhound-ce-python /usr/local/bin/; }) >/dev/null 2>&1; rm -rf /tmp/bh; mkdir -p /tmp/bh; cd /tmp/bh; "
+                f"bloodhound-ce-python -d labforge.local -u '{who.username}' -p '{who.password}' -ns {dc} -dc dc01.labforge.local "
+                "--dns-tcp -c All --zip 2>&1 | tail -n 15; cp /tmp/bh/*.zip /tmp/domain.zip", timeout=900)
     print(done.stdout[-1200:], done.stderr[-600:], sh("docker", "cp", f"{KALI}:/tmp/domain.zip", str(OUT / "domain.zip")).stderr, flush=True)
 
 

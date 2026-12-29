@@ -38,7 +38,15 @@ const QUERY = "MATCH p=(a:Base)-[:MemberOf]->(b:Group) RETURN p LIMIT 120";
   const { id } = (await call("POST", "file-upload/start")).data;
   await call("POST", `file-upload/${id}`, fs.readFileSync(zip), "application/zip");
   await call("POST", `file-upload/${id}/end`);
-  await wait(120);
+  for (let i = 0; i < 40; i++) {  // 2: loaded. 3, 4, 5: given up.
+    await wait(5);
+    const job = (await call("GET", "file-upload?limit=5")).data.find((j) => j.id === id);
+    if (job.status >= 2 && job.status <= 5) {
+      console.log(`loaded: ${job.status_message}`);
+      break;
+    }
+  }
+  await wait(30);
 
   const browser = await chromium.launch({ channel: "chrome", args: ["--no-sandbox"] });
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2, colorScheme: "dark" });
@@ -52,6 +60,21 @@ const QUERY = "MATCH p=(a:Base)-[:MemberOf]->(b:Group) RETURN p LIMIT 120";
   const q = encodeURIComponent(Buffer.from(QUERY).toString("base64"));
   await page.goto(`${BASE}/ui/explore?searchType=cypher&exploreSearchTab=cypher&cypherSearch=${q}`, { waitUntil: "load" });
   await page.waitForTimeout(20000);
+  const close = page.getByRole("button", { name: "Close", exact: true });
+  if (await close.count()) await close.first().click();
+  await page.waitForTimeout(1500);
+  await page.mouse.click(259, 68); // fold the menu, then the search box, so the map is free
+  await page.waitForTimeout(1500);
+  const fold = page.getByRole("button", { name: "Hide search widget" });
+  if (await fold.count()) await fold.click();
+  await page.waitForTimeout(1500);
+  await page.getByRole("button", { name: "Reset Graph" }).click(); // fit it in the window
+  await page.waitForTimeout(1500);
+  await page.mouse.move(760, 470);
+  await page.mouse.wheel(0, 120); // and leave some room around it
+  await page.waitForTimeout(1000);
+  await page.mouse.move(1300, 860);
+  await page.waitForTimeout(3000);
   await page.screenshot({ path: path.join(out, "telecom-ad-rts-domain-map.png") });
   await browser.close();
 })().catch((e) => {
