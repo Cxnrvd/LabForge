@@ -56,6 +56,7 @@ async function terminal(host, name, commands, { height = 620, wait = 4, shell = 
     const tty = spawn("ttyd", ["-W", "-p", String(port), "-t", "fontSize=17", "-t", "rendererType=dom", "-t", "disableLeaveAlert=true",
       "-t", 'theme={"background":"#0c0c0c","foreground":"#d4d4d4"}',
       ...(argv || ["docker", "exec", "-it", "-e", `PS1=\\u@${host}:\\w# `, "-e", "TERM=xterm-256color", container(host), ...shell.split(" ")])], { stdio: "ignore" });
+    tty.on("error", (e) => console.log(`ttyd: ${e.message}`)); // the page then does not open, which is reported
     try {
       await new Promise((r) => setTimeout(r, 1500));
       const page = await newPage({ width: 1240, height });

@@ -88,6 +88,9 @@ jobs:
         run: |
           (cd scripts/e2e && npm install --no-audit --no-fund)
           sudo apt-get update -qq && sudo apt-get install -y -qq ttyd
+          # Freeing the disk removed Chrome as well.
+          command -v google-chrome || { curl -fsSL --retry 3 -o /tmp/chrome.deb https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb
+            sudo apt-get install -y -qq /tmp/chrome.deb; }
           google-chrome --version; ttyd --version
 
       - name: Build, play and photograph ${{ matrix.slug }}

@@ -10,6 +10,7 @@ on:
       - "scripts/e2e/steps/wifi-lab.json"
       - "scripts/ci/wifi_lab_test.py"
       - "scripts/ci/linux_guest.py"
+      - "scripts/ci/vm_pictures.py"
       - "apps/api/labforge_core/packs/library/wifi-*/**"
       - "apps/api/labforge_core/provisioners/role_installers.py"
       - "apps/api/labforge_core/templates/provision_linux.sh.j2"

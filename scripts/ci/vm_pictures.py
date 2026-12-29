@@ -17,8 +17,10 @@ from windows_guest import KALI, sh
 OUT = Path("lab-screens")
 SPLUNK = "http://127.0.0.1:8000/en-US"
 SYSMON = "index=* source=*Sysmon*"
-SIEM = ["sudo /var/ossec/bin/agent_control -l"]
 EVENTS = "eventvwr /c:Microsoft-Windows-Sysmon/Operational"
+
+# Their office computers cannot run on GitHub, and the domain controller alone says too little.
+WITHOUT_DESKTOPS = ("red-team-range", "basic-ad")
 
 # Windows: what to open next to the desktop itself. Linux: what to type.
 PROGRAMS = {
@@ -31,12 +33,12 @@ TYPED = {
                        "db01": ["systemctl status mysql --no-pager | head -n 9", "ss -lnt"]},
     "telecom-ad-rts": {"kali": ["nmap -Pn -n --open -p 25,53,80,143,445,1433,3389 fw01 DNS01"], "fw01": ["ip -br addr", "sudo iptables -t nat -S"],
                        "DNS01": ["systemctl status named --no-pager | head -n 9", "ss -lnt"], "MAIL01": ["ss -lnt", "systemctl --no-pager --type=service --state=running | grep -iE 'postfix|dovecot'"]},
-    "identity-compromise-help-desk": {"siem": SIEM, "operator": ["nmap -Pn -n --open -p 22,80,445,3389,8080 idp lab-dc"]},
-    "edge-breach-to-ransom": {"siem": SIEM, "affiliate": ["nmap -Pn -n --open -p 22,445,3389 vpn-edge lab-dc files"], "files": ["systemctl status smbd --no-pager | head -n 9", "ls -l /srv"]},
-    "qilin-affiliate-replay": {"siem": SIEM, "affiliate": ["nmap -Pn -n --open -p 22,445,3389 vpn-edge lab-dc files"], "files": ["systemctl status smbd --no-pager | head -n 9", "ls -l /srv"]},
+    "identity-compromise-help-desk": {"operator": ["nmap -Pn -n --open -p 22,80,445,3389,8080 idp lab-dc"]},
+    "edge-breach-to-ransom": {"affiliate": ["nmap -Pn -n --open -p 22,445,3389 vpn-edge lab-dc files"], "files": ["systemctl status smbd --no-pager | head -n 9", "ls -l /srv"]},
+    "qilin-affiliate-replay": {"affiliate": ["nmap -Pn -n --open -p 22,445,3389 vpn-edge lab-dc files"], "files": ["systemctl status smbd --no-pager | head -n 9", "ls -l /srv"]},
     "basic-ad": {"kali": ["nmap -Pn -n --open -p 53,88,135,389,445,3389,5985 DC01"]},
     "wifi-lab": {"ap-target": ["systemctl --no-pager --type=service --state=running | grep -iE 'hostapd|dnsmasq|portal|wazuh'", "ip -br addr | head -n 8"],
-                 "radius": ["systemctl status freeradius --no-pager | head -n 9"], "siem": SIEM},
+                 "radius": ["systemctl status freeradius --no-pager | head -n 9"]},
     "the-beacon": {"victim": ["hostnamectl | head -n 8", "systemctl list-timers --no-pager | head -n 8", "ip -br addr"]},
 }
 
@@ -75,7 +77,7 @@ def desktop(slug: str, host: str, ip: str, login: str, password: str) -> None:
     screen = subprocess.Popen(["Xvfb", ":77", "-screen", "0", "1440x860x24"], stderr=subprocess.DEVNULL)
     time.sleep(2)
     log = (OUT / f"{slug}-{host.lower()}-rdp.log").open("w")
-    client = subprocess.Popen(["xfreerdp", f"/v:{ip}", f"/u:{login}", f"/p:{password}", "/cert:ignore", "/size:1440x860", "/bpp:32", "-decorations",
+    client = subprocess.Popen(["xfreerdp3", f"/v:{ip}", f"/u:{login}", f"/p:{password}", "/cert:ignore", "/size:1440x860", "/bpp:32", "-decorations",
                                "/timeout:60000"], env=show, stdout=log, stderr=log, stdin=subprocess.DEVNULL)
     try:
         time.sleep(100)  # the first login makes a profile, and Server Manager needs a while to fill in
@@ -105,7 +107,9 @@ def take(slug: str, nodes: dict, *, linux: dict, windows: dict[str, str], attack
     """``linux``: the LinuxGuest of each machine. ``windows``: the address of each Windows machine."""
     try:
         OUT.mkdir(exist_ok=True)
-        print(sh("sudo", "apt-get", "install", "-y", "-qq", "ttyd", "freerdp2-x11", "xvfb", "xdotool", "imagemagick").stderr[-400:])
+        # Newer Ubuntu releases only have version 3 of the Remote Desktop program.
+        for tools in (["ttyd", "xvfb", "xdotool", "imagemagick"], ["freerdp3-x11"] if windows else []):
+            print(sh("sudo", "apt-get", "install", "-y", "-qq", *tools).stderr[-400:]) if tools else None
         print(sh("npm", "install", "--no-audit", "--no-fund", cwd="scripts/e2e").stderr[-400:])
         jobs = pages(slug, nodes)
         for host, commands in TYPED.get(slug, {}).items():
@@ -120,7 +124,7 @@ def take(slug: str, nodes: dict, *, linux: dict, windows: dict[str, str], attack
         done = sh("node", "scripts/ci/lab_screens.js", slug, str(OUT), str(listed), timeout=1200)
         listed.unlink()
         print(done.stdout[-4000:], done.stderr[-1500:], flush=True)
-        for host, ip in windows.items():
+        for host, ip in windows.items() if slug not in WITHOUT_DESKTOPS else []:
             who = nodes[host].credentials
             login = who.username if host == "ENDPOINT01" else "Administrator" if host == "MSSQL01" else who.username
             desktop(slug, host, ip, login, who.password)
