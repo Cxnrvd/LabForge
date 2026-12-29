@@ -1,0 +1,128 @@
+"""Photograph a VMware lab that runs in the GitHub test, for its page in docs/guide/labs.
+
+Windows desktops over Remote Desktop, the lab's web pages in a browser and real terminals on the Linux
+machines. Like a record, a picture never decides whether a lab passes. No passwords in the pictures.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import time
+from pathlib import Path
+
+from windows_guest import KALI, sh
+
+OUT = Path("lab-screens")
+SPLUNK = "http://127.0.0.1:8000/en-US"
+SYSMON = "index=* source=*Sysmon*"
+SIEM = ["sudo /var/ossec/bin/agent_control -l"]
+EVENTS = "eventvwr /c:Microsoft-Windows-Sysmon/Operational"
+
+# Windows: what to open next to the desktop itself. Linux: what to type.
+PROGRAMS = {
+    "DC01": [("users", "dsa.msc")], "lab-dc": [("users", "dsa.msc")], "IIS01": [("iis", "inetmgr")],
+    "CA01": [("authority", "certsrv.msc")], "MSSQL01": [("services", "services.msc")], "ENDPOINT01": [("sysmon", EVENTS)],
+}
+TYPED = {
+    "red-team-range": {"kali": ["nmap -Pn -n --open -p 22,80,445,3306,3389,8080 fw01"], "fw01": ["ip -br addr", "sudo iptables -S FORWARD | head -n 20"],
+                       "web01": ["systemctl --no-pager --type=service --state=running | grep -iE 'tomcat|shop|ssh'", "ss -lnt"],
+                       "db01": ["systemctl status mysql --no-pager | head -n 9", "ss -lnt"]},
+    "telecom-ad-rts": {"kali": ["nmap -Pn -n --open -p 25,53,80,143,445,1433,3389 fw01 DNS01"], "fw01": ["ip -br addr", "sudo iptables -t nat -S"],
+                       "DNS01": ["systemctl status named --no-pager | head -n 9", "ss -lnt"], "MAIL01": ["ss -lnt", "systemctl --no-pager --type=service --state=running | grep -iE 'postfix|dovecot'"]},
+    "identity-compromise-help-desk": {"siem": SIEM, "operator": ["nmap -Pn -n --open -p 22,80,445,3389,8080 idp lab-dc"]},
+    "edge-breach-to-ransom": {"siem": SIEM, "affiliate": ["nmap -Pn -n --open -p 22,445,3389 vpn-edge lab-dc files"], "files": ["systemctl status smbd --no-pager | head -n 9", "ls -l /srv"]},
+    "qilin-affiliate-replay": {"siem": SIEM, "affiliate": ["nmap -Pn -n --open -p 22,445,3389 vpn-edge lab-dc files"], "files": ["systemctl status smbd --no-pager | head -n 9", "ls -l /srv"]},
+    "basic-ad": {"kali": ["nmap -Pn -n --open -p 53,88,135,389,445,3389,5985 DC01"]},
+    "wifi-lab": {"ap-target": ["systemctl --no-pager --type=service --state=running | grep -iE 'hostapd|dnsmasq|portal|wazuh'", "ip -br addr | head -n 8"],
+                 "radius": ["systemctl status freeradius --no-pager | head -n 9"], "siem": SIEM},
+    "the-beacon": {"victim": ["hostnamectl | head -n 8", "systemctl list-timers --no-pager | head -n 8", "ip -br addr"]},
+}
+
+
+def pages(slug: str, nodes: dict) -> list[dict]:
+    if slug == "red-team-range":
+        return [{"name": "web-shop", "url": f"http://{nodes['fw01'].ip}/"}]
+    if slug == "telecom-ad-rts":
+        return [{"name": "portal", "url": f"http://{nodes['fw01'].ip}/"}]
+    if slug == "identity-compromise-help-desk":
+        base = f"http://{nodes['idp'].ip}:8080"
+        login = {"url": f"{base}/admin/master/console/", "user": "admin", "password": nodes["idp"].credentials.password}
+        return [{"name": "staff-portal", "url": f"{base}/realms/labforge/account"},
+                {"name": "keycloak-users", "url": f"{base}/admin/master/console/#/labforge/users", "login": login}]
+    if slug == "wifi-lab":
+        return [{"name": "guest-portal", "url": f"http://{nodes['ap-target'].ip}/"}]
+    if slug == "dfir-lab":
+        login = {"url": f"{SPLUNK}/account/login", "user": "admin", "password": nodes["splunk01"].credentials.password}
+        def search(q: str) -> str:
+            return f"{SPLUNK}/app/search/search?q=search%20{q.replace(' ', '%20').replace('|', '%7C').replace('=', '%3D')}&earliest=-24h&latest=now"
+        return [{"name": "splunk-sysmon", "url": search(SYSMON), "login": login, "wait": 20000},
+                {"name": "splunk-by-event", "url": search(f"{SYSMON} | stats count by EventCode"), "login": login, "wait": 20000}]
+    return []
+
+
+def desktop(slug: str, host: str, ip: str, login: str, password: str) -> None:
+    """Log in to a Windows machine over Remote Desktop and photograph what is on its screen."""
+    show = {**os.environ, "DISPLAY": ":77"}
+
+    def x(*argv: str) -> None:
+        subprocess.run(argv, env=show, check=False, capture_output=True, timeout=60)
+
+    def picture(name: str) -> None:
+        x("import", "-window", "root", str(OUT / f"{slug}-{host.lower()}-{name}.png"))
+
+    screen = subprocess.Popen(["Xvfb", ":77", "-screen", "0", "1440x860x24"], stderr=subprocess.DEVNULL)
+    time.sleep(2)
+    log = (OUT / f"{slug}-{host.lower()}-rdp.log").open("w")
+    client = subprocess.Popen(["xfreerdp", f"/v:{ip}", f"/u:{login}", f"/p:{password}", "/cert:ignore", "/size:1440x860", "/bpp:32", "-decorations",
+                               "/timeout:60000"], env=show, stdout=log, stderr=log, stdin=subprocess.DEVNULL)
+    try:
+        time.sleep(100)  # the first login makes a profile, and Server Manager needs a while to fill in
+        x("xdotool", "mousemove", "1100", "700")
+        picture("desktop")
+        for name, program in PROGRAMS.get(host, []):
+            x("xdotool", "key", "super+r")
+            time.sleep(4)
+            x("xdotool", "type", "--delay", "60", program)
+            x("xdotool", "key", "Return")
+            time.sleep(35)
+            x("xdotool", "key", "super+Up")
+            time.sleep(3)
+            if program == "dsa.msc":
+                for keys in (["type", "labforge"], ["key", "Right"], ["type", "Users"]):
+                    x("xdotool", *keys)
+                    time.sleep(4)
+            picture(name)
+        print(f"{host} desktop: Remote Desktop {'open' if client.poll() is None else f'ended with {client.returncode}'}", flush=True)
+    finally:
+        client.kill()
+        screen.kill()
+        log.close()
+
+
+def take(slug: str, nodes: dict, *, linux: dict, windows: dict[str, str], attacker: str = "") -> None:
+    """``linux``: the LinuxGuest of each machine. ``windows``: the address of each Windows machine."""
+    try:
+        OUT.mkdir(exist_ok=True)
+        print(sh("sudo", "apt-get", "install", "-y", "-qq", "ttyd", "freerdp2-x11", "xvfb", "xdotool", "imagemagick").stderr[-400:])
+        print(sh("npm", "install", "--no-audit", "--no-fund", cwd="scripts/e2e").stderr[-400:])
+        jobs = pages(slug, nodes)
+        for host, commands in TYPED.get(slug, {}).items():
+            if host == attacker:
+                argv = ["docker", "exec", "-it", "-e", f"PS1=\\u@{host}:\\w# ", KALI, "bash", "--norc"]
+            else:
+                argv = ["ssh", "-t", "-i", str(linux[host].key), "-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null",
+                        "-o", "LogLevel=ERROR", f"vagrant@{linux[host].ip}"]
+            jobs.append({"kind": "terminal", "host": host, "name": host.lower(), "commands": commands, "argv": argv, "wait": 9})
+        listed = OUT / "jobs.json"
+        listed.write_text(json.dumps(jobs))
+        done = sh("node", "scripts/ci/lab_screens.js", slug, str(OUT), str(listed), timeout=1200)
+        listed.unlink()
+        print(done.stdout[-4000:], done.stderr[-1500:], flush=True)
+        for host, ip in windows.items():
+            who = nodes[host].credentials
+            login = who.username if host == "ENDPOINT01" else "Administrator" if host == "MSSQL01" else who.username
+            desktop(slug, host, ip, login, who.password)
+    except Exception as why:  # a missing picture is worth a line, not a failed lab
+        print(f"pictures: {why!r}", flush=True)

@@ -24,6 +24,7 @@ from pathlib import Path
 from follow_along import follow
 from lab_records import Records
 from linux_guest import LinuxGuest
+from vm_pictures import take
 from windows_guest import Guest, as_the_app, kali, make_network, play, sh
 
 from labforge_core.packs.render import parse_verify_output
@@ -179,6 +180,7 @@ def main() -> int:
         h: (nodes[dc].credentials.username, nodes[dc].credentials.password) for h in [dc, *joined] if h not in absent}
     records.everything(on, linux=[*linux, attacker], dc=dc, asks=attacker, windows=reached)
     follow(args.slug, on, records, {h: c.ip for h, c in nodes.items()})
+    take(args.slug, nodes, linux=linux, windows={h: g.ip for h, g in (windows or {dc: guest}).items()}, attacker=attacker)
 
     if "stop" in exercise["break"]:
         ({**linux, **windows})[exercise["break"]["stop"]].stop()

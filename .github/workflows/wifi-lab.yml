@@ -43,3 +43,9 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq qemu-system-x86 qemu-utils cloud-image-utils
           python -u scripts/ci/wifi_lab_test.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: wifi-lab-screens
+          path: lab-screens
+          if-no-files-found: ignore

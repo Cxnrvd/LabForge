@@ -20,6 +20,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from linux_guest import LinuxGuest
+from vm_pictures import take
 from windows_guest import kali, make_network, play
 
 from labforge_core.packs.render import parse_verify_output
@@ -143,6 +144,7 @@ echo "driver built for $KVER"
     failed = prove()
     exercise = json.loads((REPO / "scripts" / "e2e" / "steps" / "wifi-lab.json").read_text())
     failed += play(exercise["steps"], on)
+    take("wifi-lab", nodes, linux=vms, windows={}, attacker=KALI)
 
     # Every scenario button, through LabForge's own code, each with a client that joins.
     workspace = WORK / "workspace"

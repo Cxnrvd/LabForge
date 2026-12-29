@@ -19,6 +19,7 @@ from pathlib import Path
 
 from follow_along import follow
 from lab_records import Records
+from vm_pictures import take
 from windows_guest import Guest, as_the_app, kali, make_network
 
 from labforge_core.packs.render import parse_verify_output
@@ -98,6 +99,7 @@ def main() -> int:
         print("ok  " if good else "FAIL", step["title"], "" if good else (out.stdout + out.stderr)[-1500:])
     records.everything(lambda _, script: kali(script), linux=["kali"], windows={"DC01": ("Administrator", password)}, dc="DC01", asks="kali")
     follow(SLUG, lambda _, script: kali(script), records, {"DC01": ip})
+    take(SLUG, nodes, linux={}, windows={"DC01": ip}, attacker="kali")
     admin = kali(f"nxc smb {ip} -d labforge.local -u it-admin -p Football1")
     good = "Pwn3d" in admin.stdout
     print("ok  " if good else "FAIL", "it-admin is a domain administrator", admin.stdout)

@@ -16,6 +16,7 @@ import sys
 import time
 from pathlib import Path
 
+from vm_pictures import take
 from windows_guest import KALI, Guest, address, as_the_app, kali, make_network, play, sh
 
 from labforge_core.packs.render import parse_verify_output
@@ -77,6 +78,7 @@ def main() -> int:
 
     exercise = json.loads((REPO / "scripts" / "e2e" / "steps" / f"{SLUG}.json").read_text())
     failed += play(exercise["steps"], on)
+    take(SLUG, nodes, linux={}, windows={"ENDPOINT01": guest.ip}, attacker="kali")
 
     broken = on(exercise["break"]["on_node"], exercise["break"]["command"])
     noticed = prove()

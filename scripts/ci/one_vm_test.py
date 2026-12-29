@@ -12,6 +12,7 @@ import time
 from pathlib import Path
 
 from linux_guest import LinuxGuest
+from vm_pictures import take
 from windows_guest import NET, as_the_app, play, sh
 
 from labforge_core.packs.render import parse_verify_output
@@ -48,6 +49,7 @@ def main(slug: str) -> int:
     failed += prove()
     exercise = json.loads((REPO / "scripts" / "e2e" / "steps" / f"{slug}.json").read_text())
     failed += play(exercise["steps"], on)
+    take(slug, {host: conf}, linux={host: vm}, windows={})
     broken = vm.run(exercise["break"]["command"]).returncode
     time.sleep(2)
     noticed = prove()

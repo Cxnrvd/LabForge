@@ -5,6 +5,7 @@
  * and a real terminal (ttyd) inside the machines that have no web page. Read only, apart from logins.
  *
  *   node scripts/ci/lab_screens.js <template-id> <output folder>
+ *   node scripts/ci/lab_screens.js <template-id> <output folder> <jobs.json>   (virtual machines, from vm_pictures.py)
  *
  * A picture that fails is reported and skipped. Exits 1 if any did. No passwords in the pictures.
  */
@@ -14,7 +15,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { chromium } = require("../e2e/node_modules/playwright-core");
 
-const [slug, out] = process.argv.slice(2);
+const [slug, out, jobs] = process.argv.slice(2);
 const REPO = path.resolve(__dirname, "..", "..");
 const template = JSON.parse(fs.readFileSync(path.join(REPO, "packages", "schema", "templates", `${slug}.json`), "utf8"));
 const password = (host) => template.nodes.find((n) => n.config.hostname === host).config.credentials.password;
@@ -49,12 +50,12 @@ async function attempt(name, run) {
 
 // ---- a real terminal inside a machine ----
 let nextPort = 7700;
-async function terminal(host, name, commands, { height = 620, wait = 4, shell = "bash --norc" } = {}) {
+async function terminal(host, name, commands, { height = 620, wait = 4, shell = "bash --norc", argv = null } = {}) {
   await attempt(name, async () => {
     const port = nextPort++;
     const tty = spawn("ttyd", ["-W", "-p", String(port), "-t", "fontSize=17", "-t", "rendererType=dom", "-t", "disableLeaveAlert=true",
       "-t", 'theme={"background":"#0c0c0c","foreground":"#d4d4d4"}',
-      "docker", "exec", "-it", "-e", `PS1=\\u@${host}:\\w# `, "-e", "TERM=xterm-256color", container(host), ...shell.split(" ")], { stdio: "ignore" });
+      ...(argv || ["docker", "exec", "-it", "-e", `PS1=\\u@${host}:\\w# `, "-e", "TERM=xterm-256color", container(host), ...shell.split(" ")])], { stdio: "ignore" });
     try {
       await new Promise((r) => setTimeout(r, 1500));
       const page = await newPage({ width: 1240, height });
@@ -84,6 +85,32 @@ async function web(host, port, name, pathname = "/", { wait = 5, before = null, 
     await shot(page, name);
     await page.context().close();
   });
+}
+
+// A page of a virtual machine, at its own address. "login" fills in the form that the page shows.
+async function page_(job) {
+  await attempt(job.name, async () => {
+    const page = await newPage(job.viewport);
+    await page.goto(job.login ? job.login.url : job.url, { waitUntil: "load" });
+    if (job.login) {
+      await page.waitForSelector('input[type="password"]');
+      await page.locator('input[name="username"]').fill(job.login.user);
+      await page.locator('input[type="password"]').fill(job.login.password);
+      await page.keyboard.press("Enter");
+      await page.waitForTimeout(12000);
+      await page.goto(job.url, { waitUntil: "load" });
+    }
+    await page.waitForTimeout(job.wait || 8000);
+    await shot(page, job.name);
+    await page.context().close();
+  });
+}
+
+async function fromJobs(list) {
+  for (const job of list) {
+    if (job.kind === "terminal") await terminal(job.host, job.name, job.commands, job);
+    else await page_(job);
+  }
 }
 
 async function wazuh(views) {
@@ -315,7 +342,7 @@ const LABS = {
 (async () => {
   fs.mkdirSync(out, { recursive: true });
   browser = await chromium.launch({ channel: "chrome", args: ["--no-sandbox"] });
-  await LABS[slug]();
+  await (jobs ? fromJobs(JSON.parse(fs.readFileSync(jobs, "utf8"))) : LABS[slug]());
   await browser.close();
   console.log(failed.length ? `not taken: ${failed.join(", ")}` : "all pictures taken");
   process.exit(failed.length ? 1 : 0);

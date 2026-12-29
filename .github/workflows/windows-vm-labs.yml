@@ -23,6 +23,7 @@ on:
       - "scripts/ci/*guest*.py"
       - "scripts/ci/vm_lab_test.py"
       - "scripts/ci/one_vm_test.py"
+      - "scripts/ci/vm_pictures.py"
       - "scripts/ci/follow_along.py"
       - "scripts/ci/lab_records.py"
       - "packages/schema/templates/the-beacon.json"
@@ -99,6 +100,12 @@ jobs:
         with:
           name: ${{ matrix.test }}-pictures
           path: ci-pictures
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ${{ matrix.test }}-screens
+          path: lab-screens
           if-no-files-found: ignore
       # What the lab looks like from the inside, for its documentation.
       - uses: actions/upload-artifact@v4
