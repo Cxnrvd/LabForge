@@ -262,7 +262,7 @@ async function windowsConsole(host, url = `http://127.0.0.1:${hostPort(host, 800
     await page.waitForTimeout(8000);
     await page.locator("canvas").first().click();
     await page.keyboard.press("Meta+r");
-    await page.waitForTimeout(3000);
+    await page.waitForTimeout(10000);
     await page.keyboard.type("powershell -noexit get-winevent -logname microsoft-windows-sysmon/operational -maxevents 25", { delay: 60 });
     await page.keyboard.press("Enter");
     await page.waitForTimeout(12000);
@@ -382,11 +382,13 @@ async function velociraptorHunt() {
     const id = (inside(`cd /velociraptor && ./velociraptor --api_config /tmp/api.yaml query --format json "${q}"`).match(/H\.[A-Z0-9]+/) || [])[0];
     await wait(60);
     const page = await newPage({ width: 1440, height: 980 }, { httpCredentials: { username: "admin", password: password("velociraptor-server") } });
-    const base = `https://127.0.0.1:${hostPort("velociraptor-server", 8889)}/app/index.html#`;
+    const base = `https://127.0.0.1:${hostPort("velociraptor-server", 8889)}/app/index.html?org_id=root`;
+    await page.goto(base, { waitUntil: "load" });
+    await page.waitForTimeout(15000);
     for (const [name, where] of [["velociraptor-machines", "/search/all"], ["velociraptor-hunt", `/hunts/${id}/overview`], ["velociraptor-results", `/hunts/${id}/notebook`]]) {
       await attempt(name, async () => {
-        await page.goto(base + where, { waitUntil: "load" });
-        await page.waitForTimeout(9000);
+        await page.evaluate((h) => { location.hash = h; }, where); // a full load ends on the welcome page
+        await page.waitForTimeout(12000);
         await shot(page, name);
       });
     }
@@ -397,9 +399,7 @@ async function velociraptorHunt() {
 async function phishingMail() {
   await attempt("mail", async () => {
     const API = "http://127.0.0.1:8000";
-    const all = await (await fetch(`${API}/labs`)).json();
-    const lab = (all.labs || all.items || all).find((l) => l.status === "running");
-    const r = await fetch(`${API}/labs/${lab.id}/scenario/start`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ scenario: "phishing-delivery", seed: 7 }) });
+    const r = await fetch(`${API}/labs/1/scenario/start`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ scenario: "phishing-delivery", seed: 7 }) });
     console.log(`scenario: ${r.status} ${(await r.text()).slice(0, 300)}`);
     await wait(75);
     const page = await newPage();

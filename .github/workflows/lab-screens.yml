@@ -24,7 +24,8 @@ jobs:
       fail-fast: false
       matrix:
         slug:
-          - splunk-walkthrough-lab
+          - hunt-and-mail
+          - ransomware-intrusion-lab
     steps:
       - uses: actions/checkout@v4
 
