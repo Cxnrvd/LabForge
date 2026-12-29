@@ -24,7 +24,10 @@ jobs:
       fail-fast: false
       matrix:
         slug:
-          - smart-factory
+          - operation
+          - hunt-and-mail
+          - splunk-walkthrough-lab
+          - ransomware-intrusion-lab
     steps:
       - uses: actions/checkout@v4
 
@@ -100,7 +103,6 @@ jobs:
 
   tour:
     name: app tour
-    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 200
     steps:

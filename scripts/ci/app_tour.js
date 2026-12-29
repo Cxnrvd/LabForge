@@ -15,7 +15,7 @@ const { chromium } = require("../e2e/node_modules/playwright-core");
 const [slug, out] = process.argv.slice(2);
 const REPO = path.resolve(__dirname, "..", "..");
 const APP = "http://localhost:3000";
-const API = "http://127.0.0.1:8000";
+const API = "http://127.0.0.1:8000/api/v1";
 const STOPPED = "virt-host";
 const template = JSON.parse(fs.readFileSync(path.join(REPO, "packages", "schema", "templates", `${slug}.json`), "utf8"));
 

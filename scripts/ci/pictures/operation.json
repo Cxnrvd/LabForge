@@ -22,7 +22,7 @@
         "hostname": "caldera",
         "cves": [],
         "roles": [
-          "caldera"
+          "caldera-lite"
         ],
         "memory_mb": 2048,
         "cpus": 1,

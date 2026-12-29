@@ -216,7 +216,7 @@ async function splunkSearch(page, url) {
     await page.goto(url, { waitUntil: "load" });
     await page.waitForTimeout(12000);
     let closed = false;
-    for (const label of [/^Got it/, /^Skip( tour)?$/, /^Close$/]) {
+    for (const label of [/^Got it/, /^Skip( tour)?$/]) {
       const b = page.getByText(label).locator("visible=true");
       if (await b.count()) closed = await b.first().click({ timeout: 3000 }).then(() => true, () => closed);
     }
@@ -261,8 +261,13 @@ async function windowsConsole(host, url = `http://127.0.0.1:${hostPort(host, 800
     await page.goto(url, { waitUntil: "load" });
     await page.waitForTimeout(8000);
     await page.locator("canvas").first().click();
-    await page.keyboard.press("Meta+r");
-    await page.waitForTimeout(10000);
+    // Slowly: when the keys come too fast, Windows can miss that its own key was let go.
+    await page.keyboard.down("Meta");
+    await page.waitForTimeout(400);
+    await page.keyboard.press("r", { delay: 200 });
+    await page.waitForTimeout(400);
+    await page.keyboard.up("Meta");
+    await page.waitForTimeout(8000);
     await page.keyboard.type("powershell -noexit get-winevent -logname microsoft-windows-sysmon/operational -maxevents 25", { delay: 60 });
     await page.keyboard.press("Enter");
     await page.waitForTimeout(12000);
@@ -307,8 +312,14 @@ async function wireshark(pcap, filter) {
 // A Caldera operation with the built-in Discovery adversary: read-only commands on three machines.
 async function calderaOperation() {
   await attempt("caldera", async () => {
+    // The small Caldera leaves out the plugin with the ready-made attack steps. It is on the disk, so turn it on.
+    docker("exec", container("caldera"), "python3", "-c",
+      "import yaml\nfor f in ('conf/default.yml','conf/local.yml'):\n c=yaml.safe_load(open(f)); c['plugins']=sorted(set(c['plugins'])|{'stockpile'}); yaml.safe_dump(c,open(f,'w'))");
+    docker("restart", container("caldera"));
+    await wait(60);
+    console.log(docker("logs", "--tail", "15", container("caldera")));
     const conf = JSON.parse(docker("exec", container("caldera"), "python3", "-c",
-      "import yaml,json,glob;c=yaml.safe_load(open([f for f in ['/usr/src/app/conf/local.yml','/opt/caldera/conf/local.yml'] if glob.glob(f)][0]));print(json.dumps({'key':c['api_key_red'],'red':c['users']['red']['red']}))"));
+      "import yaml,json;c=yaml.safe_load(open('conf/local.yml'));print(json.dumps({'key':c['api_key_red'],'red':c['users']['red']['red']}))"));
     const port = hostPort("caldera", 8888);
     const base = `http://localhost:${port}`;
     console.log(`Caldera on port ${port}`);
@@ -400,7 +411,7 @@ async function velociraptorHunt() {
 // The app's own phishing scenario, read by the person who got the mail.
 async function phishingMail() {
   await attempt("mail", async () => {
-    const API = "http://127.0.0.1:8000";
+    const API = "http://127.0.0.1:8000/api/v1";
     const r = await fetch(`${API}/labs/1/scenario/start`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ scenario: "phishing-delivery", seed: 7 }) });
     console.log(`scenario: ${r.status} ${(await r.text()).slice(0, 300)}`);
     await wait(75);
