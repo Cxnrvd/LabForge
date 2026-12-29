@@ -208,13 +208,23 @@ class Guest:
             made = sh("docker", "cp", f"{self.name}:/tmp/screen.png", str(to))
         print(f"{self.name} screen: {to if made.returncode == 0 else 'no picture ' + (made.stderr or made.stdout).strip()[:300]}", flush=True)
 
+    def open_file_sharing(self) -> None:
+        if not self.shares_files:
+            # Refused until the container has set up its network.
+            opened = sh("docker", "exec", self.name, "bash", "-c", OPEN_FILE_SHARING)
+            self.shares_files = opened.returncode == 0
+            print(f"{self.name} file sharing from outside: {'open' if self.shares_files else opened.stderr.strip()}", flush=True)
+
     def wait(self, minutes: int, done: str, marker: str = "") -> bool:
         """Wait until the file ``done`` exists in the guest and contains ``marker``."""
         start = time.monotonic()
         end, rounds, answer = start + minutes * 60, 0, ""
         while time.monotonic() < end:
             if (self.shared / done).exists() and marker in text(self.shared / done):
-                return True
+                # The guest can be done before the first round here, and the other machines need its files.
+                self.open_file_sharing()
+                if self.shares_files:
+                    return True
             time.sleep(60)
             state = sh("docker", "inspect", "-f", "{{.State.Status}}, exit {{.State.ExitCode}}, out of memory: {{.State.OOMKilled}}", self.name)
             if state.returncode == 0 and state.stdout.startswith(("exited", "dead")):
@@ -222,11 +232,7 @@ class Guest:
                 print(f"{self.name} stopped by itself: {state.stdout.strip()}\n{(said.stdout + said.stderr)[-5000:]}", flush=True)
                 print(sh("free", "-m").stdout + sh("df", "-h", "/", "/mnt").stdout, flush=True)
                 return False
-            if not self.shares_files:
-                # Refused until the container has set up its network.
-                opened = sh("docker", "exec", self.name, "bash", "-c", OPEN_FILE_SHARING)
-                self.shares_files = opened.returncode == 0
-                print(f"{self.name} file sharing from outside: {'open' if self.shares_files else opened.stderr.strip()}", flush=True)
+            self.open_file_sharing()
             # Not every guest can write to the shared folder, so ask the guest over SMB as well.
             for name in ("provision.log", "ad-stage2.log", "ad-ready.flag", "ca-stage2.log", "net.log"):
                 # From the runner itself: a lab may keep Kali away from its Windows machines.
