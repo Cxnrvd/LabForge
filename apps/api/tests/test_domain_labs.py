@@ -190,6 +190,40 @@ def test_wazuh_password_is_found_in_any_folder(tmp_path):
     assert (tmp_path / "password").read_text() == "a+B*c.1\n"
 
 
+@pytest.mark.skipif(not shutil.which("bash") or os.name == "nt", reason="needs bash")
+def test_wazuh_installer_outlasts_a_slow_indexer_and_a_half_done_install(tmp_path):
+    script = role_installers.LINUX_INSTALLERS["wazuh-manager"].script
+    part = script[script.index("# Wazuh gives its indexer"):script.index("# The installer generates a random")]
+    tool = "/usr/share/wazuh-indexer/plugins/opensearch-security/tools/securityadmin.sh"
+    real = tmp_path / "securityadmin.sh"
+    # Fails as often as the file `slow` says, then works.
+    real.write_text('#!/bin/bash\nn=$(cat slow); echo "$*" >> calls\n[ "$n" = 0 ] || { echo $((n-1)) > slow; exit 255; }\n')
+    real.chmod(0o755)
+    wrapper = tmp_path / "labforge-securityadmin"
+    # The wrapper keeps the real tool's path, the installer must lose it.
+    head, tail = part.split("chmod 755", 1)
+    part = head.replace(tool, str(real)) + "chmod 755" + tail
+    for old, here in (("/usr/local/sbin/labforge-securityadmin", wrapper), ("/var/ossec/etc", tmp_path / "ossec"),
+                      ("/var/lib/labforge-wazuh-installing", tmp_path / "halfway"),
+                      ("/var/log/wazuh-install.log", tmp_path / "log"), ("sleep 20", "sleep 0")):
+        part = part.replace(old, str(here))
+
+    def run(slow):
+        (tmp_path / "slow").write_text(f"{slow}\n")
+        (tmp_path / "log").write_text("ERROR: Could not load the changes.\n")
+        (tmp_path / "wazuh-install.sh").write_text(
+            f'echo "$*" >> runs\nmkdir -p ossec\neval "X=1 {tool} -t internalusers"\n[ "${{PIPESTATUS[0]}}" = 0 ] || exit 1\n')
+        return subprocess.run(["bash", "-euo", "pipefail", "-c", part], cwd=tmp_path, capture_output=True, text=True)
+
+    assert run(9).returncode == 1  # never answers: still a failure
+    assert (tmp_path / "halfway").exists()
+    assert run(2).returncode == 0  # installed anew, and the third try works
+    assert not (tmp_path / "halfway").exists()
+    assert run(9).returncode == 0  # already done: left alone
+    assert (tmp_path / "runs").read_text() == "-a -i\n-a -i -o\n"
+    assert (tmp_path / "calls").read_text() == "-t internalusers\n" * 8
+
+
 def test_domain_controller_asks_again_when_windows_wants_a_restart_first():
     dc = _scripts()["provision_dc01.ps1"]
     stage2 = dc[dc.index("$stage2 = @'"):dc.index("\n'@")]

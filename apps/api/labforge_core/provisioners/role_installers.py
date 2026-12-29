@@ -282,9 +282,26 @@ systemctl restart wazuh-agent || true
         _APT_PREAMBLE + r"""
 apt-get install -y curl
 curl -fsSO https://packages.wazuh.com/4.9/wazuh-install.sh
-# A second run on the same machine would stop at "already installed".
-if [ ! -d /var/ossec/etc ]; then
-  bash ./wazuh-install.sh -a -i || { grep -v 'Reading database' /var/log/wazuh-install.log | tail -n 40; echo "--- what went wrong"; grep -E 'ERROR|WARNING|^E: |rror:' /var/log/wazuh-install.log | tail -n 8; echo "ERROR: the Wazuh installer failed"; exit 1; }
+# Wazuh gives its indexer 10 seconds to load the new passwords, and its installer stops at the first timeout.
+# A busy computer needs longer, so that step is tried again.
+cat > /usr/local/sbin/labforge-securityadmin <<'EOF'
+#!/bin/bash
+for attempt in 1 2 3 4 5; do
+  /usr/share/wazuh-indexer/plugins/opensearch-security/tools/securityadmin.sh "$@" && exit 0
+  [ "$attempt" = 5 ] || { echo "[wazuh-manager] the indexer did not take the change, trying again"; sleep 20; }
+done
+exit 1
+EOF
+chmod 755 /usr/local/sbin/labforge-securityadmin
+sed -i 's#/usr/share/wazuh-indexer/plugins/opensearch-security/tools/securityadmin\.sh#/usr/local/sbin/labforge-securityadmin#g' wazuh-install.sh
+# A second run on the same machine would stop at "already installed". One that stopped halfway is installed anew.
+HALFWAY=/var/lib/labforge-wazuh-installing
+if [ ! -d /var/ossec/etc ] || [ -e "$HALFWAY" ]; then
+  AGAIN=
+  if [ -e "$HALFWAY" ]; then AGAIN=-o; fi
+  touch "$HALFWAY"
+  bash ./wazuh-install.sh -a -i $AGAIN || { grep -v 'Reading database' /var/log/wazuh-install.log | tail -n 40; echo "--- what went wrong"; grep -E 'ERROR|WARNING|^E: |rror:' /var/log/wazuh-install.log | tail -n 8; echo "ERROR: the Wazuh installer failed"; exit 1; }
+  rm -f "$HALFWAY"
 fi
 
 # The installer generates a random dashboard admin password and only ever
