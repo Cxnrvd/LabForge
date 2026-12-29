@@ -12,7 +12,7 @@ import subprocess
 import time
 from pathlib import Path
 
-from windows_guest import KALI, sh
+from windows_guest import KALI, kali, sh
 
 OUT = Path("lab-screens")
 SPLUNK = "http://127.0.0.1:8000/en-US"
@@ -29,7 +29,7 @@ PROGRAMS = {
     "CA01": [("authority", "certsrv.msc")], "MSSQL01": [("services", "services.msc")],
 }
 TYPED = {
-    "red-team-range": {"kali": ["nmap -Pn -n --open -p 22,80,445,3306,3389,8080 fw01"], "fw01": ["ip -br addr", "sudo iptables -S FORWARD | head -n 20"],
+    "red-team-range": {"kali": ["nmap -Pn -n --open -p 22,80,445,3306,3389,8080 fw01"], "fw01": ["ip -br addr", "sudo iptables -L FORWARD -v -n | head -n 24"],
                        "web01": ["systemctl --no-pager --type=service --state=running | grep -iE 'tomcat|shop|ssh'", "ss -lnt"],
                        "db01": ["systemctl status mysql --no-pager | head -n 9", "ss -lnt"]},
     "telecom-ad-rts": {"kali": ["nmap -Pn -n --open -p 25,53,80,143,445,1433,3389 fw01 DNS01"], "fw01": ["ip -br addr", "sudo iptables -t nat -S"],
@@ -65,8 +65,18 @@ def pages(slug: str, nodes: dict) -> list[dict]:
     return []
 
 
-def desktop(slug: str, host: str, ip: str, login: str, password: str) -> None:
-    """Log in to a Windows machine over Remote Desktop and photograph what is on its screen."""
+def finance_share(nodes: dict, *, note: bool) -> list[tuple[str, str]]:
+    """What to open on the domain controller of edge-breach-to-ransom to see the finance files."""
+    files = nodes["files"]
+    share = f"\\\\{files.ip}\\finance"
+    opened = [("", f"cmd /c net use {share} {files.credentials.password} /user:{files.credentials.username}"), ("", f"explorer {share}")]
+    return [*opened, ("ransom-note", f"notepad {share}\\README-RECOVER.txt")] if note else [*opened[:1], ("share-before", opened[1][1])]
+
+
+def desktop(slug: str, host: str, ip: str, login: str, password: str, programs: list[tuple[str, str]] | None = None) -> None:
+    """Log in to a Windows machine over Remote Desktop and photograph what is on its screen.
+
+    ``programs``: what to open there, in its normal window. One without a name is opened and not photographed."""
     show = {**os.environ, "DISPLAY": ":77"}
 
     def x(*argv: str) -> None:
@@ -84,6 +94,14 @@ def desktop(slug: str, host: str, ip: str, login: str, password: str) -> None:
         time.sleep(100)  # the first login makes a profile, and Server Manager needs a while to fill in
         x("xdotool", "mousemove", "1100", "700")
         picture("desktop")
+        for name, program in programs or []:
+            x("xdotool", "key", "super+r")
+            time.sleep(4)
+            x("xdotool", "key", "ctrl+a")
+            x("xdotool", "type", "--delay", "60", program)
+            x("xdotool", "key", "Return")
+            time.sleep(20)
+            picture(name) if name else None
         for name, program in PROGRAMS.get(host, []):
             x("xdotool", "key", "super+r")
             time.sleep(4)
@@ -104,17 +122,42 @@ def desktop(slug: str, host: str, ip: str, login: str, password: str) -> None:
         log.close()
 
 
+def tools(windows: bool) -> None:
+    """Install what the pictures need. Safe to call twice."""
+    OUT.mkdir(exist_ok=True)
+    # Newer Ubuntu releases only have version 3 of the Remote Desktop program.
+    # Freeing the disk of the runner removes Chrome.
+    if not Path("/opt/google/chrome/chrome").exists():
+        deb = "https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb"
+        print(sh("bash", "-c", f"curl -fsSL --retry 3 -o /tmp/chrome.deb {deb} && sudo apt-get install -y -qq /tmp/chrome.deb").stderr[-400:])
+    for names in (["ttyd", "xvfb", "xdotool", "imagemagick"], ["freerdp3-x11"] if windows else []):
+        print(sh("sudo", "apt-get", "install", "-y", "-qq", *names).stderr[-400:]) if names else None
+
+
+def before(slug: str, nodes: dict, windows: dict[str, str]) -> None:
+    """The finance files before the attack."""
+    if slug != "edge-breach-to-ransom":
+        return
+    try:
+        tools(windows=True)
+        who = nodes["lab-dc"].credentials
+        desktop(slug, "lab-dc", windows["lab-dc"], who.username, who.password, finance_share(nodes, note=False))
+    except Exception as why:
+        print(f"pictures: {why!r}", flush=True)
+
+
+def collect_domain(nodes: dict) -> None:
+    """Read the domain with BloodHound's collector. A later job of the workflow draws the map."""
+    who, dc = nodes["DC01"].credentials, nodes["DC01"].ip
+    done = kali(f"nxc ldap {dc} -d labforge.local -u '{who.username}' -p '{who.password}' --bloodhound -c All --dns-server {dc} | tail -n 8; "
+                "cp $(ls -t $(find / -name '*bloodhound.zip' -not -path '/proc/*' 2>/dev/null) | head -n 1) /tmp/domain.zip", timeout=600)
+    print(done.stdout[-1200:], done.stderr[-600:], sh("docker", "cp", f"{KALI}:/tmp/domain.zip", str(OUT / "domain.zip")).stderr, flush=True)
+
+
 def take(slug: str, nodes: dict, *, linux: dict, windows: dict[str, str], attacker: str = "") -> None:
     """``linux``: the LinuxGuest of each machine. ``windows``: the address of each Windows machine."""
     try:
-        OUT.mkdir(exist_ok=True)
-        # Newer Ubuntu releases only have version 3 of the Remote Desktop program.
-        # Freeing the disk of the runner removes Chrome.
-        if not Path("/opt/google/chrome/chrome").exists():
-            deb = "https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb"
-            print(sh("bash", "-c", f"curl -fsSL --retry 3 -o /tmp/chrome.deb {deb} && sudo apt-get install -y -qq /tmp/chrome.deb").stderr[-400:])
-        for tools in (["ttyd", "xvfb", "xdotool", "imagemagick"], ["freerdp3-x11"] if windows else []):
-            print(sh("sudo", "apt-get", "install", "-y", "-qq", *tools).stderr[-400:]) if tools else None
+        tools(windows=bool(windows))
         print(sh("npm", "install", "--no-audit", "--no-fund", cwd="scripts/e2e").stderr[-400:])
         jobs = pages(slug, nodes)
         for host, commands in TYPED.get(slug, {}).items():
@@ -124,6 +167,12 @@ def take(slug: str, nodes: dict, *, linux: dict, windows: dict[str, str], attack
                 argv = ["ssh", "-t", "-i", str(linux[host].key), "-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null",
                         "-o", "LogLevel=ERROR", f"vagrant@{linux[host].ip}"]
             jobs.append({"kind": "terminal", "host": host, "name": host.lower(), "commands": commands, "argv": argv, "wait": 9})
+        if slug == "wifi-lab":  # what Kali's radio hears. In this test it is a simulated one, on the first virtual machine.
+            ap = linux["ap-target"]
+            scan = "iw dev $(iw dev | awk '$1==\"Interface\"{print $2; exit}') scan | grep -E 'SSID|freq|signal|Group cipher|suites'"
+            jobs.append({"kind": "terminal", "host": "air", "name": "air", "commands": [scan], "wait": 12, "argv": [
+                "ssh", "-t", "-i", str(ap.key), "-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null", "-o", "LogLevel=ERROR",
+                f"vagrant@{ap.ip}", "sudo ip netns exec station env PS1='# ' bash --norc"]})
         if "ENDPOINT01" in windows:  # its own user is logged in there, and Remote Desktop would log that one off
             jobs.append({"kind": "console", "host": "ENDPOINT01", "url": f"http://{windows['ENDPOINT01']}:8006/"})
         listed = OUT / "jobs.json"
@@ -134,6 +183,8 @@ def take(slug: str, nodes: dict, *, linux: dict, windows: dict[str, str], attack
         for host, ip in windows.items() if slug not in WITHOUT_DESKTOPS else []:
             who = nodes[host].credentials
             login = "Administrator" if host == "MSSQL01" else who.username
-            desktop(slug, host, ip, login, who.password)
+            desktop(slug, host, ip, login, who.password, finance_share(nodes, note=True) if slug == "edge-breach-to-ransom" else None)
+        if slug == "telecom-ad-rts":
+            collect_domain(nodes)
     except Exception as why:  # a missing picture is worth a line, not a failed lab
         print(f"pictures: {why!r}", flush=True)

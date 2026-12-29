@@ -114,3 +114,38 @@ jobs:
           name: ${{ matrix.test }}-records
           path: lab-records
           if-no-files-found: ignore
+
+  # The map of the telecom domain, from what the lab's Kali read in it.
+  domain-map:
+    needs: lab
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: telecom-screens
+          path: telecom
+      - name: Draw it in BloodHound
+        env:
+          BHE_DEFAULT_ADMIN_PASSWORD: ${{ github.run_id }}-Map!
+        run: |
+          curl -fsSL -o /tmp/compose.yml https://raw.githubusercontent.com/SpecterOps/BloodHound/main/examples/docker-compose/docker-compose.yml
+          export bhe_default_admin_principal_name=admin bhe_default_admin_password="$BHE_DEFAULT_ADMIN_PASSWORD" bhe_default_admin_expire_now=false
+          python3 - <<'PY'
+          import re, pathlib
+          p = pathlib.Path("/tmp/compose.yml"); s = p.read_text()
+          extra = "".join(f"\n      - {k}" for k in ("bhe_default_admin_principal_name", "bhe_default_admin_password", "bhe_default_admin_expire_now"))
+          s = re.sub(r"(\n  bloodhound:.*?\n    environment:)", lambda m: m[1] + extra, s, count=1, flags=re.S)
+          p.write_text(s); print(s)
+          PY
+          docker compose -f /tmp/compose.yml up -d
+          (cd scripts/e2e && npm install --no-audit --no-fund)
+          node scripts/ci/domain_map.js telecom/domain.zip domain-map || { docker compose -f /tmp/compose.yml logs --tail 60; exit 1; }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: domain-map-screens
+          path: domain-map
+          if-no-files-found: ignore

@@ -1,0 +1,136 @@
+{
+  "category": "Blue Team",
+  "difficulty": "beginner",
+  "id": "operation",
+  "name": "Caldera operation",
+  "description": "For the pictures: a Caldera server and three Linux machines.",
+  "network_cidr": "10.96.0.0/24",
+  "provider": "docker",
+  "version": "1.0",
+  "nodes": [
+    {
+      "id": "caldera",
+      "type": "server",
+      "label": "caldera",
+      "position": {
+        "x": 0,
+        "y": 0
+      },
+      "config": {
+        "os": "ubuntu_2204",
+        "ip": "10.96.0.10",
+        "hostname": "caldera",
+        "cves": [],
+        "roles": [
+          "caldera"
+        ],
+        "memory_mb": 2048,
+        "cpus": 1,
+        "credentials": {
+          "username": "admin",
+          "password": "LabForge!2026"
+        },
+        "vlan": null,
+        "gateway": "10.96.0.1"
+      }
+    },
+    {
+      "id": "web01",
+      "type": "server",
+      "label": "web01",
+      "position": {
+        "x": 0,
+        "y": 220
+      },
+      "config": {
+        "os": "ubuntu_2204",
+        "ip": "10.96.0.20",
+        "hostname": "web01",
+        "cves": [],
+        "roles": [
+          "ssh-victim"
+        ],
+        "memory_mb": 512,
+        "cpus": 1,
+        "credentials": {
+          "username": "svcuser",
+          "password": "LabWeak!2026"
+        },
+        "vlan": null,
+        "gateway": "10.96.0.1"
+      }
+    },
+    {
+      "id": "files01",
+      "type": "server",
+      "label": "files01",
+      "position": {
+        "x": 240,
+        "y": 220
+      },
+      "config": {
+        "os": "ubuntu_2204",
+        "ip": "10.96.0.21",
+        "hostname": "files01",
+        "cves": [],
+        "roles": [
+          "ssh-victim"
+        ],
+        "memory_mb": 512,
+        "cpus": 1,
+        "credentials": {
+          "username": "svcuser",
+          "password": "LabWeak!2026"
+        },
+        "vlan": null,
+        "gateway": "10.96.0.1"
+      }
+    },
+    {
+      "id": "desk01",
+      "type": "server",
+      "label": "desk01",
+      "position": {
+        "x": 480,
+        "y": 220
+      },
+      "config": {
+        "os": "ubuntu_2204",
+        "ip": "10.96.0.22",
+        "hostname": "desk01",
+        "cves": [],
+        "roles": [
+          "ssh-victim"
+        ],
+        "memory_mb": 512,
+        "cpus": 1,
+        "credentials": {
+          "username": "svcuser",
+          "password": "LabWeak!2026"
+        },
+        "vlan": null,
+        "gateway": "10.96.0.1"
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "caldera-web01",
+      "source": "caldera",
+      "target": "web01",
+      "rule": "allow"
+    },
+    {
+      "id": "caldera-files01",
+      "source": "caldera",
+      "target": "files01",
+      "rule": "allow"
+    },
+    {
+      "id": "caldera-desk01",
+      "source": "caldera",
+      "target": "desk01",
+      "rule": "allow"
+    }
+  ]
+}

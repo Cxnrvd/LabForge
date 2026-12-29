@@ -24,7 +24,7 @@ from pathlib import Path
 from follow_along import follow
 from lab_records import Records
 from linux_guest import LinuxGuest
-from vm_pictures import take
+from vm_pictures import before, take
 from windows_guest import Guest, as_the_app, kali, make_network, play, sh
 
 from labforge_core.packs.render import parse_verify_output
@@ -174,6 +174,7 @@ def main() -> int:
     failed = prove()
     exercise = json.loads((REPO / "scripts" / "e2e" / "steps" / f"{args.slug}.json").read_text())
     records = Records(args.slug)
+    before(args.slug, nodes, {h: g.ip for h, g in (windows or {dc: guest}).items()})
     failed += play(exercise["steps"], on, records)
     # In red-team-range Kali has no way to the domain, and the firewall that has one has no nxc.
     reached = {} if any("domain-ready" in nodes[h].roles for h in linux) else {

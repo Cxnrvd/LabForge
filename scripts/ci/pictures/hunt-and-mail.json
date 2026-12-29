@@ -1,0 +1,195 @@
+{
+  "category": "Blue Team",
+  "difficulty": "beginner",
+  "id": "hunt-and-mail",
+  "name": "Hunt and mail",
+  "description": "For the pictures: a Velociraptor server, a mail server, three Linux machines and an attacker.",
+  "network_cidr": "10.97.0.0/24",
+  "provider": "docker",
+  "version": "1.0",
+  "nodes": [
+    {
+      "id": "velociraptor-server",
+      "type": "server",
+      "label": "velociraptor-server",
+      "position": {
+        "x": 0,
+        "y": 0
+      },
+      "config": {
+        "os": "ubuntu_2204",
+        "ip": "10.97.0.10",
+        "hostname": "velociraptor-server",
+        "cves": [],
+        "roles": [
+          "velociraptor-server"
+        ],
+        "memory_mb": 1024,
+        "cpus": 1,
+        "credentials": {
+          "username": "admin",
+          "password": "LabForge!2026"
+        },
+        "vlan": null,
+        "gateway": "10.97.0.1"
+      }
+    },
+    {
+      "id": "mail",
+      "type": "server",
+      "label": "mail",
+      "position": {
+        "x": 240,
+        "y": 0
+      },
+      "config": {
+        "os": "ubuntu_2204",
+        "ip": "10.97.0.12",
+        "hostname": "mail",
+        "cves": [],
+        "roles": [],
+        "memory_mb": 512,
+        "cpus": 1,
+        "credentials": {
+          "username": "svcuser",
+          "password": "LabWeak!2026"
+        },
+        "vlan": null,
+        "gateway": "10.97.0.1",
+        "packs": [
+          {
+            "id": "lab-mail"
+          }
+        ]
+      }
+    },
+    {
+      "id": "attacker",
+      "type": "attacker",
+      "label": "attacker",
+      "position": {
+        "x": 480,
+        "y": 0
+      },
+      "config": {
+        "os": "kali_rolling",
+        "ip": "10.97.0.100",
+        "hostname": "attacker",
+        "cves": [],
+        "roles": [],
+        "memory_mb": 1024,
+        "cpus": 1,
+        "credentials": {
+          "username": "root",
+          "password": "LabForge!2026"
+        },
+        "vlan": null,
+        "gateway": "10.97.0.1"
+      }
+    },
+    {
+      "id": "web01",
+      "type": "server",
+      "label": "web01",
+      "position": {
+        "x": 0,
+        "y": 220
+      },
+      "config": {
+        "os": "ubuntu_2204",
+        "ip": "10.97.0.20",
+        "hostname": "web01",
+        "cves": [],
+        "roles": [
+          "ssh-victim"
+        ],
+        "memory_mb": 512,
+        "cpus": 1,
+        "credentials": {
+          "username": "svcuser",
+          "password": "LabWeak!2026"
+        },
+        "vlan": null,
+        "gateway": "10.97.0.1"
+      }
+    },
+    {
+      "id": "files01",
+      "type": "server",
+      "label": "files01",
+      "position": {
+        "x": 240,
+        "y": 220
+      },
+      "config": {
+        "os": "ubuntu_2204",
+        "ip": "10.97.0.21",
+        "hostname": "files01",
+        "cves": [],
+        "roles": [
+          "ssh-victim"
+        ],
+        "memory_mb": 512,
+        "cpus": 1,
+        "credentials": {
+          "username": "svcuser",
+          "password": "LabWeak!2026"
+        },
+        "vlan": null,
+        "gateway": "10.97.0.1"
+      }
+    },
+    {
+      "id": "desk01",
+      "type": "server",
+      "label": "desk01",
+      "position": {
+        "x": 480,
+        "y": 220
+      },
+      "config": {
+        "os": "ubuntu_2204",
+        "ip": "10.97.0.22",
+        "hostname": "desk01",
+        "cves": [],
+        "roles": [
+          "ssh-victim"
+        ],
+        "memory_mb": 512,
+        "cpus": 1,
+        "credentials": {
+          "username": "svcuser",
+          "password": "LabWeak!2026"
+        },
+        "vlan": null,
+        "gateway": "10.97.0.1"
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "velociraptor-server-web01",
+      "source": "velociraptor-server",
+      "target": "web01",
+      "rule": "allow"
+    },
+    {
+      "id": "velociraptor-server-files01",
+      "source": "velociraptor-server",
+      "target": "files01",
+      "rule": "allow"
+    },
+    {
+      "id": "velociraptor-server-desk01",
+      "source": "velociraptor-server",
+      "target": "desk01",
+      "rule": "allow"
+    },
+    {
+      "id": "attacker-mail",
+      "source": "attacker",
+      "target": "mail",
+      "rule": "allow"
+    }
+  ]
+}

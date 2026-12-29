@@ -27,8 +27,8 @@ let browser;
 const failed = [];
 const SIZE = { width: 1440, height: 860 };
 
-async function newPage(viewport = SIZE) {
-  const context = await browser.newContext({ viewport, deviceScaleFactor: 2, ignoreHTTPSErrors: true, colorScheme: "dark" });
+async function newPage(viewport = SIZE, more = {}) {
+  const context = await browser.newContext({ viewport, deviceScaleFactor: 2, ignoreHTTPSErrors: true, colorScheme: "dark", ...more });
   const page = await context.newPage();
   page.setDefaultTimeout(60000);
   return page;
@@ -69,6 +69,9 @@ async function terminal(host, name, commands, { height = 620, wait = 4, shell = 
         await page.keyboard.type(`${c}\r`);
         await page.waitForTimeout(wait * 1000);
       }
+      const text = await page.locator(".xterm").innerText();
+      const shown = template.nodes.map((n) => n.config.credentials?.password).filter((p) => p && text.includes(p));
+      if (shown.length) throw new Error("a password is on the screen");
       await shot(page, name);
       await page.context().close();
     } finally {
@@ -115,7 +118,7 @@ async function fromJobs(list) {
   }
 }
 
-async function wazuh(views) {
+async function wazuh(views, alerts = {}) {
   await attempt("wazuh", async () => {
     const page = await newPage({ width: 1440, height: 980 });
     const base = `https://127.0.0.1:${hostPort("wazuh-dashboard", 443)}`;
@@ -148,6 +151,23 @@ async function wazuh(views) {
         }
         for (const b of await page.locator('[data-test-subj="toastCloseButton"]').all()) await b.click().catch(() => {});
         await shot(page, `wazuh-${v}`);
+      });
+    }
+    // One alert, opened: { name of the picture: search }.
+    for (const [name, query] of Object.entries(alerts)) {
+      await attempt(name, async () => {
+        const time = "&_g=(filters:!(),refreshInterval:(pause:!t,value:0),time:(from:now-30m,to:now))";
+        await page.goto(base + all.events + time, { waitUntil: "load" });
+        await page.reload({ waitUntil: "load" });
+        await page.waitForTimeout(15000);
+        const search = page.getByPlaceholder("Search").first();
+        await search.fill(query);
+        await search.press("Enter");
+        await page.keyboard.press("Escape");
+        await page.waitForTimeout(8000);
+        await page.locator('.euiDataGridRowCell button, [role="gridcell"] button').first().click();
+        await page.waitForTimeout(5000);
+        await shot(page, name);
       });
     }
   });
@@ -243,7 +263,152 @@ async function windowsConsole(host, url = `http://127.0.0.1:${hostPort(host, 800
   });
 }
 
+const wait = (seconds) => new Promise((r) => setTimeout(r, seconds * 1000));
+
+// Record the traffic of a machine's network and open it in Wireshark.
+function record(host, port, to) {
+  const id = docker("inspect", "-f", "{{range .NetworkSettings.Networks}}{{.NetworkID}} {{end}}", container(host)).split(" ")[0];
+  return spawn("sudo", ["tcpdump", "-Z", "root", "-U", "-i", `br-${id.slice(0, 12)}`, "-w", to, "port", String(port)], { stdio: "ignore" });
+}
+
+async function wireshark(pcap, filter) {
+  await attempt("wireshark", async () => {
+    const env = { ...process.env, DISPLAY: ":78", QT_SCALE_FACTOR: "1" };
+    const picture = path.join(out, `${slug}-wireshark.png`);
+    const screen = spawn("Xvfb", [":78", "-screen", "0", "1440x860x24"], { stdio: "ignore" });
+    await wait(2);
+    const app = spawn("wireshark", ["-r", pcap, "-Y", filter], { env, stdio: "ignore" });
+    try {
+      await wait(20);
+      const id = spawnSync("xdotool", ["search", "--onlyvisible", "--name", "pcap"], { env, encoding: "utf8" }).stdout.trim().split("\n").pop();
+      spawnSync("xdotool", ["windowmove", id, "0", "0", "windowsize", id, "1440", "860"], { env });
+      await wait(4);
+      spawnSync("import", ["-window", "root", picture], { env });
+      if (!id) throw new Error("no Wireshark window");
+      console.log("picture wireshark");
+    } finally {
+      app.kill();
+      screen.kill();
+    }
+  });
+}
+
+// A Caldera operation with the built-in Discovery adversary: read-only commands on three machines.
+async function calderaOperation() {
+  await attempt("caldera", async () => {
+    const conf = JSON.parse(docker("exec", container("caldera"), "python3", "-c",
+      "import yaml,json,glob;c=yaml.safe_load(open([f for f in ['/usr/src/app/conf/local.yml','/opt/caldera/conf/local.yml'] if glob.glob(f)][0]));print(json.dumps({'key':c['api_key_red'],'red':c['users']['red']['red']}))"));
+    const port = hostPort("caldera", 8888);
+    const base = `http://localhost:${port}`;
+    console.log(`Caldera on port ${port}`);
+    const api = async (method, where, body) => {
+      const r = await fetch(`${base}/api/v2/${where}`, { method, headers: { KEY: conf.key, "Content-Type": "application/json" }, body: body && JSON.stringify(body) });
+      if (!r.ok) throw new Error(`${where}: ${r.status} ${(await r.text()).slice(0, 200)}`);
+      return r.json();
+    };
+    for (const h of ["web01", "files01", "desk01"]) {
+      const s = "curl -s -X POST -H 'file:sandcat.go' -H 'platform:linux' http://caldera:8888/file/download > /usr/local/bin/helper && chmod +x /usr/local/bin/helper && exec /usr/local/bin/helper -server http://caldera:8888 -group red";
+      docker("exec", "-d", container(h), "sh", "-c", s);
+    }
+    let agents = [];
+    for (let i = 0; i < 40 && agents.length < 3; i++) {
+      await wait(6);
+      agents = await api("GET", "agents");
+    }
+    console.log(`agents: ${agents.map((a) => a.host).join(", ")}`);
+    const adversary = (await api("GET", "adversaries")).find((a) => a.name === "Discovery");
+    const planner = (await api("GET", "planners")).find((p) => p.name === "atomic");
+    const source = (await api("GET", "sources")).find((x) => x.name === "basic");
+    const op = await api("POST", "operations", { name: "Look around", group: "red", jitter: "2/4", adversary: { adversary_id: adversary.adversary_id }, planner: { id: planner.id }, source: { id: source.id } });
+    const page = await newPage({ width: 1440, height: 980 });
+    await page.goto(base, { waitUntil: "load" });
+    const status = await page.evaluate(async (red) => {
+      const f = new FormData();
+      f.append("username", "red");
+      f.append("password", red);
+      return (await fetch("/enter", { method: "POST", body: f })).status;
+    }, conf.red);
+    console.log(`login: ${status}`);
+    await wait(150);
+    for (const [name, where] of [["caldera-agents", "agents"], ["caldera-operation", "operations"]]) {
+      await attempt(name, async () => {
+        await page.goto(`${base}/${where}`, { waitUntil: "load" });
+        await page.waitForTimeout(8000);
+        console.log(`${where}: ${page.url()}`);
+        if (where === "operations") {
+          const pick = page.locator("select").first();
+          if (await pick.count()) await pick.selectOption({ index: 1 }).catch(() => {});
+          else await page.getByText("Look around").first().click({ timeout: 5000 }).catch(() => {});
+          await page.waitForTimeout(8000);
+        }
+        await shot(page, name);
+      });
+    }
+    const done = await api("GET", `operations/${op.id}`);
+    console.log(`operation ${done.state}, ${done.chain.length} steps`);
+  });
+}
+
+// One Velociraptor hunt on three machines. They run the client that belongs to the server.
+async function velociraptorHunt() {
+  await attempt("velociraptor", async () => {
+    const server = container("velociraptor-server");
+    const inside = (command) => {
+      const r = spawnSync("docker", ["exec", server, "bash", "-c", command], { encoding: "utf8" });
+      console.log(`${command.slice(0, 60)}: ${r.status} ${(r.stdout + r.stderr).slice(-500)}`);
+      return r.stdout;
+    };
+    inside("ls -l /velociraptor /velociraptor/clients/linux");
+    const tmp = fs.mkdtempSync("/tmp/hunt-");
+    docker("cp", `${server}:/velociraptor/velociraptor`, `${tmp}/velociraptor`);
+    docker("cp", `${server}:/velociraptor/client.config.yaml`, `${tmp}/client.yaml`);
+    for (const h of ["web01", "files01", "desk01"]) {
+      docker("cp", `${tmp}/velociraptor`, `${container(h)}:/usr/local/bin/velociraptor`);
+      docker("cp", `${tmp}/client.yaml`, `${container(h)}:/etc/velociraptor.yaml`);
+      docker("exec", "-d", container(h), "sh", "-c", "chmod +x /usr/local/bin/velociraptor; exec /usr/local/bin/velociraptor --config /etc/velociraptor.yaml client");
+    }
+    await wait(45);
+    inside("cd /velociraptor && ./velociraptor --config server.config.yaml config api_client --name admin --role administrator /tmp/api.yaml");
+    const q = "SELECT hunt(description='Who can log in on each machine', artifacts='Linux.Sys.Users') AS Hunt FROM scope()";
+    const id = (inside(`cd /velociraptor && ./velociraptor --api_config /tmp/api.yaml query --format json "${q}"`).match(/H\.[A-Z0-9]+/) || [])[0];
+    await wait(60);
+    const page = await newPage({ width: 1440, height: 980 }, { httpCredentials: { username: "admin", password: password("velociraptor-server") } });
+    const base = `https://127.0.0.1:${hostPort("velociraptor-server", 8889)}/app/index.html#`;
+    for (const [name, where] of [["velociraptor-machines", "/search/all"], ["velociraptor-hunt", `/hunts/${id}/overview`], ["velociraptor-results", `/hunts/${id}/notebook`]]) {
+      await attempt(name, async () => {
+        await page.goto(base + where, { waitUntil: "load" });
+        await page.waitForTimeout(9000);
+        await shot(page, name);
+      });
+    }
+  });
+}
+
+// The app's own phishing scenario, read by the person who got the mail.
+async function phishingMail() {
+  await attempt("mail", async () => {
+    const API = "http://127.0.0.1:8000";
+    const all = await (await fetch(`${API}/labs`)).json();
+    const lab = (all.labs || all.items || all).find((l) => l.status === "running");
+    const r = await fetch(`${API}/labs/${lab.id}/scenario/start`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ scenario: "phishing-delivery", seed: 7 }) });
+    console.log(`scenario: ${r.status} ${(await r.text()).slice(0, 300)}`);
+    await wait(75);
+    const page = await newPage();
+    await page.goto(`http://127.0.0.1:${hostPort("mail", 8025)}/`, { waitUntil: "load" });
+    await page.waitForTimeout(5000);
+    await shot(page, "inbox");
+    await page.getByText(/Action required/).first().click();
+    await page.waitForTimeout(5000);
+    await shot(page, "phishing-mail");
+  });
+}
+
 const LABS = {
+  operation: calderaOperation,
+  "hunt-and-mail": async () => {
+    await phishingMail();
+    await velociraptorHunt();
+  },
   "account-compromise-chain": async () => {
     const exercise = require("../e2e/exercises").get(slug);
     const project = docker("inspect", "-f", '{{index .Config.Labels "com.docker.compose.project"}}', container("victim"));
@@ -255,7 +420,10 @@ const LABS = {
     await terminal("victim", "victim", ["grep -c 'Failed password' /var/log/auth.log", "tail -n 12 /var/log/auth.log | cut -c1-110"]);
   },
   "beast-ransomware-walkthrough": async () => {
-    await wazuh(["overview", "agents", "hunting", "events", "mitre", "files"]);
+    await terminal("attacker", "shell", ["ssh -o StrictHostKeyChecking=no -o LogLevel=ERROR svcuser@virt-host", password("virt-host"), "clear", "id; hostname; uptime -p", "ls /home/svcuser | head -n 6"], { wait: 4, height: 420 });
+    await wait(20);
+    await wazuh(["overview", "agents", "hunting", "events", "mitre", "files"],
+      { "alert-login": "rule.id: 5715 and agent.name: virt-host", "alert-files": "rule.level >= 12" });
     await terminal("attacker", "attacker", ["nmap -Pn -n -p 22 exposed-app virt-host dc-stand-in"], { wait: 12 });
     await terminal("virt-host", "virt-host", ["ls -l /home/svcuser | head -n 14", "cat /home/svcuser/README.txt"]);
   },
@@ -289,8 +457,21 @@ const LABS = {
         },
       });
     }
+    // Set the boiler far too hot, as the exercise does, and look at the control screen again.
+    const pcap = `/tmp/${slug}.pcap`;
+    const recording = record("plc-boiler", 502, pcap);
+    await wait(3);
+    await attempt("overheat", async () => {
+      docker("exec", container("eng-ws01"), "mbpoll", "-1", "-q", "-m", "tcp", "-a", "1", "-t", "4", "-0", "-r", "1024", "plc-boiler", "1300");
+      await wait(100);
+    });
+    spawnSync("sudo", ["pkill", "tcpdump"]);
+    recording.kill();
+    await web("hmi01", 1881, "hmi-alarm", "/", { wait: 12 });
+    spawnSync("sudo", ["chmod", "644", pcap]);
+    await wireshark(pcap, "ip.addr == 10.50.10.20 && modbus");
     await web("cam-floor1", 8888, "camera", "/live", { wait: 12 });
-    await wazuh(["overview", "agents", "hunting", "events"]);
+    await wazuh(["overview", "agents", "hunting", "events"], { "alert-modbus": "rule.id: 100240" });
     await terminal("redteam", "redteam", ["nmap -Pn -n eng-ws01 plc-boiler hmi01"], { wait: 20 });
   },
   "splunk-walkthrough-lab": async () => {
