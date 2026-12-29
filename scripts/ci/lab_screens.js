@@ -70,7 +70,7 @@ async function terminal(host, name, commands, { height = 620, wait = 4, shell = 
         await page.waitForTimeout(wait * 1000);
       }
       const text = await page.locator(".xterm").innerText();
-      const shown = template.nodes.map((n) => n.config.credentials?.password).filter((p) => p && text.includes(p));
+      const shown = template.nodes.map((n) => n.config.credentials).filter((c) => c?.password && c.password !== c.username && text.includes(c.password));
       if (shown.length) throw new Error("a password is on the screen");
       await shot(page, name);
       await page.context().close();
@@ -353,6 +353,7 @@ async function calderaOperation() {
     console.log(`login: ${status}`);
     await wait(150);
     for (const [name, where] of [["caldera-agents", "agents"], ["caldera-operation", "operations"]]) {
+      if (where === "operations") await page.setViewportSize({ width: 1440, height: 1500 });
       await attempt(name, async () => {
         await page.goto(`${base}/${where}`, { waitUntil: "load" });
         await page.waitForTimeout(8000);

@@ -80,15 +80,18 @@ const template = JSON.parse(fs.readFileSync(path.join(REPO, "packages", "schema"
       await page.waitForTimeout(1500);
       await frame(name);
       console.log(`${name}: ${verdict}`);
+      return verdict;
     };
     await check("proven");
     const container = spawnSync("docker", ["ps", "--filter", `label=com.docker.compose.service=${STOPPED}`, "--format", "{{.Names}}"], { encoding: "utf8" }).stdout.trim();
     spawnSync("docker", ["stop", container]);
     await page.waitForTimeout(15000);
     await check("broken");
-    spawnSync("docker", ["start", container]);
-    await page.waitForTimeout(90000);
-    await check("repaired");
+    await button(/^Retry start$|^Start$/).click();
+    for (let i = 0; i < 6; i++) {
+      await page.waitForTimeout(45000);
+      if ((await check("repaired")) === "proven") break;
+    }
     const { workspace_path } = await status();
     const played = spawnSync("node", [path.join(REPO, "scripts", "e2e", "play_steps.js"), "--slug", slug, "--workspace", workspace_path], { encoding: "utf8", timeout: 1800000 });
     console.log(played.stdout.slice(-1500), played.stderr.slice(-500));

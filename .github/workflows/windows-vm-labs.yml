@@ -44,6 +44,10 @@ on:
       - "apps/api/labforge_core/provisioners/assets/wazuh_vm_*.xml"
       - ".github/workflows/windows-vm-labs.yml"
   workflow_dispatch:
+    inputs:
+      tests:
+        description: 'Only these, for example ["edge-breach"]'
+        required: false
 
 concurrency:
   group: windows-vm-labs-${{ github.ref }}
@@ -58,15 +62,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - {test: domain, run: domain_guest_test.py}
-          - {test: dfir, run: dfir_guest_test.py}
-          - {test: help-desk, run: vm_lab_test.py identity-compromise-help-desk}
-          - {test: edge-breach, run: vm_lab_test.py edge-breach-to-ransom}
-          - {test: qilin, run: vm_lab_test.py qilin-affiliate-replay}
-          - {test: red-team-range, run: vm_lab_test.py red-team-range}
-          - {test: the-beacon, run: one_vm_test.py the-beacon}
-          - {test: telecom, run: vm_lab_test.py telecom-ad-rts --all-windows}
+        test: ${{ fromJSON(inputs.tests || '["domain", "dfir", "help-desk", "edge-breach", "qilin", "red-team-range", "the-beacon", "telecom"]') }}
     steps:
       - uses: actions/checkout@v4
       - name: Free disk space
@@ -94,7 +90,17 @@ jobs:
           sudo mkdir -p /mnt/vm-lab && sudo chown "$USER" /mnt/vm-lab
           # Four Windows servers nearly fill the memory.
           sudo fallocate -l 8G /mnt/lab.swap && sudo chmod 600 /mnt/lab.swap && sudo mkswap /mnt/lab.swap && sudo swapon /mnt/lab.swap
-          python -u scripts/ci/${{ matrix.run }}
+          case "${{ matrix.test }}" in
+            domain) run="domain_guest_test.py" ;;
+            dfir) run="dfir_guest_test.py" ;;
+            help-desk) run="vm_lab_test.py identity-compromise-help-desk" ;;
+            edge-breach) run="vm_lab_test.py edge-breach-to-ransom" ;;
+            qilin) run="vm_lab_test.py qilin-affiliate-replay" ;;
+            red-team-range) run="vm_lab_test.py red-team-range" ;;
+            the-beacon) run="one_vm_test.py the-beacon" ;;
+            telecom) run="vm_lab_test.py telecom-ad-rts --all-windows" ;;
+          esac
+          python -u scripts/ci/$run
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
@@ -118,7 +124,7 @@ jobs:
   # The map of the telecom domain, from what the lab's Kali read in it.
   domain-map:
     needs: lab
-    if: always()
+    if: always() && contains(inputs.tests || 'telecom', 'telecom')
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:

@@ -76,7 +76,8 @@ def finance_share(nodes: dict, *, note: bool) -> list[tuple[str, str]]:
 def desktop(slug: str, host: str, ip: str, login: str, password: str, programs: list[tuple[str, str]] | None = None) -> None:
     """Log in to a Windows machine over Remote Desktop and photograph what is on its screen.
 
-    ``programs``: what to open there, in its normal window. One without a name is opened and not photographed."""
+    ``programs``: what to open there instead of the usual ones, side by side. One without a name is opened and
+    not photographed."""
     show = {**os.environ, "DISPLAY": ":77"}
 
     def x(*argv: str) -> None:
@@ -101,8 +102,13 @@ def desktop(slug: str, host: str, ip: str, login: str, password: str, programs: 
             x("xdotool", "type", "--delay", "60", program)
             x("xdotool", "key", "Return")
             time.sleep(20)
+            if program.startswith(("explorer", "notepad")) and len(programs) > 2:
+                x("xdotool", "key", "super+Left" if program.startswith("explorer") else "super+Right")
+                time.sleep(4)
+                x("xdotool", "key", "Escape")  # Windows offers another window for the other half
+                time.sleep(2)
             picture(name) if name else None
-        for name, program in PROGRAMS.get(host, []):
+        for name, program in [] if programs else PROGRAMS.get(host, []):
             x("xdotool", "key", "super+r")
             time.sleep(4)
             x("xdotool", "type", "--delay", "60", program)
@@ -182,7 +188,7 @@ def take(slug: str, nodes: dict, *, linux: dict, windows: dict[str, str], attack
         print(done.stdout[-4000:], done.stderr[-1500:], flush=True)
         for host, ip in windows.items() if slug not in WITHOUT_DESKTOPS else []:
             who = nodes[host].credentials
-            login = "Administrator" if host == "MSSQL01" else who.username
+            login = "Administrator" if slug == "telecom-ad-rts" else who.username
             desktop(slug, host, ip, login, who.password, finance_share(nodes, note=True) if slug == "edge-breach-to-ransom" else None)
         if slug == "telecom-ad-rts":
             collect_domain(nodes)

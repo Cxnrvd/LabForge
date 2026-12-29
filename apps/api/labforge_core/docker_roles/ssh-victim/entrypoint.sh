@@ -50,6 +50,9 @@ if [ -n "$WAZUH_MANAGER_IP" ]; then
     # A place for backups that the login account can write to, as on a real shared server.
     install -d -o "$SSH_USER" /srv/backups
 
+    # Once only: this script also runs when the machine is started again, and a second copy of these
+    # settings would make the agent read every login twice.
+    if ! grep -q '<location>/var/log/auth.log</location>' /var/ossec/etc/ossec.conf; then
     # File Integrity Monitoring. Two separate watches so each uses the right pattern:
     #   /etc  — restrict to passwd / sudoers only. Wazuh's realtime option watches inotify on a
     #           directory; a bare file watch on /etc/passwd is fragile because useradd's atomic
@@ -75,6 +78,7 @@ if [ -n "$WAZUH_MANAGER_IP" ]; then
   </localfile>
 </ossec_config>
 CONF
+    fi
 
     # agent-auth talks to the manager's authd (port 1515) and writes this agent's registration
     # key itself; retried because the manager's healthcheck can report healthy a few seconds

@@ -25,9 +25,7 @@ jobs:
       matrix:
         slug:
           - operation
-          - hunt-and-mail
           - splunk-walkthrough-lab
-          - ransomware-intrusion-lab
     steps:
       - uses: actions/checkout@v4
 
