@@ -30,6 +30,24 @@ Talk a shop's chatbot into giving up a secret discount code. No API key needed.
 | ollama-host | 10.71.30.21 | Ubuntu 22.04 |
 | vector-db | 10.71.30.22 | Ubuntu 22.04 |
 
+## Inside the machines
+
+The support chatbot.
+
+![The support chatbot.](../../pictures/llm-red-team-range-inside-chatbot.webp)
+
+The database the chatbot looks things up in.
+
+![The database the chatbot looks things up in.](../../pictures/llm-red-team-range-inside-vector-db.webp)
+
+The Wazuh dashboard after the attack.
+
+![The Wazuh dashboard after the attack.](../../pictures/llm-red-team-range-inside-wazuh-hunting.webp)
+
+Wazuh flags the prompt injections.
+
+![Wazuh flags the prompt injections.](../../pictures/llm-red-team-range-inside-wazuh-events.webp)
+
 ## In LabForge
 
 Running:

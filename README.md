@@ -94,9 +94,9 @@ These come from the [Red Team Range](docs/guide/labs/red-team-range.md). Kali se
 
 ![The web shop runs a command as root](docs/pictures/red-team-range-shop-command.webp)
 
-On the other side, Wazuh records the [Edge Breach to Ransom](docs/guide/labs/edge-breach-to-ransom.md) attack as it happens.
+On the other side, Wazuh watches. This is its dashboard after the attack in the [Beast ransomware walkthrough](docs/guide/labs/beast-ransomware-walkthrough.md).
 
-![Wazuh alerts from the Edge Breach lab](docs/pictures/edge-breach-to-ransom-wazuh-alerts.webp)
+![The Wazuh dashboard after the Beast attack](docs/pictures/beast-ransomware-walkthrough-inside-wazuh-hunting.webp)
 
 ## Build your own
 

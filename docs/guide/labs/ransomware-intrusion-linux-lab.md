@@ -26,6 +26,16 @@ The same hunt without the Windows computers, for smaller machines.
 | replay | 10.250.10.12 | Ubuntu 22.04 |
 | analyst | 10.250.10.20 | Ubuntu 22.04 |
 
+## Inside the machines
+
+Kibana with the company's logs.
+
+![Kibana with the company's logs.](../../pictures/ransomware-intrusion-linux-lab-inside-kibana-discover.webp)
+
+The analyst's machine counts the events.
+
+![The analyst's machine counts the events.](../../pictures/ransomware-intrusion-linux-lab-inside-analyst.webp)
+
 ## In LabForge
 
 Running:

@@ -24,6 +24,12 @@ A supply-chain attack on a monitoring server, shaped like Sunburst.
 | benign-c2 | 10.92.0.20 | Ubuntu 22.04 |
 | attacker | 10.92.0.100 | Kali Linux |
 
+## Inside the machines
+
+The attacker's server hears from the backdoor.
+
+![The attacker's server hears from the backdoor.](../../pictures/solarwinds-walkthrough-lab-inside-c2-log.webp)
+
 ## In LabForge
 
 Running:

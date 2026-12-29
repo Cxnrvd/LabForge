@@ -28,6 +28,16 @@ The traces of a Linux rootkit, planted in three stages for you to find.
 | benign-c2 | 10.77.9.30 | Ubuntu 22.04 |
 | victim | 10.77.9.20 | Ubuntu 22.04 |
 
+## Inside the machines
+
+The Wazuh dashboard after the attack.
+
+![The Wazuh dashboard after the attack.](../../pictures/linux-kill-chain-phantom-inside-wazuh-hunting.webp)
+
+The attacker's server hears from the victim at regular times.
+
+![The attacker's server hears from the victim at regular times.](../../pictures/linux-kill-chain-phantom-inside-c2-log.webp)
+
 ## In LabForge
 
 Running:

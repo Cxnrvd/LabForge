@@ -30,6 +30,24 @@ The publicly reported Beast playbook, from an exposed service to mass file chang
 | dc-stand-in | 10.88.0.22 | Ubuntu 22.04 |
 | attacker | 10.88.0.100 | Kali Linux |
 
+## Inside the machines
+
+The virtualisation host after the attack.
+
+![The virtualisation host after the attack.](../../pictures/beast-ransomware-walkthrough-inside-virt-host.webp)
+
+The Wazuh dashboard after the attack.
+
+![The Wazuh dashboard after the attack.](../../pictures/beast-ransomware-walkthrough-inside-wazuh-hunting.webp)
+
+The alerts of each machine by MITRE ATT&CK technique.
+
+![The alerts of each machine by MITRE ATT&CK technique.](../../pictures/beast-ransomware-walkthrough-inside-wazuh-mitre.webp)
+
+The three machines that report to Wazuh.
+
+![The three machines that report to Wazuh.](../../pictures/beast-ransomware-walkthrough-inside-wazuh-agents.webp)
+
 ## In LabForge
 
 Running:

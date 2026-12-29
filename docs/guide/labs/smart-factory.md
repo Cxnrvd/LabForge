@@ -34,6 +34,32 @@ Two OpenPLC controllers, a control screen and cameras, behind a firewall that wa
 | cam-floor1 | 10.50.30.10 | Ubuntu 22.04 |
 | cam-floor2 | 10.50.30.11 | Ubuntu 22.04 |
 
+## Inside the machines
+
+The control screen of the factory floor.
+
+![The control screen of the factory floor.](../../pictures/smart-factory-inside-hmi.webp)
+
+OpenPLC on the boiler controller.
+
+![OpenPLC on the boiler controller.](../../pictures/smart-factory-inside-plc-boiler.webp)
+
+OpenPLC on the conveyor controller.
+
+![OpenPLC on the conveyor controller.](../../pictures/smart-factory-inside-plc-conv.webp)
+
+The picture of a factory camera.
+
+![The picture of a factory camera.](../../pictures/smart-factory-inside-camera.webp)
+
+The Wazuh dashboard after the attack.
+
+![The Wazuh dashboard after the attack.](../../pictures/smart-factory-inside-wazuh-hunting.webp)
+
+Wazuh sees a Modbus write to a controller.
+
+![Wazuh sees a Modbus write to a controller.](../../pictures/smart-factory-inside-wazuh-events.webp)
+
 ## In LabForge
 
 Running:

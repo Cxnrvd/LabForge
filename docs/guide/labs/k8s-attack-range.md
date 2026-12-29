@@ -25,6 +25,16 @@ Kubernetes Goat, with 22 weak spots, on a small k3s cluster.
 | goat-seed | 10.82.30.11 | Ubuntu 22.04 |
 | attacker | 10.82.30.40 | Kali Linux |
 
+## Inside the machines
+
+The Kubernetes Goat page that the cluster serves.
+
+![The Kubernetes Goat page that the cluster serves.](../../pictures/k8s-attack-range-inside-goat.webp)
+
+The cluster and everything that runs in it.
+
+![The cluster and everything that runs in it.](../../pictures/k8s-attack-range-inside-cluster.webp)
+
 ## In LabForge
 
 Running:

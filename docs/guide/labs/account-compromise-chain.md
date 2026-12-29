@@ -27,6 +27,16 @@ A guessed SSH password, a backdoor account, and the Wazuh alerts they leave.
 | wazuh-dashboard | 10.70.20.12 | Ubuntu 22.04 |
 | victim | 10.70.20.20 | Ubuntu 22.04 |
 
+## Inside the machines
+
+The Wazuh dashboard after the attack: 20 failed logins and 3 successful ones.
+
+![The Wazuh dashboard after the attack: 20 failed logins and 3 successful ones.](../../pictures/account-compromise-chain-inside-wazuh-hunting.webp)
+
+The same attack sorted by MITRE ATT&CK technique.
+
+![The same attack sorted by MITRE ATT&CK technique.](../../pictures/account-compromise-chain-inside-wazuh-mitre.webp)
+
 ## In LabForge
 
 Running:

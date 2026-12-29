@@ -26,6 +26,16 @@ Three branch offices joined by OSPF routers.
 | srv-east | 10.120.2.10 | Ubuntu 22.04 |
 | wks-west | 10.120.3.10 | Ubuntu 22.04 |
 
+## Inside the machines
+
+The head office router and its two neighbours.
+
+![The head office router and its two neighbours.](../../pictures/wan-sim-inside-rtr-hq.webp)
+
+A workstation in the west reaches the east across three routers.
+
+![A workstation in the west reaches the east across three routers.](../../pictures/wan-sim-inside-wks-west.webp)
+
 ## In LabForge
 
 After **Run the checks**:

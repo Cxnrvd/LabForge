@@ -20,6 +20,12 @@ One small Caldera server.
 |---|---|---|
 | caldera | 10.72.0.10 | Ubuntu 22.04 |
 
+## Inside the machines
+
+The Caldera server.
+
+![The Caldera server.](../../pictures/caldera-lite-smoke-lab-inside-login.webp)
+
 ## In LabForge
 
 Running:

@@ -20,6 +20,12 @@ One FRR router.
 |---|---|---|
 | rtr | 10.70.0.10 | Ubuntu 22.04 |
 
+## Inside the machines
+
+The router's own command line.
+
+![The router's own command line.](../../pictures/frr-smoke-lab-inside-router.webp)
+
 ## In LabForge
 
 Running:

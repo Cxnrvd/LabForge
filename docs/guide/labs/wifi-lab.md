@@ -32,6 +32,16 @@ Real access points on USB adapters: open, WEP, WPA2, WPA3, WPS, hidden, MAC filt
 
 On Windows, LabForge may move the lab to a VMware network your computer already has. The start of each address then changes, and the last number stays the same.
 
+## Inside the machines
+
+The guest Wi-Fi page of the lounge.
+
+![The guest Wi-Fi page of the lounge.](../../pictures/wifi-lab-inside-guest-portal.webp)
+
+The RADIUS server.
+
+![The RADIUS server.](../../pictures/wifi-lab-inside-radius.webp)
+
 ## In LabForge
 
 Running:
