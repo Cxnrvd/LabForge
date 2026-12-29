@@ -596,9 +596,13 @@ def _ensure_guest_private_network(workspace: Path, ip_map: dict[str, str]) -> li
         try:
             proc = _run_killtree(
                 ["vagrant", "ssh", hostname, "-c", script.format(ip=ip, prefixlen=prefixlen)],
-                cwd=str(workspace), timeout=30,
+                cwd=str(workspace), timeout=90,  # one `vagrant ssh` took 50 s on a PC short of memory
             )
-        except (OSError, subprocess.TimeoutExpired) as exc:
+        except subprocess.TimeoutExpired:
+            lines.append(f"[labforge] network: could not check {hostname}'s private-network interface: "
+                         "it did not answer within 90 seconds")
+            continue
+        except OSError as exc:
             lines.append(f"[labforge] network: could not check {hostname}'s private-network interface: {exc}")
             continue
         out = (proc.stdout or "").strip()

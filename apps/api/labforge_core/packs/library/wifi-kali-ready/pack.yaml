@@ -15,7 +15,7 @@ verify:
     name: Kali hears Wi-Fi networks
     timeout: 90
     command: |
-      W=$(iw dev | awk '$1=="Interface"{print $2}' | sort | head -1)
+      W=$(iw dev | awk '$1=="Interface" && $2 !~ /^mon[.]/{print $2}' | sort | head -1)
       [ -n "$W" ] || { echo "no Wi-Fi adapter"; exit 1; }
       if iw dev "$W" info | grep -q 'type monitor'; then
         a=$(cat /sys/class/net/$W/statistics/rx_packets); sleep 5; b=$(cat /sys/class/net/$W/statistics/rx_packets)

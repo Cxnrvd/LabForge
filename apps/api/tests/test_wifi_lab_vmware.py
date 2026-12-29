@@ -5,6 +5,7 @@ chipset-specific kernel upgrade + reboot ahead of provisioning."""
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 from pathlib import Path
 
@@ -184,3 +185,18 @@ def _hears(tmp_path, kind: str, scan: str) -> str:
 def test_prove_it_notices_an_adapter_that_receives_nothing(tmp_path):
     assert _hears(tmp_path, "managed", "echo 'BSS a'; echo 'BSS b'") == "hears 2 networks\n"
     assert "unplug this adapter" in _hears(tmp_path, "managed", "exit 0")
+
+
+def test_the_exercise_uses_the_adapter_and_not_hostapds_own_interface(tmp_path):
+    # On some adapters hostapd adds mon.wlan0, which sorts before wlan0 and goes away when hostapd stops.
+    (tmp_path / "iw").write_text("#!/bin/sh\nprintf 'Interface mon.wlan0\\nInterface wlan0\\n'\n")
+    (tmp_path / "iw").chmod(0o755)
+    root = Path(role_installers.__file__).parents[2]
+    steps = (root.parents[1] / "scripts" / "e2e" / "steps" / "wifi-lab.json").read_text().replace('\\"', '"')
+    pack = (root / "labforge_core" / "packs" / "library" / "wifi-kali-ready" / "pack.yaml").read_text()
+    picks = re.findall(r"W=(\$\(iw dev .*?head -1\))", steps + pack)
+    assert len(picks) >= 8
+    for pick in set(picks):
+        out = subprocess.run(["sh", "-c", f"echo {pick}"], capture_output=True, text=True,
+                             env={"PATH": f"{tmp_path}:/usr/bin:/bin"}, timeout=10).stdout
+        assert out == "wlan0\n", pick
