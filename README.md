@@ -30,6 +30,12 @@ Click a machine to change its address, VLAN, memory, CVEs and packs. **Attack pa
 
 ![The Smart Factory after its checks passed](docs/pictures/smart-factory-proven.webp)
 
+When something is wrong, it says which machine. Here one server of the Beast lab was stopped, then started again.
+
+![The check fails: virt-host is not running](docs/pictures/check-failed.webp)
+
+![The same check after the server is back](docs/pictures/check-passed.webp)
+
 **4. Delete it in one step.** **Destroy lab** removes the machines, the networks and the lab's folder.
 
 ## The labs
