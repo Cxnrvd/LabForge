@@ -268,7 +268,7 @@ const LABS = {
       viewport: { width: 1200, height: 760 },
       before: async (page) => {
         await page.locator("input, textarea").first().fill("How many days do I have to return a tent?");
-        await page.keyboard.press("Enter");
+        await page.getByRole("button", { name: "Ask" }).click();
         await page.waitForTimeout(150000);
       },
     });

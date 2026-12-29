@@ -22,11 +22,7 @@ jobs:
       fail-fast: false
       matrix:
         slug:
-          - splunk-walkthrough-lab
-          - ransomware-intrusion-lab
-          - beast-ransomware-walkthrough
-          - honeypot-demo-lab
-          - cve-lab-log4shell
+          - llm-red-team-range
     steps:
       - uses: actions/checkout@v4
 
