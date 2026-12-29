@@ -99,4 +99,5 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm lint
       - run: pnpm test:web
+      - run: node --test apps/desktop/test/services.test.mjs
       - run: pnpm build:web

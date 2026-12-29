@@ -57,7 +57,15 @@ function stampBuild(webDir) {
   try { fs.writeFileSync(stamp, String(latestMtime(webDir)), "utf8"); } catch { /* best effort */ }
 }
 
-function freePort() {
+// A port that is only handed out, and not in use yet, can be given again: name those in `taken`.
+async function freePort(taken = []) {
+  for (;;) {
+    const port = await anyFreePort();
+    if (!taken.includes(port)) return port;
+  }
+}
+
+function anyFreePort() {
   return new Promise((resolve, reject) => {
     const srv = net.createServer();
     srv.once("error", reject);
@@ -159,10 +167,8 @@ class Services {
     const attached = Boolean(attachApi && attachWeb);
 
     const apiPort = attached ? Number(new URL(attachApi).port) : await freePort();
-    const webPort = attached ? Number(new URL(attachWeb).port) : await freePort();
-    const proxyPort = await freePort();
     const apiUrl = attached ? attachApi : `http://127.0.0.1:${apiPort}`;
-    const webUrl = attached ? attachWeb : `http://127.0.0.1:${webPort}`;
+    let webUrl = attachWeb;
     const env = {
       ...process.env,
       LABFORGE_API_PORT: String(apiPort),
@@ -187,6 +193,9 @@ class Services {
         stampBuild(webDir);
       }
       this.onStatus("Starting the interface");
+      // Chosen here and not before the build, which can take minutes: the port could be gone by then.
+      const webPort = await freePort([apiPort]);
+      webUrl = `http://127.0.0.1:${webPort}`;
       const web = this.spawn("web", "pnpm", ["exec", "next", "start", "-H", "127.0.0.1", "-p", String(webPort)], { cwd: webDir, env });
 
       await waitFor(`${apiUrl}/api/v1/health`, { seconds: 90, alive: () => !api.exited, label: "The engine" });
@@ -209,8 +218,11 @@ class Services {
     const pick = (req) => ((req.url || "").startsWith("/api/") ? apiUrl : webUrl);
     this.proxyServer = http.createServer((req, res) => proxy.web(req, res, { target: pick(req) }));
     this.proxyServer.on("upgrade", (req, socket, head) => proxy.ws(req, socket, head, { target: pick(req) }));
-    await new Promise((resolve) => this.proxyServer.listen(proxyPort, "127.0.0.1", resolve));
-    this.url = `http://127.0.0.1:${proxyPort}`;
+    await new Promise((resolve, reject) => {
+      this.proxyServer.once("error", reject);
+      this.proxyServer.listen(0, "127.0.0.1", resolve);
+    });
+    this.url = `http://127.0.0.1:${this.proxyServer.address().port}`;
     this.apiUrl = apiUrl;
     return this.url;
   }
@@ -233,4 +245,4 @@ class Services {
   }
 }
 
-module.exports = { Services, findRepo };
+module.exports = { Services, findRepo, freePort };
