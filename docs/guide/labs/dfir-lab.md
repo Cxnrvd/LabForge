@@ -26,4 +26,10 @@ A Windows 10 computer with Sysmon that sends its logs to Splunk.
 
 On Windows, LabForge may move the lab to a VMware network your computer already has. The start of each address then changes, and the last number stays the same.
 
+## Inside the machines
+
+Sysmon events on the Windows computer.
+
+![Sysmon events on the Windows computer.](../../pictures/dfir-lab-inside-endpoint01-sysmon.webp)
+
 [All labs](README.md)

@@ -23,6 +23,12 @@ Cowrie and Dionaea honeypots that record what an attacker does.
 | dionaea | 10.93.0.20 | Ubuntu 22.04 |
 | attacker | 10.93.0.100 | Kali Linux |
 
+## Inside the machines
+
+A scan of the two honeypots.
+
+![A scan of the two honeypots.](../../pictures/honeypot-demo-lab-inside-attacker.webp)
+
 ## In LabForge
 
 Running:

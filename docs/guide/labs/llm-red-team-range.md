@@ -32,9 +32,9 @@ Talk a shop's chatbot into giving up a secret discount code. No API key needed.
 
 ## Inside the machines
 
-The support chatbot.
+The support chatbot answers from the company's documents.
 
-![The support chatbot.](../../pictures/llm-red-team-range-inside-chatbot.webp)
+![The support chatbot answers from the company's documents.](../../pictures/llm-red-team-range-inside-chatbot.webp)
 
 The database the chatbot looks things up in.
 
