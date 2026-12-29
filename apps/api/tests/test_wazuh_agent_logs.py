@@ -8,6 +8,7 @@ alerts (5 to 6 of 40, one login a second).
 from __future__ import annotations
 
 import re
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -36,3 +37,22 @@ def test_agent_reads_lines_written_during_its_restart(path: Path, block: str) ->
 def test_login_log_exists_before_the_agent_starts(role: str) -> None:
     script = (ROLES / role / "entrypoint.sh").read_text(encoding="utf-8")
     assert script.index("/dev/null /var/log/auth.log") < script.index("wazuh-control start")
+
+
+@pytest.mark.parametrize("path", sorted({p for p, _ in WATCHED}), ids=lambda p: p.parent.name)
+def test_starting_again_does_not_add_the_settings_twice(path: Path, tmp_path: Path) -> None:
+    script = path.read_text(encoding="utf-8")
+    start = script.index("sed -i \"s/<address>")
+    part = script[start : script.index("for _ in $(seq 1 30)", start)]
+    conf = tmp_path / "ossec.conf"
+    conf.write_text("<ossec_config>\n<address>x</address>\n<syscheck>\n</syscheck>\n</ossec_config>\n", encoding="utf-8")
+    part = part.replace("/var/ossec/etc/ossec.conf", str(conf)).replace("/srv/backups\n", f"{tmp_path}/backups\n")
+    part = part.replace('install -d -o "$SSH_USER"', "install -d")
+
+    def run() -> str:
+        subprocess.run(["bash", "-euc", part], check=True, env={"PATH": "/usr/bin:/bin", "WAZUH_MANAGER_IP": "10.0.0.2"})
+        return conf.read_text(encoding="utf-8")
+
+    first = run()
+    assert "<localfile>" in first
+    assert run() == first

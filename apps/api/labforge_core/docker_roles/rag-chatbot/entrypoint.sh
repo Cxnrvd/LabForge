@@ -6,6 +6,9 @@ install -o chatbot -m 0644 /dev/null /var/log/chatbot.json
 
 if [ -n "${WAZUH_MANAGER_IP:-}" ]; then
     sed -i "s/<address>.*<\/address>/<address>${WAZUH_MANAGER_IP}<\/address>/" /var/ossec/etc/ossec.conf
+    # Once only: this script also runs when the machine is started again, and a second copy of these
+    # settings would make the agent read every line twice.
+    if ! grep -q '<location>/var/log/chatbot.json</location>' /var/ossec/etc/ossec.conf; then
     cat >> /var/ossec/etc/ossec.conf <<'CONF'
 
 <ossec_config>
@@ -17,6 +20,7 @@ if [ -n "${WAZUH_MANAGER_IP:-}" ]; then
   </localfile>
 </ossec_config>
 CONF
+    fi
     for _ in $(seq 1 30); do
         if /var/ossec/bin/agent-auth -m "$WAZUH_MANAGER_IP"; then break; fi
         sleep 2

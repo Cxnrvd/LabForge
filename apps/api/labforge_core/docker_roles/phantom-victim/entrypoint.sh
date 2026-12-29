@@ -88,6 +88,9 @@ service auditd start 2>/dev/null || echo "[phantom-victim] auditd did not start;
 if [ -n "$WAZUH_MANAGER_IP" ] && [ -x /var/ossec/bin/agent-auth ]; then
     sed -i "s/<address>.*<\/address>/<address>${WAZUH_MANAGER_IP}<\/address>/" /var/ossec/etc/ossec.conf
 
+    # Once only: this script also runs when the machine is started again, and a second copy of these
+    # settings would make the agent read every line twice.
+    if ! grep -q '<location>/var/log/phantom.log</location>' /var/ossec/etc/ossec.conf; then
     # The stock ossec.conf ships `/etc,/usr/bin,/usr/sbin` as one scheduled syscheck entry.
     # We watch /etc in realtime below, so pull /etc out of the scheduled block to avoid two
     # watchers racing on the same path. /usr/bin and /usr/sbin stay on the default schedule.
@@ -124,6 +127,7 @@ if [ -n "$WAZUH_MANAGER_IP" ] && [ -x /var/ossec/bin/agent-auth ]; then
   </localfile>
 </ossec_config>
 CONF
+    fi
 
     for _ in $(seq 1 30); do
         if /var/ossec/bin/agent-auth -m "$WAZUH_MANAGER_IP" 2>/dev/null; then
