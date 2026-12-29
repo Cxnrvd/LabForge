@@ -1,35 +1,41 @@
 # API and command line
 
+Run these from the `LabForge` folder, after [installing](install.md).
+
 ## API
 
-All routes under `/api/v1/`. Live OpenAPI at <http://127.0.0.1:8000/docs>.
-
-Common endpoints:
-
-```
-GET    /api/v1/templates
-POST   /api/v1/topologies/validate
-POST   /api/v1/generate            → zip with Vagrantfile + provisioners
-GET    /api/v1/cves/search?q=…     → NVD search
-GET    /api/v1/labs                → provisioned-lab state
-POST   /api/v1/labs/build          → kick off a build in the background
-```
-
----
-
-## CLI
+Start the API on its own:
 
 ```bash
-labforge templates pull basic-ad --output basic-ad.json
-labforge run basic-ad.json
-labforge status basic-ad
-labforge destroy basic-ad
+pnpm dev:api
+```
+
+Every address starts with `/api/v1/`. The full list is at <http://127.0.0.1:8000/docs> while it runs.
+
+| Request | What it does |
+|---|---|
+| `GET /api/v1/templates` | List the labs |
+| `POST /api/v1/topologies/validate` | Check a lab file |
+| `POST /api/v1/generate` | Get the lab's build files as a zip |
+| `GET /api/v1/cves/search?q=...` | Search the NVD for CVEs |
+| `GET /api/v1/labs` | List your labs and their state |
+| `POST /api/v1/labs/build` | Build a lab in the background |
+
+## Command line
+
+The command line builds labs with Vagrant, so use it for the VMware labs. Keep the API running in another terminal while you list or pull a lab.
+
+```bash
+uv run --project apps/api labforge templates list
+uv run --project apps/api labforge templates pull basic-ad --output basic-ad.json
+uv run --project apps/api labforge run basic-ad.json
+uv run --project apps/api labforge status
+uv run --project apps/api labforge destroy basic-ad
 ```
 
 ## Open the app with one command
 
-The desktop shell ships with a `labforge` launcher that starts the services and opens a window
-in one command. Link it on PATH once:
+Link the launcher once, and `labforge` opens the app from any folder:
 
 ```bash
 cd apps/desktop
@@ -48,5 +54,4 @@ labforge --no-ui        # run both services headless (prints the URL)
 labforge -h             # full flag list
 ```
 
-Closing the terminal (or Ctrl-C) stops every subprocess it started. The launcher is
-`apps/desktop/bin/labforge.js`.
+Closing the terminal, or pressing Ctrl-C, stops everything it started.

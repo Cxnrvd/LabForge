@@ -9,30 +9,27 @@
 | `packages/schema/`   | Shared topology schema (Zod + Pydantic)                           |
 | `packages/agent/`    | `labforge` CLI that drives `vagrant up` / `docker compose up`     |
 
-The CLI is optional: everything you can do from the web UI you can do
-from the API.
-
-For working on LabForge itself, run the API and the web interface separately:
+Install [what you need](install.md) first. Then run the API and the web interface:
 
 ```bash
+git clone https://github.com/Cxnrvd/LabForge.git
+cd LabForge
 pnpm install
-pip install uv && uv venv
-pnpm run setup        # API + agent Python deps via uv
-pnpm dev              # → API on :8000, web on :3000, concurrently
-# or, in two terminals:
-pnpm dev:api
-pnpm dev:web
+pnpm run setup        # Python packages for the API
+pnpm dev              # API on :8000, web on :3000
 ```
 
 Open <http://127.0.0.1:3000>.
 
-```bash
-pnpm typecheck                        # web + schema
-pnpm --filter @labforge/web dev
+Run the tests before you send a change:
 
-# Backend
-cd apps/api && uv run pytest
-cd apps/api && uv run ruff check .
+```bash
+pnpm typecheck
+pnpm lint
+pnpm test:web
+cd apps/api
+uv run pytest
+uv run ruff check .
 ```
 
 The Zod schema (`packages/schema/src/index.ts`) and Pydantic schema

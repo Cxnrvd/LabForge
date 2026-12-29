@@ -46,8 +46,8 @@ interface CommandSpec {
 const OS_COMMANDS: Record<Os, CommandSpec[]> = {
   macos: [
     { cmd: "brew install --cask docker" },
-    { cmd: "brew install node pnpm uv python@3.12" },
-    { cmd: "brew install --cask vagrant", note: "optional, for VM labs only" },
+    { cmd: "brew install git node pnpm uv python@3.12" },
+    { cmd: "brew install --cask vagrant", note: "only for the VMware labs" },
   ],
   linux: [
     { cmd: "curl -fsSL https://get.docker.com | sh" },
@@ -58,19 +58,21 @@ const OS_COMMANDS: Record<Os, CommandSpec[]> = {
   windows: [
     { cmd: "winget install Docker.DockerDesktop" },
     {
-      cmd: "winget install OpenJS.NodeJS.LTS pnpm.pnpm astral-sh.uv",
+      cmd: "winget install Git.Git OpenJS.NodeJS.LTS pnpm.pnpm astral-sh.uv Python.Python.3.12",
     },
     {
       cmd: "winget install Hashicorp.Vagrant",
-      note: "optional, for VM labs only",
+      note: "only for the VMware labs",
     },
   ],
 };
 
 const START_COMMANDS: CommandSpec[] = [
+  { cmd: "git clone https://github.com/Cxnrvd/LabForge.git" },
+  { cmd: "cd LabForge" },
   { cmd: "pnpm install" },
-  { cmd: "pnpm run setup", note: "installs the API dependencies with uv" },
-  { cmd: "pnpm dev", note: "web app on port 3000" },
+  { cmd: "pnpm build:web" },
+  { cmd: "pnpm desktop", note: "opens the LabForge window" },
 ];
 
 /** The first lab the guide suggests, and the template whose images step 3 downloads. */
@@ -329,9 +331,9 @@ export default function SetupGuidePage(): React.JSX.Element {
                       Install prerequisites
                     </h2>
                     <p className="text-sm text-muted-foreground">
-                      LabForge needs Docker with Compose, plus Node, pnpm and uv
-                      to run from source. Vagrant is optional and only used for
-                      VM based labs.
+                      LabForge needs Git, Docker, Node, pnpm, Python and uv. The
+                      VMware labs also need VMware, and Vagrant with its VMware
+                      plugin.
                     </p>
                   </div>
                   <Segmented<Os>
@@ -349,13 +351,6 @@ export default function SetupGuidePage(): React.JSX.Element {
                       <CommandLine key={c.cmd} spec={c} />
                     ))}
                   </div>
-                  {os === "windows" && (
-                    <p className="text-xs text-muted-foreground">
-                      Docker Desktop (WSL2) is the main path. VM labs also need Vagrant plus
-                      VirtualBox or VMware Workstation; if VirtualBox fails with
-                      VERR_NEM_VM_CREATE_FAILED, Hyper-V is sharing the CPU.
-                    </p>
-                  )}
                   {checkQ.isLoading ? (
                     <Callout>Checking this machine...</Callout>
                   ) : docker?.state === "ok" && compose?.state === "ok" ? (
@@ -386,8 +381,7 @@ export default function SetupGuidePage(): React.JSX.Element {
                   <div>
                     <h2 className="text-base font-semibold">Start LabForge</h2>
                     <p className="text-sm text-muted-foreground">
-                      From the repository folder. The web app opens on port 3000
-                      and talks to the API on its own.
+                      Run these in a terminal, one after the other.
                     </p>
                   </div>
                   <div className="space-y-2">
