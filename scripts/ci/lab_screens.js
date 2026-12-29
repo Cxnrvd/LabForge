@@ -274,10 +274,12 @@ async function windowsConsole(host, url = `http://127.0.0.1:${hostPort(host, 800
 
 const wait = (seconds) => new Promise((r) => setTimeout(r, seconds * 1000));
 
-// Record the traffic of a machine's network and open it in Wireshark.
+// Record the traffic of one machine, from inside its own network, to open it in Wireshark.
 function record(host, port, to) {
-  const id = docker("inspect", "-f", "{{range .NetworkSettings.Networks}}{{.NetworkID}} {{end}}", container(host)).split(" ")[0];
-  return spawn("sudo", ["tcpdump", "-Z", "root", "-U", "-i", `br-${id.slice(0, 12)}`, "-w", to, "port", String(port)], { stdio: "ignore" });
+  const pid = docker("inspect", "-f", "{{.State.Pid}}", container(host));
+  const recording = spawn("sudo", ["nsenter", "-t", pid, "-n", "tcpdump", "-Z", "root", "-U", "-i", "eth0", "-w", to, "port", String(port)]);
+  recording.stderr.on("data", (d) => console.log(`tcpdump: ${String(d).trim().slice(0, 200)}`));
+  return recording;
 }
 
 async function wireshark(pcap, filter) {
@@ -289,7 +291,7 @@ async function wireshark(pcap, filter) {
     const app = spawn("wireshark", ["-r", pcap, "-Y", filter], { env, stdio: "ignore" });
     try {
       await wait(20);
-      const id = spawnSync("xdotool", ["search", "--onlyvisible", "--name", "pcap"], { env, encoding: "utf8" }).stdout.trim().split("\n").pop();
+      const id = spawnSync("xdotool", ["search", "--onlyvisible", "--name", "pcap|Wireshark"], { env, encoding: "utf8" }).stdout.trim().split("\n").pop();
       spawnSync("xdotool", ["windowmove", id, "0", "0", "windowsize", id, "1440", "860"], { env });
       await wait(4);
       spawnSync("import", ["-window", "root", picture], { env });

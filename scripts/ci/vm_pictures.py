@@ -29,10 +29,10 @@ PROGRAMS = {
     "CA01": [("authority", "certsrv.msc")], "MSSQL01": [("services", "services.msc")],
 }
 TYPED = {
-    "red-team-range": {"kali": ["nmap -Pn -n --open -p 22,80,445,3306,3389,8080 fw01"], "fw01": ["ip -br addr", "sudo iptables -L FORWARD -v -n | head -n 24"],
+    "red-team-range": {"kali": ["nmap -Pn -n --open -p 22,80,445,3306,3389,8080 fw01"], "fw01": ["sudo iptables -L LABFORGE-IN -v -n"],
                        "web01": ["systemctl --no-pager --type=service --state=running | grep -iE 'tomcat|shop|ssh'", "ss -lnt"],
                        "db01": ["systemctl status mysql --no-pager | head -n 9", "ss -lnt"]},
-    "telecom-ad-rts": {"kali": ["nmap -Pn -n --open -p 25,53,80,143,445,1433,3389 fw01 DNS01"], "fw01": ["ip -br addr", "sudo iptables -t nat -S"],
+    "telecom-ad-rts": {"kali": ["nmap -Pn -n --open -p 25,53,80,143,445,1433,3389 fw01 DNS01"], "fw01": ["sudo iptables -L LABFORGE-IN -v -n"],
                        "DNS01": ["systemctl status named --no-pager | head -n 9", "ss -lnt"], "MAIL01": ["ss -lnt", "systemctl --no-pager --type=service --state=running | grep -iE 'postfix|dovecot'"]},
     "identity-compromise-help-desk": {"operator": ["nmap -Pn -n --open -p 22,80,445,3389,8080 idp lab-dc"]},
     "edge-breach-to-ransom": {"affiliate": ["nmap -Pn -n --open -p 22,445,3389 vpn-edge lab-dc files"], "files": ["systemctl status smbd --no-pager | head -n 9", "ls -l /srv"]},
@@ -46,9 +46,9 @@ TYPED = {
 
 def pages(slug: str, nodes: dict) -> list[dict]:
     if slug == "red-team-range":
-        return [{"name": "web-shop", "url": f"http://{nodes['fw01'].ip}/"}]
+        return [{"name": "web-shop", "url": f"http://{nodes['fw01'].ip}/showcase/index.action"}]
     if slug == "telecom-ad-rts":
-        return [{"name": "portal", "url": f"http://{nodes['fw01'].ip}/"}]
+        return [{"name": "portal", "url": f"http://{nodes['fw01'].ip}/customer.aspx"}]
     if slug == "identity-compromise-help-desk":
         base = f"http://{nodes['idp'].ip}:8080"
         login = {"url": f"{base}/admin/master/console/", "user": "admin", "password": nodes["idp"].credentials.password}

@@ -40,6 +40,10 @@ The control screen of the factory floor.
 
 ![The control screen of the factory floor.](../../pictures/smart-factory-inside-hmi.webp)
 
+The same screen during the attack: the boiler is far too hot and the alarm is on.
+
+![The same screen during the attack: the boiler is far too hot and the alarm is on.](../../pictures/smart-factory-inside-hmi-alarm.webp)
+
 OpenPLC on the boiler controller.
 
 ![OpenPLC on the boiler controller.](../../pictures/smart-factory-inside-plc-boiler.webp)
@@ -56,9 +60,9 @@ The Wazuh dashboard after the attack.
 
 ![The Wazuh dashboard after the attack.](../../pictures/smart-factory-inside-wazuh-hunting.webp)
 
-Wazuh sees a Modbus write to a controller.
+The alert for the write to the controller, opened.
 
-![Wazuh sees a Modbus write to a controller.](../../pictures/smart-factory-inside-wazuh-events.webp)
+![The alert for the write to the controller, opened.](../../pictures/smart-factory-inside-alert-modbus.webp)
 
 ## In LabForge
 

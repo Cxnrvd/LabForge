@@ -24,8 +24,7 @@ jobs:
       fail-fast: false
       matrix:
         slug:
-          - hunt-and-mail
-          - ransomware-intrusion-lab
+          - smart-factory
     steps:
       - uses: actions/checkout@v4
 
