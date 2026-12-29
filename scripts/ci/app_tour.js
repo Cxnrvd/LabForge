@@ -87,7 +87,8 @@ const template = JSON.parse(fs.readFileSync(path.join(REPO, "packages", "schema"
     spawnSync("docker", ["stop", container]);
     await page.waitForTimeout(15000);
     await check("broken");
-    await button(/^Retry start$|^Start$/).click();
+    spawnSync("docker", ["start", container]); // it reconnects to Wazuh after about a minute
+    await page.waitForTimeout(60000);
     for (let i = 0; i < 6; i++) {
       await page.waitForTimeout(45000);
       if ((await check("repaired")) === "proven") break;

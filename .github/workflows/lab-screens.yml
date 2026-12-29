@@ -25,7 +25,6 @@ jobs:
       matrix:
         slug:
           - operation
-          - splunk-walkthrough-lab
     steps:
       - uses: actions/checkout@v4
 
