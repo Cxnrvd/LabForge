@@ -23,6 +23,16 @@ A small Splunk server, a Linux victim and an attacker.
 | victim | 10.90.0.20 | Ubuntu 22.04 |
 | attacker | 10.90.0.100 | Kali Linux |
 
+## Inside the machines
+
+Splunk with the login log of the victim.
+
+![Splunk with the login log of the victim.](../../pictures/splunk-walkthrough-lab-inside-splunk-events.webp)
+
+The wrong passwords, found with one search.
+
+![The wrong passwords, found with one search.](../../pictures/splunk-walkthrough-lab-inside-splunk-failed.webp)
+
 ## In LabForge
 
 Running:

@@ -106,6 +106,10 @@ You can add a mailbox or a hunting tool to a lab of your own. Here is a phishing
 
 ![The results of a hunt in Velociraptor](docs/pictures/velociraptor-hunt.webp)
 
+Caldera can play the attacker for you. Here it runs the same steps on three machines, one after the other.
+
+![An operation in Caldera](docs/pictures/caldera-operation.webp)
+
 ## Build your own
 
 <table><tr><td width="50%"><img src="docs/pictures/packs.webp" alt="Vulnerability packs"><br><b>Packs</b><br>250 vulnerable or realistic pieces to put on a machine, each with its own checks.</td><td width="50%"><img src="docs/pictures/scenarios.webp" alt="Scenarios"><br><b>Scenarios</b><br>Timed attacks with questions and a debrief, or a tabletop exercise with no lab at all.</td></tr></table>
