@@ -12,6 +12,10 @@ Build a cyber range on your own computer. Pick one of 26 labs or draw your own n
 
 ![The Templates page](docs/pictures/templates.webp)
 
+Click a machine to change its address, VLAN, memory, CVEs and packs. **Attack path** marks in red how an attacker could get in.
+
+![The Smart Factory with its attack path in red and a PLC selected](docs/pictures/canvas-settings.webp)
+
 **2. Launch it and watch it run.** LabForge checks your computer first, then builds. The monitor shows every machine, its address and its open ports. You can pause, take a snapshot, open a console or break things on purpose.
 
 ![The Smart Factory with all 13 machines running](docs/pictures/smart-factory-running.webp)
