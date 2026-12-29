@@ -60,7 +60,7 @@ def test_the_driver_patch_applies_to_files_with_windows_line_endings():
 def test_a_short_network_fault_does_not_end_the_build():
     vf = _artifacts().vagrantfile
     assert vf.count("download did not work, trying again") == 2
-    assert vf.count("usbutils && exit 0") == 2
+    assert vf.count("&& exit 0") == 2
     for script in _artifacts().provisioner_scripts.values():
         assert 'Acquire::Retries "8";' in script
 
@@ -206,3 +206,49 @@ def test_the_exercise_uses_the_adapter_and_not_hostapds_own_interface(tmp_path):
         out = subprocess.run(["sh", "-c", f"echo {pick}"], capture_output=True, text=True,
                              env={"PATH": f"{tmp_path}:/usr/bin:/bin"}, timeout=10).stdout
         assert out == "wlan0\n", pick
+
+
+def _start_adapter(tmp_path, works_after: int) -> tuple[int, str, str]:
+    """Run the adapter's start script against stand-ins: it comes up at the given load of the driver."""
+    usb, net = tmp_path / "usb" / "1-1", tmp_path / "net"
+    for folder in (usb, net):
+        folder.mkdir(parents=True)
+    (usb / "idVendor").write_text("0bda\n")
+    (usb / "idProduct").write_text("f179\n")
+    (usb / "authorized").write_text("1\n")
+    (tmp_path / "bin").mkdir()
+    log = tmp_path / "log"
+    for name, text in (
+        ("modprobe", f'echo start >> {log}; [ "$(grep -c start {log})" -lt {works_after} ] || touch {net}/wlan0'),
+        ("rmmod", f"echo stop >> {log}"),
+        ("sleep", f'[ "$(cat {usb}/authorized)" = 1 ] || echo off >> {log}'),
+    ):
+        (tmp_path / "bin" / name).write_text(f"#!/bin/bash\n{text}\n")
+        (tmp_path / "bin" / name).chmod(0o755)
+    script = role_installers._RTL_UP.replace("/sys/bus/usb/devices", str(usb.parent)).replace("/sys/class/net", str(net))
+    done = subprocess.run(["bash", "-c", script], capture_output=True, text=True, timeout=30,
+                          env={"PATH": f"{tmp_path}/bin:/usr/bin:/bin"})
+    return done.returncode, log.read_text(), (usb / "authorized").read_text().strip()
+
+
+def test_an_adapter_that_did_not_switch_on_is_reset_and_started_again(tmp_path):
+    # Seen on a real one: "Failed power on" after a start without firmware, and nothing tried again.
+    assert _start_adapter(tmp_path / "fine", 1) == (0, "start\n", "1")
+    code, log, authorized = _start_adapter(tmp_path / "stuck", 3)
+    assert code == 0 and authorized == "1"
+    assert log.split() == ["start", "stop", "start", "stop", "off", "start"]
+    code, log, _ = _start_adapter(tmp_path / "dead", 99)
+    assert code == 1 and log.count("off") == 4
+
+
+def test_the_firmware_is_there_before_the_new_kernel_loads_the_driver():
+    vagrantfile = _artifacts().vagrantfile
+    step = vagrantfile.split('"backports-kernel-upgrade"')[1].split("SCRIPT'\n")[1].split("SCRIPT\n")[0]
+    assert step.index("/lib/firmware/rtlwifi/rtl8188fufw.bin") < step.index("exit 0")
+    assert "labforge-rtl-up" in vagrantfile.split('config.vm.define "ap-target"')[1].split('"usb-radio-recover"')[1]
+
+
+def test_an_access_point_gets_its_settings_even_if_the_adapter_comes_later():
+    for role in ("hostapd", "hostapd-second"):
+        missing = role_installers.LINUX_INSTALLERS[role].script.split("No wireless interface found yet")[1].split("\nfi\n")[0]
+        assert "IFACE=wlan0" in missing and "exit" not in missing

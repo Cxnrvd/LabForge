@@ -92,6 +92,26 @@ _AP_ADAPTER_CAME_BACK = (
     "EOF\n"
     "udevadm control --reload 2>/dev/null || true\n"
 )
+# Starts the Realtek adapter, also when an earlier start left it stuck ("Failed power on"): from the second
+# try on, the adapter is switched off and on again on its USB port, like unplugging it.
+_RTL_UP = r"""#!/bin/bash
+up() { for i in $(seq 1 15); do [ -e /sys/class/net/wlan0 ] && return 0; sleep 1; done; return 1; }
+modprobe rtl8xxxu 2>/dev/null
+up && exit 0
+for try in 1 2 3 4 5; do
+  echo "[rtl8188fu-wifi-driver] the adapter did not start, trying again ($try)"
+  rmmod rtl8xxxu 2>/dev/null
+  if [ "$try" -gt 1 ]; then
+    for d in /sys/bus/usb/devices/*; do
+      [ "$(cat "$d/idVendor" 2>/dev/null):$(cat "$d/idProduct" 2>/dev/null)" = 0bda:f179 ] || continue
+      echo 0 > "$d/authorized"; sleep 2; echo 1 > "$d/authorized"; sleep 1
+    done
+  fi
+  modprobe rtl8xxxu 2>/dev/null
+  up && exit 0
+done
+exit 1
+"""
 # The adapter's own interface. `iw dev` lists the newest one first, and the OWE-transition scenario has a
 # second one (wlan01), so the first line can be the wrong one. The shortest name is the adapter's.
 _WIFI_IFACE = (
@@ -1426,11 +1446,16 @@ apt-get update -y && apt-get install -y vault
         "Realtek RTL8188FU (0bda:f179) AP-mode driver via mainline rtl8xxxu (needs kernel 6.10+)",
         _APT_PREAMBLE + (
             "apt-get install -y -qq usbutils iw\n"
+            "cat > /usr/local/sbin/labforge-rtl-up <<'EOF'\n"
+            + _RTL_UP +
+            "EOF\n"
+            "chmod 755 /usr/local/sbin/labforge-rtl-up\n"
+            # After the reboot VMware can take a moment to hand the adapter over.
+            "for i in $(seq 1 30); do lsusb 2>/dev/null | grep -qi '0bda:f179' && break; sleep 1; done\n"
             "if ! lsusb 2>/dev/null | grep -qi '0bda:f179'; then\n"
             "  echo '[rtl8188fu-wifi-driver] no Realtek RTL8188FU (0bda:f179) adapter visible to "
             "this VM — pass it through (VMware) and run: vagrant provision '\n"
             "else\n"
-            "  modprobe rtl8xxxu 2>/dev/null || true\n"
             "  if [ ! -f /lib/firmware/rtlwifi/rtl8188fufw.bin ]; then\n"
             "    echo '[rtl8188fu-wifi-driver] fetching rtl8188fufw.bin (missing from the "
             "firmware-realtek package on this box)'\n"
@@ -1439,15 +1464,10 @@ apt-get update -y && apt-get install -y vault
             "/tmp/rtl8188fu-fw && break; sleep 20; done\n"
             "    install -D -m644 /tmp/rtl8188fu-fw/firmware/rtl8188fufw.bin "
             "/lib/firmware/rtlwifi/rtl8188fufw.bin\n"
-            "    rmmod rtl8xxxu 2>/dev/null || true\n"
-            "    modprobe rtl8xxxu\n"
             "  fi\n"
-            "  for i in $(seq 1 40); do\n"
-            "    [ -n \"$(ls /sys/class/net | grep -E '^wlan')\" ] && break\n"
-            "    sleep 1\n"
-            "  done\n"
-            "  iw dev || echo '[rtl8188fu-wifi-driver] driver loaded but no wireless interface "
-            "appeared — check dmesg | grep rtl8xxxu'\n"
+            "  /usr/local/sbin/labforge-rtl-up || echo '[rtl8188fu-wifi-driver] the adapter did not "
+            "start — check dmesg | grep rtl8xxxu'\n"
+            "  iw dev || true\n"
             # Same rationale as atbm-wifi-driver's matching drop-in: hostapd can
             # start before the dongle has enumerated after a reboot/resume.
             "  mkdir -p /etc/systemd/system/hostapd.service.d\n"
@@ -1571,8 +1591,10 @@ apt-get update -y && apt-get install -y vault
             "if [ -z \"$IFACE\" ]; then\n"
             "  echo 'No wireless interface found yet — pass the USB adapter through "
             "(see README) then re-run: systemctl restart hostapd dnsmasq' \n"
-            "  exit 0\n"
+            # The settings are written all the same, so the access point starts once the adapter is there.
+            "  IFACE=wlan0\n"
             "fi\n"
+            "mkdir -p /etc/udev/rules.d /etc/systemd/system\n"
             # Only one interface may use the adapter's address. A second one (made by an older version for
             # the OWE-transition scenario) kept a Realtek adapter from ever starting its access point:
             # "Could not set interface wlan0 flags (UP): Name not unique on network". That scenario now
@@ -1651,8 +1673,10 @@ apt-get update -y && apt-get install -y vault
             "if [ -z \"$IFACE\" ]; then\n"
             "  echo 'No wireless interface found yet — pass the USB adapter through "
             "(see README) then re-run: systemctl restart hostapd dnsmasq' \n"
-            "  exit 0\n"
+            # The settings are written all the same, so the access point starts once the adapter is there.
+            "  IFACE=wlan0\n"
             "fi\n"
+            "mkdir -p /etc/udev/rules.d /etc/systemd/system\n"
             "cat > /etc/hostapd/hostapd.conf <<EOF\n"
             "interface=$IFACE\n"
             "driver=nl80211\n"
