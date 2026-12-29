@@ -60,6 +60,10 @@ The Wazuh dashboard after the attack.
 
 ![The Wazuh dashboard after the attack.](../../pictures/smart-factory-inside-wazuh-hunting.webp)
 
+The write that does it, in Wireshark: one command to the boiler controller.
+
+![The write that does it, in Wireshark: one command to the boiler controller.](../../pictures/smart-factory-inside-wireshark.webp)
+
 The alert for the write to the controller, opened.
 
 ![The alert for the write to the controller, opened.](../../pictures/smart-factory-inside-alert-modbus.webp)
