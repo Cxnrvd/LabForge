@@ -10,6 +10,26 @@ verify:
     name: Kali sees its Wi-Fi adapter
     command: "iw dev | grep -c Interface"
     expect_regex: '^[1-9]'
+  # An adapter can be there and still receive nothing. Cutting its power is what cures that, so say so.
+  - type: command
+    name: Kali hears Wi-Fi networks
+    timeout: 90
+    command: |
+      W=$(iw dev | awk '$1=="Interface"{print $2}' | sort | head -1)
+      [ -n "$W" ] || { echo "no Wi-Fi adapter"; exit 1; }
+      if iw dev "$W" info | grep -q 'type monitor'; then
+        a=$(cat /sys/class/net/$W/statistics/rx_packets); sleep 5; b=$(cat /sys/class/net/$W/statistics/rx_packets)
+        [ "$b" -gt "$a" ] && { echo "hears traffic"; exit 0; }
+      else
+        ip link set "$W" up
+        for i in 1 2 3 4 5 6; do
+          n=$(timeout 11 iw dev "$W" scan 2>/dev/null | grep -c '^BSS ')
+          [ "$n" -gt 0 ] && { echo "hears $n networks"; exit 0; }
+          sleep 3
+        done
+      fi
+      echo "hears nothing: unplug this adapter, wait 10 seconds, plug it back in and check again"
+    expect_regex: '^hears (traffic|[1-9])'
   - type: command
     name: The Wi-Fi tools are installed
     command: "m=''; for t in aircrack-ng hcxdumptool hcxpcapngtool mdk4 eaphammer hostapd-wpe; do command -v $t >/dev/null || m=\"$m $t\"; done; echo \"missing:$m\""

@@ -155,3 +155,32 @@ def test_the_capture_keeps_trying_until_the_access_point_is_up():
         unit = role_installers.LINUX_INSTALLERS[role].script.split("labforge-wifi-capture.service <<EOF")[1]
         unit, service = unit.split("EOF")[0].split("[Service]")
         assert "StartLimitIntervalSec=0" in unit and "RestartSec=3" in service
+
+
+def test_an_access_point_broadcasts_again_when_its_adapter_is_plugged_back_in():
+    for host in ("ap-target", "ap-second"):
+        script = _artifacts().provisioner_scripts[f"provision_{host}.sh"]
+        rule = script.split("90-labforge-ap.rules <<EOF\n")[1].split("EOF")[0]
+        # Only the adapter's own interface: the scenarios add and remove a second one.
+        assert 'ACTION=="add"' in rule and 'KERNEL=="$IFACE"' in rule
+        # try-restart leaves an access point alone that was stopped on purpose.
+        assert "try-restart hostapd.service" in rule
+        assert script.index("90-labforge-ap.rules") < script.index("systemctl enable --now hostapd")
+
+
+def _hears(tmp_path, kind: str, scan: str) -> str:
+    import yaml
+
+    pack = Path(role_installers.__file__).parents[1] / "packs" / "library" / "wifi-kali-ready" / "pack.yaml"
+    check = next(c for c in yaml.safe_load(pack.read_text())["verify"] if c["name"] == "Kali hears Wi-Fi networks")
+    iw = f'case "$*" in dev) echo "Interface wlan9";; *info) echo "type {kind}";; *scan) {scan};; esac'
+    for name, text in (("iw", iw), ("ip", "exit 0"), ("sleep", "exit 0")):
+        (tmp_path / name).write_text(f"#!/bin/bash\n{text}\n")
+        (tmp_path / name).chmod(0o755)
+    return subprocess.run(["sh", "-c", check["command"]], capture_output=True, text=True,
+                          env={"PATH": f"{tmp_path}:/usr/bin:/bin"}, timeout=30).stdout
+
+
+def test_prove_it_notices_an_adapter_that_receives_nothing(tmp_path):
+    assert _hears(tmp_path, "managed", "echo 'BSS a'; echo 'BSS b'") == "hears 2 networks\n"
+    assert "unplug this adapter" in _hears(tmp_path, "managed", "exit 0")

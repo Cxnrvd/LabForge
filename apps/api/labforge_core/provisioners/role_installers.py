@@ -83,6 +83,15 @@ _APT_PREAMBLE = (
 )
 
 
+# An adapter that is unplugged and plugged in again comes back as a new interface. hostapd keeps
+# running but no longer broadcasts, so it has to start again. Does nothing while hostapd is stopped.
+_AP_ADAPTER_CAME_BACK = (
+    "cat > /etc/udev/rules.d/90-labforge-ap.rules <<EOF\n"
+    'ACTION=="add", SUBSYSTEM=="net", KERNEL=="$IFACE", '
+    'RUN+="/bin/systemctl --no-block try-restart hostapd.service dnsmasq.service"\n'
+    "EOF\n"
+    "udevadm control --reload 2>/dev/null || true\n"
+)
 # The adapter's own interface. `iw dev` lists the newest one first, and the OWE-transition scenario has a
 # second one (wlan01), so the first line can be the wrong one. The shortest name is the adapter's.
 _WIFI_IFACE = (
@@ -1589,6 +1598,7 @@ apt-get update -y && apt-get install -y vault
             "dhcp-range=10.50.50.10,10.50.50.100,12h\n"
             "EOF\n"
             "ip addr add 10.50.50.1/24 dev \"$IFACE\" 2>/dev/null || true\n"
+            + _AP_ADAPTER_CAME_BACK +
             "systemctl enable --now hostapd || echo '[!] hostapd failed to start — "
             "check journalctl -u hostapd, a common cause is the adapter not "
             "supporting AP mode (iw list | grep -A5 \"Supported interface modes\")'\n"
@@ -1663,6 +1673,7 @@ apt-get update -y && apt-get install -y vault
             "dhcp-range=10.60.60.10,10.60.60.100,12h\n"
             "EOF\n"
             "ip addr add 10.60.60.1/24 dev \"$IFACE\" 2>/dev/null || true\n"
+            + _AP_ADAPTER_CAME_BACK +
             "systemctl enable --now hostapd || echo '[!] hostapd failed to start — "
             "check journalctl -u hostapd, a common cause is the adapter not "
             "supporting AP mode (iw list | grep -A5 \"Supported interface modes\")'\n"

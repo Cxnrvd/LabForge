@@ -31,7 +31,7 @@ REPO = Path(__file__).resolve().parents[2]
 DEBIAN = "https://cloud.debian.org/images/cloud/bookworm/latest/debian-12-generic-amd64.qcow2"
 WORK = Path("/tmp/wifi-lab")
 AP, AP2, KALI = "ap-target", "ap-second", "kali-wifi"
-NEEDS_ADAPTER = "Kali sees its Wi-Fi adapter"
+NEEDS_ADAPTER = ("Kali sees its Wi-Fi adapter", "Kali hears Wi-Fi networks")
 
 # The image's own DNS service holds port 53, which the access point needs. The lab's box has none.
 PLAIN_DNS = """systemctl disable --now systemd-resolved 2>/dev/null
@@ -119,8 +119,8 @@ def main() -> int:
         for host, script in made.verify_scripts.items():
             checks = parse_verify_output((kali(script) if host == KALI else vms[host].run(script)).stdout)
             for c in checks if show else []:
-                print("skipped" if c["check"] == NEEDS_ADAPTER else c["status"], host, c["check"], c["detail"])
-            failed += [c["check"] for c in checks if c["status"] != "ok" and c["check"] != NEEDS_ADAPTER]
+                print("skipped" if c["check"] in NEEDS_ADAPTER else c["status"], host, c["check"], c["detail"])
+            failed += [c["check"] for c in checks if c["status"] != "ok" and c["check"] not in NEEDS_ADAPTER]
             failed += [] if checks else [f"no checks ran on {host}"]
         return failed
 
