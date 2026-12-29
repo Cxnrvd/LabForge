@@ -26,6 +26,8 @@ Run "uv" { uv --version }
 # 2. Python env and packages (one environment, appspi\.venv, with the test tools)
 Run "install api, agent and dev tools" { uv sync --project apps/api --python 3.12 --extra dev --link-mode copy }
 Run "pnpm install" { if (Get-Command pnpm -ErrorAction SilentlyContinue) { pnpm install } else { "pnpm is missing: npm install -g pnpm" } }
+# Done here so the first opening of the app does not have to wait for it.
+Run "build the interface" { if (Get-Command pnpm -ErrorAction SilentlyContinue) { pnpm build:web } else { "skipped, pnpm is missing" } }
 
 # 3. Tool versions
 Run "docker" { docker version --format "client {{.Client.Version}} server {{.Server.Version}}" }

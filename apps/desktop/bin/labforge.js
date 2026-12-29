@@ -17,6 +17,8 @@ const http = require("node:http");
 const net = require("node:net");
 const path = require("node:path");
 
+const { needsRebuild, stampBuild } = require("../src/web-build");
+
 const IS_WIN = process.platform === "win32";
 
 const ROOT = path.resolve(__dirname, "..", "..", "..");
@@ -182,46 +184,6 @@ function waitForUrl(url, label, seconds = 180) {
   });
 }
 
-// Watched source paths for the production-build-freshness check. Same list as
-// apps/desktop/src/services.js; keep them in sync.
-const WEB_WATCH = ["app", "components", "lib", "styles", "public", "package.json", "next.config.ts", "next.config.js", "next.config.mjs", "tsconfig.json"];
-
-function latestWebMtime() {
-  let newest = 0;
-  const visit = (p) => {
-    let st;
-    try { st = fs.statSync(p); } catch { return; }
-    if (st.isDirectory()) {
-      let kids;
-      try { kids = fs.readdirSync(p); } catch { return; }
-      for (const k of kids) {
-        if (k === "node_modules" || k === ".next" || k.startsWith(".")) continue;
-        visit(path.join(p, k));
-      }
-    } else if (st.mtimeMs > newest) {
-      newest = st.mtimeMs;
-    }
-  };
-  for (const item of WEB_WATCH) visit(path.join(WEB, item));
-  return newest;
-}
-
-function webNeedsRebuild() {
-  const buildId = path.join(WEB, ".next", "BUILD_ID");
-  if (!fs.existsSync(buildId)) return true;
-  const stamp = path.join(WEB, ".next", ".labforge-source-mtime");
-  let stamped = 0;
-  try { stamped = Number(fs.readFileSync(stamp, "utf8").split("\n")[0].trim()) || 0; } catch { /* no stamp yet */ }
-  return !stamped || latestWebMtime() > stamped + 1000;
-}
-
-function stampWebBuild() {
-  // Line 1: latest source mtime. Line 2: the API URL baked into the production build, so a
-  // later labforge run with a different API URL triggers a rebuild.
-  const stamp = path.join(WEB, ".next", ".labforge-source-mtime");
-  try { fs.writeFileSync(stamp, `${latestWebMtime()}\n${WEB_API_URL}\n`, "utf8"); } catch { /* best effort */ }
-}
-
 // The web app's next.config bakes LABFORGE_API_URL into the production build's /api/*
 // rewrite target. Without this, the build default is http://127.0.0.1:8000 and /api/*
 // hits a 500 at 3000 when the user opens the UI in a browser against --no-ui or
@@ -240,25 +202,14 @@ function runWebProd() {
   return spawnChild("web", "pnpm", ["exec", "next", "start", "-H", "127.0.0.1", "-p", "3000"], WEB, WEB_ENV);
 }
 
-// Rebuild when the baked API URL in the stamp no longer matches the one we would bake now
-// (a later change to WEB_API_URL would otherwise ship a stale rewrite without a rebuild).
-function webStampMatches() {
-  const stamp = path.join(WEB, ".next", ".labforge-source-mtime");
-  try {
-    const body = fs.readFileSync(stamp, "utf8").trim().split("\n");
-    const bakedUrl = body[1] || "";
-    return bakedUrl === WEB_API_URL;
-  } catch { return false; }
-}
-
 async function buildWebIfStale() {
-  if (!webNeedsRebuild() && webStampMatches()) return true;
+  if (!needsRebuild(WEB, WEB_API_URL)) return true;
   process.stdout.write("Building the interface (first start only, a minute or two)...\n");
-  const b = spawnChild("web-build", "pnpm", ["exec", "next", "build"], WEB, WEB_ENV);
+  const b = spawnChild("web-build", "pnpm", ["exec", "next", "build"], WEB, { ...WEB_ENV, LABFORGE_QUICK_BUILD: "1" });
   return new Promise((resolve) => {
     b.on("exit", (code) => {
       if (code === 0) {
-        stampWebBuild();
+        stampBuild(WEB, WEB_API_URL);
         resolve(true);
       } else {
         process.stderr.write("Interface build failed; run `pnpm -C apps/web build` for details.\n");

@@ -12,50 +12,9 @@ const net = require("node:net");
 const path = require("node:path");
 const httpProxy = require("http-proxy");
 
+const { needsRebuild, stampBuild } = require("./web-build");
+
 const isWin = process.platform === "win32";
-
-// Treat the pre-built apps/web/.next as stale and rebuild when any watched source file is
-// newer than the stamp we write next to BUILD_ID. Without this, a Next production build left
-// over from an older commit can serve 500s to `next start` and the window hangs on splash.
-const WEB_WATCH = ["app", "components", "lib", "styles", "public", "package.json", "next.config.ts", "next.config.js", "next.config.mjs", "tsconfig.json"];
-
-function latestMtime(root) {
-  let newest = 0;
-  const visit = (p) => {
-    let st;
-    try { st = fs.statSync(p); } catch { return; }
-    if (st.isDirectory()) {
-      let kids;
-      try { kids = fs.readdirSync(p); } catch { return; }
-      for (const k of kids) {
-        if (k === "node_modules" || k === ".next" || k.startsWith(".")) continue;
-        visit(path.join(p, k));
-      }
-    } else if (st.mtimeMs > newest) {
-      newest = st.mtimeMs;
-    }
-  };
-  for (const item of WEB_WATCH) visit(path.join(root, item));
-  return newest;
-}
-
-function needsRebuild(webDir) {
-  const buildId = path.join(webDir, ".next", "BUILD_ID");
-  if (!fs.existsSync(buildId)) return true;
-  const stamp = path.join(webDir, ".next", ".labforge-source-mtime");
-  let stamped = 0;
-  try { stamped = Number(fs.readFileSync(stamp, "utf8").split("\n")[0].trim()) || 0; } catch { /* no stamp yet */ }
-  const latest = latestMtime(webDir);
-  // Rebuild if either (a) we have no stamp at all (the build came from somewhere else), or
-  // (b) a source file has changed since the stamp. A small 1 s epsilon avoids filesystem
-  // timestamp noise.
-  return !stamped || latest > stamped + 1000;
-}
-
-function stampBuild(webDir) {
-  const stamp = path.join(webDir, ".next", ".labforge-source-mtime");
-  try { fs.writeFileSync(stamp, String(latestMtime(webDir)), "utf8"); } catch { /* best effort */ }
-}
 
 // A port that is only handed out, and not in use yet, can be given again: name those in `taken`.
 async function freePort(taken = []) {
@@ -186,7 +145,7 @@ class Services {
       const webDir = path.join(repo, "apps", "web");
       if (needsRebuild(webDir)) {
         this.onStatus("Building the interface (first start only, a minute or two)");
-        const b = this.spawn("web-build", "pnpm", ["exec", "next", "build"], { cwd: webDir, env });
+        const b = this.spawn("web-build", "pnpm", ["exec", "next", "build"], { cwd: webDir, env: { ...env, LABFORGE_QUICK_BUILD: "1" } });
         await new Promise((resolve, reject) => {
           b.child.on("exit", (code) => (code === 0 ? resolve() : reject(new Error("Building the interface failed. The log has the details."))));
         });

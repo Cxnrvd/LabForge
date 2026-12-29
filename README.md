@@ -63,11 +63,13 @@ Vagrant + VirtualBox/VMware are only needed for VM-based labs.
 git clone -b beta https://github.com/Cxnrvd/LabForge.git
 cd LabForge
 pnpm install
+pnpm build:web
 pnpm desktop
 ```
 
-The first start builds the web interface (a minute or two), and the first
-`pnpm desktop` also installs the Python packages and may download the
+`pnpm build:web` prepares the web interface once (about a minute). If you skip
+it, or after an update that changes the interface, the app does it when it
+opens. The first `pnpm desktop` also installs the Python packages and may download the
 Electron runtime before the window appears. The window opens on free ports, carries its own API, and shuts
 both down when you close it. The first build of a Wazuh-based lab (Account
 Compromise Chain, Beast Ransomware Walkthrough, Linux Kill Chain &mdash;
