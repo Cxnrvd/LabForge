@@ -32,9 +32,21 @@ The publicly reported Beast playbook, from an exposed service to mass file chang
 
 ## Inside the machines
 
-The virtualisation host after the attack.
+The attacker is logged in on the virtualisation host. The files are already locked.
 
-![The virtualisation host after the attack.](../../pictures/beast-ransomware-walkthrough-inside-virt-host.webp)
+![The attacker is logged in on the virtualisation host. The files are already locked.](../../pictures/beast-ransomware-walkthrough-inside-shell.webp)
+
+The alert for that kind of login, opened: who, from where and when.
+
+![The alert for that kind of login, opened: who, from where and when.](../../pictures/beast-ransomware-walkthrough-inside-alert-login.webp)
+
+The ransom note.
+
+![The ransom note.](../../pictures/beast-ransomware-walkthrough-inside-virt-host.webp)
+
+The alert for the locked files, opened.
+
+![The alert for the locked files, opened.](../../pictures/beast-ransomware-walkthrough-inside-alert-files.webp)
 
 The Wazuh dashboard after the attack.
 

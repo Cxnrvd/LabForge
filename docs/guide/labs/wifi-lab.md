@@ -34,6 +34,10 @@ On Windows, LabForge may move the lab to a VMware network your computer already 
 
 ## Inside the machines
 
+A scan finds the lab's network. This picture was taken with simulated radios.
+
+![A scan finds the lab's network. This picture was taken with simulated radios.](../../pictures/wifi-lab-inside-air.webp)
+
 The guest Wi-Fi page of the lounge.
 
 ![The guest Wi-Fi page of the lounge.](../../pictures/wifi-lab-inside-guest-portal.webp)

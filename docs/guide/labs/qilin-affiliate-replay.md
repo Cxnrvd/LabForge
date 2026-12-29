@@ -49,4 +49,10 @@ The network as the VPN machine sees it.
 
 On Windows, LabForge may move the lab to a VMware network your computer already has. The start of each address then changes, and the last number stays the same.
 
+## Inside the machines
+
+Sysmon events in Event Viewer on the domain controller.
+
+![Sysmon events in Event Viewer on the domain controller.](../../pictures/qilin-affiliate-replay-inside-lab-dc-sysmon.webp)
+
 [All labs](README.md)
