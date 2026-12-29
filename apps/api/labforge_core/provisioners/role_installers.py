@@ -92,8 +92,9 @@ _AP_ADAPTER_CAME_BACK = (
     "EOF\n"
     "udevadm control --reload 2>/dev/null || true\n"
 )
-# Starts the Realtek adapter (rtl8xxxu). Shutting a machine down does not switch the chip off, and the driver
-# cannot start a chip that is still on: "Failed power on", again on every reload, USB reset and new machine.
+# Starts the Realtek adapter (rtl8xxxu). The chip can arrive still switched on (seen when a new lab took over an
+# adapter that an earlier one had handed back to Windows), and the driver then never starts it: "Failed power
+# on", again on every reload and USB reset. A plain restart of the machine does not cause it.
 # So when wlan0 does not come up, the chip is switched off with the same register writes the driver uses to
 # power it down (rtl8188fu_active_to_emu and _emu_to_disabled), and the driver is loaded again.
 _RTL_UP = r'''#!/usr/bin/python3
@@ -1544,8 +1545,8 @@ apt-get update -y && apt-get install -y vault
             "start — check dmesg | grep rtl8xxxu'\n"
             "  iw dev || true\n"
             # Same rationale as atbm-wifi-driver's matching drop-in: hostapd can
-            # start before the dongle has enumerated after a reboot/resume. The chip also stays on over a
-            # restart, so hostapd starts it with labforge-rtl-up, which waits and switches it off if needed.
+            # start before the dongle has enumerated after a reboot/resume. It can also
+            # be stuck, so hostapd starts it with labforge-rtl-up, which waits and switches it off if needed.
             "  mkdir -p /etc/systemd/system/hostapd.service.d\n"
             "  cat > /etc/systemd/system/hostapd.service.d/labforge-rtl.conf <<'EOF'\n"
             "[Service]\n"
