@@ -48,7 +48,9 @@ const QUERY = "MATCH p=(a:Base)-[:MemberOf]->(b:Group) RETURN p LIMIT 120";
   }
   await wait(30);
 
-  const browser = await chromium.launch({ channel: "chrome", args: ["--no-sandbox"] });
+  // The map needs WebGL, and Chrome no longer draws it in software unless told to. Runners have no graphics card.
+  const gl = ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"];
+  const browser = await chromium.launch({ channel: "chrome", args: ["--no-sandbox", ...gl] });
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2, colorScheme: "dark" });
   const page = await context.newPage();
   await page.goto(`${BASE}/ui/login`, { waitUntil: "load" });
