@@ -4,6 +4,7 @@ import * as React from "react";
 import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { MoreHorizontal } from "lucide-react";
 import { toast } from "sonner";
 
 import type { LabConfig } from "@labforge/schema";
@@ -22,6 +23,13 @@ import { useLiveBus, type LiveBusEvent } from "@/lib/api/live-bus";
 import { useImageActions } from "@/lib/api/images";
 import { Button } from "@/components/ui/button";
 import { Chip } from "@/components/ui/chip";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { ServiceLink } from "@/components/ui/service-link";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { Tile } from "@/components/ui/tile";
 import { Segmented } from "@/components/ui/segmented";
@@ -41,7 +49,7 @@ import { JournalTab } from "@/components/monitor/live/journal-tab";
 import { LiveTab } from "@/components/monitor/live/live-tab";
 import { builtAgo } from "@/lib/live";
 import { pollUnlessGone } from "@/lib/utils/poll";
-import { LiveTopologyView } from "@/components/monitor/LiveTopologyView";
+import { LiveTopologyView, roleEndpoints } from "@/components/monitor/LiveTopologyView";
 import {
   TimeScrubber,
   type ScrubberSample,
@@ -254,6 +262,21 @@ export default function BuildMonitorPage() {
     staleTime: 60_000,
     retry: 0,
   });
+
+  // Docker labs open on this computer's published ports, VM labs on the machine's own address.
+  const webLinksFor = (vm: HeartbeatVm): { name: string; address: string; href: string }[] => {
+    if (labQ.data?.provider === "docker") {
+      return (endpointsQ.data ?? []).flatMap((e) =>
+        e.host === vm.hostname && e.url ? [{ name: e.label, address: e.address, href: e.url }] : [],
+      );
+    }
+    const ip = vm.ip;
+    const roles = topologyQ.data?.nodes.find((n) => n.config.hostname === vm.hostname)?.config.roles ?? [];
+    if (!ip) return [];
+    return roles
+      .flatMap((r) => roleEndpoints(r.split("@")[0] ?? r, ip))
+      .map((e) => ({ name: e.label, address: `${ip}:${e.port}`, href: `${e.scheme}://${ip}:${e.port}/` }));
+  };
 
   const isTerminalRef = React.useRef(false);
   const statusQ = useQuery<BuildStatusPayload>({
@@ -826,9 +849,8 @@ export default function BuildMonitorPage() {
                       <div
                         style={{
                           display: "grid",
-                          gridTemplateColumns: "repeat(3, 1fr)",
-                          gap: 1,
-                          background: "var(--line)",
+                          gridTemplateColumns: "repeat(auto-fill, minmax(280px, 1fr))",
+                          gap: 12,
                         }}
                       >
                         {snapVms.map((vm) => (
@@ -836,6 +858,7 @@ export default function BuildMonitorPage() {
                             key={vm.hostname}
                             vm={vm}
                             labId={id}
+                            webLinks={webLinksFor(vm)}
                             onSsh={handleSshFocus}
                           />
                         ))}
@@ -1031,10 +1054,13 @@ function defaultLogService(roles: string[] | undefined): string {
 function VmCard({
   vm,
   labId,
+  webLinks,
   onSsh,
 }: {
   vm: HeartbeatVm;
   labId: number;
+  /** Web pages this machine really has. */
+  webLinks: { name: string; address: string; href: string }[];
   onSsh: (hostname: string) => void;
 }) {
   const up = ["running", "starting", "unhealthy", "installing"].includes(vm.state);
@@ -1079,13 +1105,13 @@ function VmCard({
   };
 
   return (
-    <div style={{ background: "var(--bg)", padding: 16 }}>
+    <div style={{ background: "var(--bg)", padding: "10px 14px", border: "1px solid var(--line)", borderRadius: 8 }}>
       <div
         style={{
           display: "flex",
           alignItems: "center",
           gap: 8,
-          marginBottom: 6,
+          marginBottom: 2,
         }}
       >
         <span
@@ -1103,9 +1129,51 @@ function VmCard({
           <span className="d" />
           {stateWord(vm.state)}
         </span>
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button size="icon" variant="ghost" aria-label={`Actions for ${vm.hostname}`}>
+              <MoreHorizontal aria-hidden="true" />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            <DropdownMenuItem onSelect={() => onSsh(vm.hostname)}>Login command</DropdownMenuItem>
+            <DropdownMenuItem disabled={!up} onSelect={() => setLogsOpen(true)}>Logs</DropdownMenuItem>
+            {up && (
+              <DropdownMenuItem
+                disabled={nodeMut.isPending}
+                onSelect={() =>
+                  confirmAndRun(
+                    "pause",
+                    `Pause ${vm.hostname}?\n\nFreezes just this machine, keeping the rest of the lab running.`,
+                  )
+                }
+              >
+                Pause
+              </DropdownMenuItem>
+            )}
+            {!up && (
+              <DropdownMenuItem disabled={nodeMut.isPending} onSelect={() => nodeMut.mutate(suspended ? "resume" : "start")}>
+                {suspended ? "Resume" : "Start"}
+              </DropdownMenuItem>
+            )}
+            {(up || suspended) && (
+              <DropdownMenuItem
+                disabled={nodeMut.isPending}
+                onSelect={() =>
+                  confirmAndRun(
+                    "stop",
+                    `Stop ${vm.hostname}?\n\nStops just this machine, leaving the rest of the lab running.`,
+                  )
+                }
+              >
+                Stop
+              </DropdownMenuItem>
+            )}
+          </DropdownMenuContent>
+        </DropdownMenu>
       </div>
       <div className="meta-line">
-        {vm.ip ?? "no-ip"}
+        {vm.ip ?? "no address"}
         {vm.os ? ` · ${vm.os}` : ""}
         {vm.type ? ` · ${vm.type}` : ""}
       </div>
@@ -1120,117 +1188,13 @@ function VmCard({
           ))}
         </div>
       )}
-      <div style={{ display: "flex", gap: 4, marginTop: 10 }}>
-        <button
-          className="btn sm"
-          type="button"
-          style={{ flex: 1, justifyContent: "center" }}
-          onClick={() => onSsh(vm.hostname)}
-        >
-          SSH
-        </button>
-        {vm.ip ? (
-          <a
-            className="btn sm"
-            href={`http://${vm.ip}/`}
-            target="_blank"
-            rel="noreferrer"
-            style={{ flex: 1, justifyContent: "center" }}
-            title="Opens the node's IP on port 80 in a new tab — not every role serves a web UI, so a connection error here just means this node doesn't"
-          >
-            Web
-          </a>
-        ) : (
-          <button
-            className="btn sm"
-            type="button"
-            disabled
-            style={{ flex: 1, justifyContent: "center" }}
-            title="No IP yet — waiting on a heartbeat"
-          >
-            Web
-          </button>
-        )}
-        <button
-          className="btn sm"
-          type="button"
-          disabled={!up}
-          style={{ flex: 1, justifyContent: "center" }}
-          onClick={() => setLogsOpen(true)}
-          title={up ? undefined : "VM isn't running"}
-        >
-          Logs
-        </button>
-      </div>
-      <div style={{ display: "flex", gap: 4, marginTop: 4 }}>
-        {up && (
-          <>
-            <button
-              className="btn sm"
-              type="button"
-              disabled={nodeMut.isPending}
-              style={{ flex: 1, justifyContent: "center" }}
-              onClick={() =>
-                confirmAndRun(
-                  "pause",
-                  `Pause ${vm.hostname}?\n\nFreezes just this machine, keeping the rest of the lab running.`,
-                )
-              }
-              title="Freeze just this machine, leaving the rest of the lab running"
-            >
-              Pause
-            </button>
-            <button
-              className="btn sm"
-              type="button"
-              disabled={nodeMut.isPending}
-              style={{ flex: 1, justifyContent: "center" }}
-              onClick={() =>
-                confirmAndRun(
-                  "stop",
-                  `Stop ${vm.hostname}?\n\nStops just this machine, leaving the rest of the lab running.`,
-                )
-              }
-              title="Stop just this machine, leaving the rest of the lab running"
-            >
-              Stop
-            </button>
-          </>
-        )}
-        {!up && (
-          <button
-            className="btn sm"
-            type="button"
-            disabled={nodeMut.isPending}
-            style={{ flex: 1, justifyContent: "center" }}
-            onClick={() => nodeMut.mutate(suspended ? "resume" : "start")}
-            title={
-              suspended
-                ? "Resume just this machine, leaving the rest of the lab alone"
-                : "Start just this machine, leaving the rest of the lab alone"
-            }
-          >
-            {nodeMut.isPending ? "Working…" : suspended ? "Resume" : "Start"}
-          </button>
-        )}
-        {!up && suspended && (
-          <button
-            className="btn sm"
-            type="button"
-            disabled={nodeMut.isPending}
-            style={{ flex: 1, justifyContent: "center" }}
-            onClick={() =>
-              confirmAndRun(
-                "stop",
-                `Stop ${vm.hostname}?\n\nStops just this machine, leaving the rest of the lab running.`,
-              )
-            }
-            title="Stop just this machine, leaving the rest of the lab running"
-          >
-            Stop
-          </button>
-        )}
-      </div>
+      {up && webLinks.length > 0 && (
+        <div style={{ display: "flex", gap: 6, marginTop: 8, flexWrap: "wrap" }}>
+          {webLinks.map((l) => (
+            <ServiceLink key={l.href} name={l.name} address={l.address} href={l.href} />
+          ))}
+        </div>
+      )}
       {logsOpen && (
         <NodeLogModal
           labId={labId}

@@ -109,7 +109,7 @@ const WINDOWS_OS = new Set<OsType>([
 // UI/port are listed — see role_installers.py for the source of truth on
 // each port (e.g. splunk-enterprise installs only the forwarder, no web UI,
 // so it's deliberately absent here).
-function _roleEndpoints(role: string, ip: string): AccessEndpoint[] {
+export function roleEndpoints(role: string, ip: string): AccessEndpoint[] {
   switch (role) {
     case "captive-portal":
       return [{ ip, port: 80, label: "captive portal", scheme: "http" }];
@@ -142,7 +142,7 @@ function accessEndpoints(node: TopologyNode, published?: LabEndpoint[]): AccessE
   const out: AccessEndpoint[] = [];
   const seen = new Set<string>();
   for (const role of node.config.roles ?? []) {
-    for (const ep of _roleEndpoints(role.split("@")[0] ?? role, ip)) {
+    for (const ep of roleEndpoints(role.split("@")[0] ?? role, ip)) {
       const key = `${ep.port}`;
       if (seen.has(key)) continue;
       seen.add(key);

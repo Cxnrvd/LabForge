@@ -2,9 +2,14 @@
 
 import * as React from "react";
 import type { LabConfig } from "@labforge/schema";
-import { reachability } from "@/lib/reachability";
+import { reachability, type Cell } from "@/lib/reachability";
 import { cn } from "@/lib/utils/cn";
 
+/** Short enough for one line in the table: "✓ tcp/80", "✓ 9200", "✕ tcp/445". */
+function cellText(c: Cell): string {
+  const what = c.text.replace(/^denied | allowed$/g, "").replace(/^custom\//, "");
+  return c.kind === "allowed" ? `✓ ${what}` : c.kind === "denied" ? `✕ ${what}` : c.text;
+}
 
 export function NetworkTab({ topology, machines }: { topology: LabConfig | undefined; machines: React.ReactNode }) {
   const [tab, setTab] = React.useState<"matrix" | "dns" | "forwards" | "machines">("matrix");
@@ -34,19 +39,23 @@ export function NetworkTab({ topology, machines }: { topology: LabConfig | undef
           </p>
           <div style={{ overflowX: "auto" }}>
             <table className="mono" style={{ borderCollapse: "collapse", fontSize: 12 }}>
-              <thead><tr><th style={{ padding: "6px 10px", textAlign: "left", color: "var(--ink-mute)" }}>From \ To</th>{r.hosts.map((h) => <th key={h.id} scope="col" style={{ padding: "6px 10px", textAlign: "left" }}>{h.name}</th>)}</tr></thead>
+              <thead><tr><th style={{ padding: "6px 10px", textAlign: "left", color: "var(--ink-mute)" }}>From \ To</th>{r.hosts.map((h) => <th key={h.id} scope="col" style={{ padding: "6px 10px", textAlign: "left", whiteSpace: "nowrap", textTransform: "none", letterSpacing: 0 }}>{h.name}</th>)}</tr></thead>
               <tbody>
                 {r.hosts.map((row) => (
                   <tr key={row.id} style={{ borderTop: "1px solid var(--line)" }}>
-                    <th scope="row" style={{ padding: "6px 10px", textAlign: "left" }}>{row.name}</th>
+                    <th scope="row" style={{ padding: "6px 10px", textAlign: "left", whiteSpace: "nowrap", textTransform: "none", letterSpacing: 0 }}>{row.name}</th>
                     {r.hosts.map((col) => {
                       const c = r.cell(row.id, col.id);
                       return (
                         <td key={col.id} style={{ padding: 2 }}>
                           {c.kind === "self" ? <span style={{ padding: "4px 8px", color: "var(--ink-mute)" }}>–</span> : (
                             <button type="button" className="btn sm" aria-pressed={pick?.from === row.id && pick?.to === col.id} onClick={() => setPick({ from: row.id, to: col.id })}
-                              style={{ color: c.kind === "denied" || c.kind === "blocked" ? "var(--ink-mute)" : undefined }}>
-                              {c.kind === "allowed" ? "✓ " : c.kind === "denied" ? "✕ " : ""}{c.text}
+                              style={{
+                                whiteSpace: "nowrap",
+                                color: c.kind === "allowed" ? undefined : "var(--ink-mute)",
+                                ...(c.kind === "open" || c.kind === "blocked" ? { borderColor: "transparent", background: "transparent" } : {}),
+                              }}>
+                              {cellText(c)}
                             </button>
                           )}
                         </td>
