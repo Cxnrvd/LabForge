@@ -270,6 +270,21 @@ def test_endpoints_are_read_back_from_a_built_workspace(tmp_path):
     assert endpoints_from_workspace(tmp_path / "missing") == []
 
 
+def test_the_wazuh_dashboard_gets_a_link_that_opens(tmp_path):
+    from labforge_core.services.compose_generator import build_bundle, endpoints_from_workspace
+
+    files, _ = build_bundle(get_template("beast-ransomware-walkthrough"), project="lf8-x", port_free=lambda p: p != 443)
+    for rel, content in files.items():
+        target = tmp_path / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(content if isinstance(content, bytes) else content.encode())
+
+    found = {ep["host"]: ep for ep in endpoints_from_workspace(tmp_path)}
+    assert found["wazuh-dashboard"]["url"] == "https://127.0.0.1:1443/"  # 443 was busy
+    assert found["wazuh-dashboard"]["label"] == "Wazuh dashboard"
+    assert found["wazuh-manager"]["url"] is None
+
+
 def test_endpoints_route(fake, session, tmp_path):
     lab = _build(session, tmp_path)
     app = FastAPI()

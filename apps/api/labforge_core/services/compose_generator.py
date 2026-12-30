@@ -1024,7 +1024,14 @@ _WEB_ROLES: dict[str, tuple[str, str]] = {
     "openplc-conveyor": ("/", "Conveyor PLC"),
     "fuxa-hmi": ("/", "Control screen"),
     "test-camera": ("/live", "Camera"),
+    "wazuh-dashboard": ("/", "Wazuh dashboard"),
+    "splunk-enterprise": ("/", "Splunk"),
+    "caldera-lite": ("/", "Caldera"),
+    "log4shell-target": ("/", "Vulnerable app"),
+    "rag-chatbot": ("/", "Chatbot"),
+    "orion-standin": ("/plugins", "Orion"),
 }
+_HTTPS_ROLES = frozenset({"wazuh-dashboard"})
 
 
 def endpoints(
@@ -1056,8 +1063,9 @@ def endpoints(
             role_name = next((parse_role(r)[0] for r in node.config.roles if parse_role(r)[0] in _WEB_ROLES), None)
             if role_name and container_port in DOCKER_ROLES[role_name].ports[:1]:
                 path, label = _WEB_ROLES[role_name]
+                scheme = "https" if role_name in _HTTPS_ROLES else "http"
                 out.append(
-                    {"host": host, "label": label, "url": f"http://{address}{path}", "address": address,
+                    {"host": host, "label": label, "url": f"{scheme}://{address}{path}", "address": address,
                      "kind": "web", "host_port": host_port}
                 )
             else:

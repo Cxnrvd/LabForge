@@ -19,6 +19,7 @@ interface NodeAccessEndpoint {
   port: number;
   label: string;
   scheme?: "http" | "https";
+  href?: string;
 }
 
 export type LiveTopologyNodeData = Record<string, unknown> & {
@@ -137,10 +138,10 @@ export function LiveTopologyNode({ data }: { data: LiveTopologyNodeData }) {
               return ep.scheme ? (
                 <a
                   key={ep.port}
-                  href={`${ep.scheme}://${ep.ip}:${ep.port}/`}
+                  href={ep.href ?? `${ep.scheme}://${ep.ip}:${ep.port}/`}
                   target="_blank"
                   rel="noreferrer"
-                  title={`${ep.label} — opens ${ep.scheme}://${address}/ in a new tab`}
+                  title={`${ep.label}: opens ${ep.scheme}://${address}/ in a new tab`}
                   className="nodrag nopan rounded bg-muted px-1.5 py-0.5 font-mono text-[10px] leading-tight underline decoration-dotted underline-offset-2 hover:bg-muted/70 hover:text-foreground"
                 >
                   {address}

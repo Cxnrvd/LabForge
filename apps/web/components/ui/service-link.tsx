@@ -32,7 +32,8 @@ interface ServiceLinkProps {
   name: string;
   /** The address shown in mono. */
   address: string;
-  href: string;
+  /** Leave out for a port that a browser cannot open: the address is shown without a link. */
+  href?: string;
   /** Leave out when no check has looked at this service yet: no mark is shown rather than a guess. */
   health?: ServiceHealth;
   /** Services with a login get a key button that opens the credentials popover. */
@@ -42,19 +43,21 @@ interface ServiceLinkProps {
 
 /** Service pill: health mark, name, address, external-link glyph, and a key when there is a login. */
 export function ServiceLink({ name, address, href, health, onShowLogin, className }: ServiceLinkProps): React.ReactElement {
+  const Pill = href ? "a" : "span";
   return (
     <span className={cn("inline-flex min-w-0 max-w-full items-center gap-0.5", className)}>
-      <a
-        href={href}
-        target="_blank"
-        rel="noreferrer"
-        className="inline-flex h-6 min-w-0 max-w-full items-center gap-1.5 whitespace-nowrap rounded-md border border-line bg-bg-2 px-2 text-xs text-ink-dim no-underline hover:border-line-2 hover:text-ink"
+      <Pill
+        {...(href ? { href, target: "_blank", rel: "noreferrer" } : {})}
+        className={cn(
+          "inline-flex h-6 min-w-0 max-w-full items-center gap-1.5 whitespace-nowrap rounded-md border border-line bg-bg-2 px-2 text-xs text-ink-dim no-underline",
+          href && "hover:border-line-2 hover:text-ink",
+        )}
       >
         {health && <HealthMark name={name} health={health} />}
         <span>{name}</span>
         <span className="min-w-0 truncate font-mono text-[11px] text-ink-mute">{address}</span>
-        <ExternalLink aria-label="opens in a new tab" className="size-3 shrink-0" />
-      </a>
+        {href && <ExternalLink aria-label="opens in a new tab" className="size-3 shrink-0" />}
+      </Pill>
       {onShowLogin && (
         <button
           type="button"

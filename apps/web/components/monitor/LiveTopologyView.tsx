@@ -16,7 +16,7 @@ import { useQuery } from "@tanstack/react-query";
 import { EdgeInspector } from "@/components/monitor/edge-inspector";
 
 import type { LabConfig, NodeType, OsType, Protocol, TopologyNode } from "@labforge/schema";
-import { api, type BuildPhase, type BuildPhasesPayload } from "@/lib/api/client";
+import { api, type BuildPhase, type BuildPhasesPayload, type LabEndpoint } from "@/lib/api/client";
 import { useLiveBus, type LiveBusEvent } from "@/lib/api/live-bus";
 import { pollUnlessGone } from "@/lib/utils/poll";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -94,6 +94,7 @@ interface AccessEndpoint {
   port: number;
   label: string; // what it's for, e.g. "captive portal" / "ssh" — shown as a suffix, never standing in for the address
   scheme?: "http" | "https"; // present only for entries that are actually clickable
+  href?: string; // the full address, when it is more than scheme, ip and port
 }
 
 const WINDOWS_OS = new Set<OsType>([
@@ -123,7 +124,19 @@ function _roleEndpoints(role: string, ip: string): AccessEndpoint[] {
   }
 }
 
-function accessEndpoints(node: TopologyNode): AccessEndpoint[] {
+// A Docker lab is opened through the ports it publishes on this computer. Its machines' own
+// addresses only work inside Docker on Windows and Mac. `published` is undefined for VM labs.
+function accessEndpoints(node: TopologyNode, published?: LabEndpoint[]): AccessEndpoint[] {
+  if (published) {
+    return published
+      .filter((e) => e.host === node.config.hostname)
+      .map((e) => ({
+        ip: "127.0.0.1",
+        port: e.host_port,
+        label: e.label,
+        ...(e.url ? { scheme: e.url.startsWith("https:") ? ("https" as const) : ("http" as const), href: e.url } : {}),
+      }));
+  }
   const ip = node.config.ip;
   const windows = WINDOWS_OS.has(node.config.os);
   const out: AccessEndpoint[] = [];
@@ -146,10 +159,11 @@ function accessEndpoints(node: TopologyNode): AccessEndpoint[] {
   return out;
 }
 
-function AccessPanel({ topology, labId }: { topology: LabConfig; labId: number }) {
+function AccessPanel({ topology, labId, published }: { topology: LabConfig; labId: number; published?: LabEndpoint[] }) {
   const nodes = topology.nodes.filter((n) => n.type !== "internet");
   if (nodes.length === 0) return null;
-  const wazuhManager = nodes.find((n) =>
+  // Only the VM install makes a password of its own. In Docker the login is the one in the list.
+  const wazuhManager = published ? undefined : nodes.find((n) =>
     (n.config.roles ?? []).some((r) => r.split("@")[0] === "wazuh-manager"),
   );
   return (
@@ -168,14 +182,15 @@ function AccessPanel({ topology, labId }: { topology: LabConfig; labId: number }
               {n.config.credentials.username}/{n.config.credentials.password}
             </span>
             <span className="flex flex-wrap gap-x-2 text-muted-foreground">
-              {accessEndpoints(n).map((ep, i) => {
+              {accessEndpoints(n, published).length === 0 && <code className="font-mono">{n.config.ip}</code>}
+              {accessEndpoints(n, published).map((ep, i) => {
                 const address = `${ep.ip}:${ep.port}`;
                 return (
                   <React.Fragment key={`${ep.ip}:${ep.port}`}>
                     {i > 0 && <span className="opacity-50">·</span>}
                     {ep.scheme ? (
                       <a
-                        href={`${ep.scheme}://${ep.ip}:${ep.port}/`}
+                        href={ep.href ?? `${ep.scheme}://${ep.ip}:${ep.port}/`}
                         target="_blank"
                         rel="noreferrer"
                         className="font-mono underline decoration-dotted underline-offset-2 hover:text-foreground"
@@ -273,6 +288,15 @@ function InnerView({ labId }: { labId: number }) {
     enabled: Number.isFinite(labId),
     staleTime: Infinity, // topology.json is frozen at build time
   });
+  const isDocker = topologyQ.data?.provider === "docker";
+  const publishedQ = useQuery<LabEndpoint[]>({
+    queryKey: ["lab-endpoints", labId],
+    queryFn: () => api.labEndpoints(labId),
+    enabled: isDocker,
+    staleTime: 60_000,
+    retry: 0,
+  });
+  const published = React.useMemo(() => (isDocker ? (publishedQ.data ?? []) : undefined), [isDocker, publishedQ.data]);
 
   const phasesQ = useQuery<BuildPhasesPayload>({
     queryKey: ["build-phases", labId],
@@ -365,13 +389,13 @@ function InnerView({ labId }: { labId: number }) {
           // Same endpoint list the AccessPanel shows below the canvas —
           // computed once here so the node itself is clickable too,
           // instead of a dead `<code>` tag with no link at all.
-          endpoints: accessEndpoints(n),
+          endpoints: accessEndpoints(n, published),
         },
         draggable: false,
         selectable: false,
       };
     });
-  }, [topology, vmStates, phases, overall]);
+  }, [topology, vmStates, phases, overall, published]);
 
   const flowEdges: Edge[] = React.useMemo(() => {
     if (!topology) return [];
@@ -491,7 +515,7 @@ function InnerView({ labId }: { labId: number }) {
         <Legend />
         <ZoomToolbar />
       </div>
-      {topology && <AccessPanel topology={topology} labId={labId} />}
+      {topology && <AccessPanel topology={topology} labId={labId} published={published} />}
     </div>
   );
 }

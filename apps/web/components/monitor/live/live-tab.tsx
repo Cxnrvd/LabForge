@@ -337,7 +337,7 @@ export function LiveTab({
                 (mine.length > 0 || n > 0) && (
                   <>
                     {mine.map((s) => (
-                      <ServiceLink key={`${s.label}-${s.host_port}`} name={s.label} address={s.address} href={s.url ?? "#"} health={healthFor(vm.hostname, upNow)} />
+                      <ServiceLink key={`${s.label}-${s.host_port}`} name={s.label} address={s.address} href={s.url ?? undefined} health={healthFor(vm.hostname, upNow)} />
                     ))}
                     {(faultList.data?.active[vm.hostname] ?? []).map((f) => (
                       <button
