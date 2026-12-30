@@ -99,7 +99,7 @@ function StepCard({
             className="mono"
             style={{
               padding: 8,
-              background: "var(--panel-2, #1a1a1a)",
+              background: "var(--bg-2)", color: "var(--ink)",
               borderRadius: 4,
               overflow: "auto",
               fontSize: 12,
@@ -129,7 +129,7 @@ function StepCard({
         )}
       </div>
       {hintOpen && step.hint && (
-        <div className="sub" style={{ marginTop: 8, padding: 8, background: "var(--panel-2, #1a1a1a)", borderRadius: 4 }}>
+        <div className="sub" style={{ marginTop: 8, padding: 8, background: "var(--bg-2)", color: "var(--ink)", borderRadius: 4 }}>
           {step.hint}
         </div>
       )}
