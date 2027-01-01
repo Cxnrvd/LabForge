@@ -1066,6 +1066,9 @@ export const api = {
     request<{ id: number; status: string; provider: string }>(`/labs/${labId}/pause`, { method: "POST" }),
   resumeLab: (labId: number) =>
     request<{ id: number; status: string; provider: string }>(`/labs/${labId}/resume`, { method: "POST" }),
+  /** Run the setup again on every machine, or on one, and create what is missing. Works like a build. */
+  rebuildLab: (labId: number, hostname?: string) =>
+    request<{ id: number; status: string; provider: string }>(`/labs/${labId}/rebuild${hostname ? `?hostname=${encodeURIComponent(hostname)}` : ""}`, { method: "POST" }),
   /** Restart one machine, or run its setup again. */
   restartNode: (labId: number, hostname: string) =>
     request<{ hostname: string; action: string }>(`/labs/${labId}/nodes/${encodeURIComponent(hostname)}/restart`, { method: "POST" }),

@@ -78,6 +78,7 @@ BUILD_LOG = "build.log"
 BUILD_EXIT = ".build.exit"
 BUILD_PID = ".build.pid"
 BUILD_ABORTED = ".build.aborted"
+BUILD_ONLY = ".build.only"  # the last run was for this one machine
 DAEMON_PID = ".labforge-daemon.pid"
 
 # Lab statuses that mean "something may be running or still starting".
@@ -406,21 +407,28 @@ def _shim_dir() -> Path:
     return d
 
 
-def _spawn_build(workspace: Path, argv: list[str], *, banner: str, env_extra: dict[str, str] | None = None) -> int:
+def _spawn_build(
+    workspace: Path, argv: list[str], *, banner: str, env_extra: dict[str, str] | None = None, only: str | None = None,
+) -> int:
     """Detach ``argv`` (``vagrant up ...`` / ``docker compose up ...``).
 
     The shim runs the command, captures its exit code, and writes the
     ``.build.exit`` sentinel however the command ends. Output goes to
-    ``build.log``.
+    ``build.log``. With ``only`` (one machine's hostname) the log goes on
+    below what is there, because it also says how far the others got.
     """
     # What an earlier build left here says nothing about this one.
     (workspace / BUILD_EXIT).unlink(missing_ok=True)
+    (workspace / BUILD_ONLY).unlink(missing_ok=True)
     log_path = workspace / BUILD_LOG
-    log_path.write_text(
-        f"--- build start {_utcnow().isoformat()} ---\n{banner}\n",
-        encoding="utf-8",
-    )
+    start = f"--- build start {_utcnow().isoformat()} ---\n{banner}\n"
+    if only:
+        (workspace / BUILD_ONLY).write_text(only, encoding="utf-8")
+        start = f"\n--- retry {only} ---\n{start}"
+    else:
+        log_path.write_text("", encoding="utf-8")
     fh = log_path.open("a", encoding="utf-8", buffering=1)  # line-buffered
+    fh.write(start)
 
     # On POSIX `start_new_session=True` detaches. On Windows use a new process
     # group plus a hidden console (CREATE_NO_WINDOW): unlike DETACHED_PROCESS,
@@ -1991,8 +1999,11 @@ def pause_lab(lab: Lab, session: Session) -> None:
         session.commit()
 
 
-def resume_lab(lab: Lab, session: Session) -> int:
+def resume_lab(lab: Lab, session: Session, *, rebuild: bool = False, only: str | None = None) -> int:
     """Start a stopped or paused lab again. Returns the build pid.
+
+    ``rebuild`` also runs the setup again on every machine, and creates the
+    ones that are missing. ``only`` does that for one machine.
 
     Docker: ``compose up``. Vagrant: ``vagrant resume`` when the lab was
     paused (fast, restores saved RAM state) or ``vagrant up`` when it was
@@ -2006,6 +2017,11 @@ def resume_lab(lab: Lab, session: Session) -> int:
         if workspace is None or not workspace.exists():
             raise HaltFailed("The lab workspace is gone. Build the lab again.")
         runtime = runtime_of(workspace)
+        if only is not None:
+            known = _compose_services(workspace) if runtime == "docker" else _expected_vm_hostnames(workspace)
+            if only not in known:
+                raise NodeNotFound(f"No machine named {only} in this lab")
+        rebuild = rebuild or only is not None
         if runtime == "docker":
             if not (workspace / docker_runtime.COMPOSE_FILE).exists():
                 raise HaltFailed("The lab workspace is gone. Build the lab again.")
@@ -2014,7 +2030,7 @@ def resume_lab(lab: Lab, session: Session) -> int:
             project = docker_runtime.read_project(workspace)
             if not project:
                 raise HaltFailed("The lab has no .labforge-project file, build it again.")
-            if lab.status == "paused":
+            if lab.status == "paused" and not rebuild:
                 # Containers are frozen, not stopped — `compose unpause` is
                 # near-instant and needs none of the cold-start machinery
                 # below (no prereq re-check, no sentinel reset, no spawned
@@ -2050,10 +2066,14 @@ def resume_lab(lab: Lab, session: Session) -> int:
                 wait = 1800
             else:
                 wait = 900
+            argv = docker_runtime.up_command(project, wait_timeout=wait)
+            if rebuild:
+                argv += ["--force-recreate", *(["--no-deps", only] if only else [])]
             pid = _spawn_build(
                 workspace,
-                docker_runtime.up_command(project, wait_timeout=wait),
-                banner=f"--- resume runtime=docker project={project} ---",
+                argv,
+                banner=f"--- {'rebuild' if rebuild else 'resume'} runtime=docker project={project} ---",
+                only=only,
             )
         else:
             if not (workspace / "Vagrantfile").exists():
@@ -2075,11 +2095,22 @@ def resume_lab(lab: Lab, session: Session) -> int:
             # boot-SSH flake (see its docstring) instead of letting one
             # transient hiccup report the whole resume as failed.
             verb = "up"
-            argv = _vagrant_up_argv(recover_hosts=_usb_radio_hosts(workspace))
+            radios = _usb_radio_hosts(workspace)
+            if rebuild:
+                # A plain `vagrant up` skips the setup of a machine whose setup broke off:
+                # Vagrant notes "provisioned" before it runs the scripts, not after.
+                argv = _vagrant_up_argv(
+                    ["vagrant", "up", "--provider", vagrant_provider_name(Provider(lab.provider)), _VAGRANT_UP_SERIAL,
+                     "--provision", *([only] if only else [])],
+                    recover_hosts=[h for h in radios if only in (None, h)],
+                )
+            else:
+                argv = _vagrant_up_argv(recover_hosts=radios)
             pid = _spawn_build(
                 workspace,
                 argv,
-                banner=f"--- resume runtime=vagrant verb={verb} ---",
+                banner=f"--- {'rebuild' if rebuild else 'resume'} runtime=vagrant verb={verb} ---",
+                only=only,
             )
         lab.status = "building"
         lab.updated_at = _utcnow()
@@ -2548,10 +2579,11 @@ def read_build_status(workspace: Path) -> dict:
         finished_at = body[1] if len(body) > 1 else None
         if aborted_file.exists():
             phase = "aborted"
-        elif exit_code == 0:
+        elif exit_code == 0 and (runtime_of(workspace) == "docker" or not (workspace / BUILD_ONLY).exists()):
             phase = "succeeded"
         else:
-            # Build exited non-zero. Check if any VM is still alive in
+            # One machine went well, which says nothing about the others, or the
+            # build exited non-zero. Check if any VM is still alive in
             # the hypervisor — if so this is a partial success rather
             # than a hard failure. If EVERY VM this workspace defines is
             # alive, treat it as a full success instead: a non-zero vagrant
@@ -2591,6 +2623,8 @@ def read_build_status(workspace: Path) -> dict:
                 exit_code = 0  # every machine is up AND provisioned: a late hiccup only.
             else:
                 phase = "partial"
+            if phase != "succeeded" and exit_code == 0:
+                exit_code = 1  # the retried machine is fine, the build as a whole is not
         result = {
             "phase": phase,
             "exit_code": exit_code,
@@ -2701,6 +2735,7 @@ def reconcile_if_dead(workspace: Path) -> dict:
 # and a shell provisioner's stdout with `    hostname:`; we accept both so
 # the end-of-script marker (printed by the provisioner) can mark a VM ready.
 _VM_LINE_RE = re.compile(r"^(?:==>|\s{2,})\s*([A-Za-z0-9][A-Za-z0-9._-]*):\s+(.*)$")
+_RETRY_RE = re.compile(r"^--- retry (\S+) ---$")
 _PHASE_MARKERS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("downloading", re.compile(r"^(Downloading:|Box Provider:|Adding box)")),
     ("importing", re.compile(r"^(Importing base box|Cloning VMware VM)")),
@@ -2785,6 +2820,10 @@ def _parse_docker_phases(workspace: Path) -> dict[str, str]:
         with path.open("r", encoding="utf-8", errors="replace") as fh:
             for raw in fh:
                 line = raw.rstrip("\n")
+                again = _RETRY_RE.match(line)
+                if again and again.group(1) in out:
+                    out[again.group(1)] = "defined"
+                    continue
                 m = _DOCKER_UNHEALTHY_RE.search(line)
                 if m:
                     # Compose says which machine blocked the build; keep saying so after a stop.
@@ -2850,6 +2889,11 @@ def parse_per_vm_phases(workspace: Path) -> dict[str, str]:
     try:
         with path.open("r", encoding="utf-8", errors="replace") as fh:
             for raw in fh:
+                again = _RETRY_RE.match(raw)
+                if again:  # this machine starts over, so what it did before no longer counts
+                    out.pop(again.group(1), None)
+                    error_seen.discard(again.group(1))
+                    continue
                 m = _VM_LINE_RE.match(raw)
                 if not m:
                     continue

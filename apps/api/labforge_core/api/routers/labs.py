@@ -1082,6 +1082,24 @@ def resume_lab_route(
     session: Annotated[Session, Depends(get_session)],
 ) -> LabSummary:
     """Start a stopped or paused lab again. Progress shows up in /build/status and /build/log."""
+    return _start_again(lab_id, session, code="resume_failed")
+
+
+@router.post("/{lab_id}/rebuild", response_model=LabSummary, dependencies=_BUILD_LIMIT)
+def rebuild_lab_route(
+    lab_id: LabId,
+    session: Annotated[Session, Depends(get_session)],
+    hostname: str | None = None,
+) -> LabSummary:
+    """Run the setup again on every machine, or only on ``hostname``, and create what is missing.
+
+    Works in the background like a build. Progress shows up in /build/status and /build/log."""
+    return _start_again(lab_id, session, code="rebuild_failed", rebuild=True, only=hostname)
+
+
+def _start_again(
+    lab_id: int, session: Session, *, code: str, rebuild: bool = False, only: str | None = None,
+) -> LabSummary:
     lab = session.get(Lab, lab_id)
     if lab is None:
         raise HTTPException(
@@ -1089,16 +1107,21 @@ def resume_lab_route(
             detail={"detail": f"Lab {lab_id} not found", "code": "not_found"},
         )
     try:
-        resume_lab(lab, session)
+        resume_lab(lab, session, rebuild=rebuild, only=only)
     except BuildPrereqError as exc:
         raise HTTPException(
             status_code=status.HTTP_412_PRECONDITION_FAILED,
             detail={"detail": str(exc), "code": exc.code},
         ) from exc
+    except NodeNotFound as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={"detail": str(exc), "code": "not_found"},
+        ) from exc
     except HaltFailed as exc:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail={"detail": str(exc), "code": "resume_failed"},
+            detail={"detail": str(exc), "code": code},
         ) from exc
     session.refresh(lab)
     return LabSummary.model_validate(lab, from_attributes=True)

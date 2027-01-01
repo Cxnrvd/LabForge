@@ -74,3 +74,24 @@ describe("request() error parsing", () => {
     } satisfies Partial<ApiError>);
   });
 });
+
+describe("the buttons of a failed build", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("rebuilds every machine in one request, or only the named one", async () => {
+    const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) => ({
+      ok: true,
+      status: 200,
+      json: async () => ({ id: 7, status: "building", provider: "vmware" }),
+    }));
+    vi.stubGlobal("fetch", fetchMock);
+    await api.rebuildLab(7);
+    await api.rebuildLab(7, "WKS01");
+    expect(fetchMock.mock.calls.map(([url, init]) => [String(url).replace(/^.*\/labs/, "/labs"), init?.method])).toEqual([
+      ["/labs/7/rebuild", "POST"],
+      ["/labs/7/rebuild?hostname=WKS01", "POST"],
+    ]);
+  });
+});

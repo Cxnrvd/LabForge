@@ -137,20 +137,15 @@ export function LiveTab({
     onError: (e) => notify.error("Could not upload the file", { description: e.detail }),
   });
 
-  const rebuildAll = useMutation<string[], ApiError, void>({
-    mutationFn: async () => {
-      const done: string[] = [];
-      for (const v of vms) {
-        await api.reprovisionNode(labId, v.hostname);
-        done.push(v.hostname);
-      }
-      return done;
-    },
-    onSuccess: (d) => {
+  const rebuild = useMutation<unknown, ApiError, string | undefined>({
+    mutationFn: (host) => api.rebuildLab(labId, host),
+    onSuccess: (_d, host) => {
       void qc.invalidateQueries({ queryKey: ["lab", labId] });
-      notify.success(`Setup is running again on ${d.length} machines`);
+      void qc.invalidateQueries({ queryKey: ["labs"] });
+      void qc.invalidateQueries({ queryKey: ["build-status", labId] });
+      notify.success(host ? `Setting up ${host} again` : "Setting up every machine again");
     },
-    onError: (e) => notify.error("Could not rebuild every machine", { description: e.detail }),
+    onError: (e, host) => notify.error(host ? `Could not retry ${host}` : "Could not rebuild every machine", { description: e.detail }),
   });
   const [atomicFor, setAtomicFor] = React.useState<string | null>(null);
   const [processesFor, setProcessesFor] = React.useState<string | null>(null);
@@ -385,14 +380,14 @@ export function LiveTab({
         </pre>
         <div className="flex flex-wrap gap-2">
           {stuck && (
-            <Button loading={act.isPending} onClick={() => act.mutate({ host: stuck[0], what: "reprovision" })}>
+            <Button loading={rebuild.isPending && rebuild.variables === stuck[0]} disabled={rebuild.isPending} onClick={() => rebuild.mutate(stuck[0])}>
               Retry {stuck[0]} only
             </Button>
           )}
           <Button variant="secondary" onClick={onResume}>
             Retry from this step
           </Button>
-          <Button variant="secondary" loading={rebuildAll.isPending} loadingLabel="Rebuilding" onClick={() => rebuildAll.mutate()}>
+          <Button variant="secondary" loading={rebuild.isPending && !rebuild.variables} loadingLabel="Rebuilding" disabled={rebuild.isPending} onClick={() => rebuild.mutate(undefined)}>
             Rebuild everything
           </Button>
           <Button variant="ghost" onClick={onOpenLogs}>
