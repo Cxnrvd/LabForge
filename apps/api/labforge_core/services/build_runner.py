@@ -1835,6 +1835,8 @@ _VAGRANT_UP_NOT_READY = "not yet ready for SSH"
 # a machine has answered once; without that file nothing was ever set up in it, so it is safe to
 # delete that one machine and make it again. A machine that has the file is never deleted.
 _VAGRANT_UP_NEVER_STARTED = "Timed out while waiting for the machine to boot"
+# Stands in for ``action_provision`` where LabForge took that away to have the setup run again.
+_SETUP_BEGUN = "labforge_setup_begun"
 
 # VirtualBox's provider has been default-serial on `vagrant up` for years, but
 # other providers (VMware, libvirt) default to parallel, and a parallel up
@@ -1876,7 +1878,8 @@ provider = base_argv[base_argv.index("--provider"):][:2] if "--provider" in base
 HOST_RE = re.compile(r"==>\\s+([A-Za-z0-9][A-Za-z0-9._-]*):")
 
 def was_set_up(host):
-    return bool(glob.glob(os.path.join(".vagrant", "machines", host, "*", "action_provision")))
+    return any(glob.glob(os.path.join(".vagrant", "machines", host, "*", name))
+               for name in ("action_provision", {_SETUP_BEGUN!r}))
 
 def make_again(host):
     print(f"[labforge] {{host}} froze in its first start and was never set up; "
@@ -1935,6 +1938,38 @@ for host in recover:
 sys.exit(rc)
 '''
     return [sys.executable, "-c", script]
+
+
+def _unfinished_setups(workspace: Path) -> set[str]:
+    """Machines whose setup the last run began and did not finish, going by build.log."""
+    hosts: set[str] = set()
+    try:
+        with (workspace / BUILD_LOG).open("r", encoding="utf-8", errors="replace") as fh:
+            for raw in fh:
+                m = _VM_LINE_RE.match(raw)
+                if not m:
+                    continue
+                host, rest = m.group(1), m.group(2)
+                # The radio step runs at every start, also on a machine that is done.
+                if rest.startswith("Running provisioner") and "usb-radio-recover" not in rest:
+                    hosts.add(host)
+                elif "LabForge provisioner complete" in rest:
+                    hosts.discard(host)
+    except OSError:
+        return set()
+    return hosts
+
+
+def _set_up_unfinished_again(workspace: Path) -> None:
+    """Make the next ``vagrant up`` run the setup again where it broke off.
+
+    Vagrant writes ``action_provision`` before it runs the scripts, so it takes such a machine for
+    done and skips it. Without the file it sets the machine up. Machines that are done keep theirs.
+    """
+    for host in _unfinished_setups(workspace):
+        for done in (workspace / ".vagrant" / "machines" / host).glob("*/action_provision"):
+            (done.parent / _SETUP_BEGUN).touch()
+            done.unlink()
 
 
 def halt_lab(lab: Lab, session: Session) -> None:
@@ -2105,6 +2140,7 @@ def resume_lab(lab: Lab, session: Session, *, rebuild: bool = False, only: str |
                     recover_hosts=[h for h in radios if only in (None, h)],
                 )
             else:
+                _set_up_unfinished_again(workspace)
                 argv = _vagrant_up_argv(recover_hosts=radios)
             pid = _spawn_build(
                 workspace,

@@ -1,6 +1,6 @@
-"""After a failed build: "Retry <machine> only" and "Rebuild everything".
+"""After a failed build: "Retry <machine> only", "Retry from this step" and "Rebuild everything".
 
-Both run in the background with their output in build.log, and both create machines that the failed
+All run in the background with their output in build.log, and create machines that the failed
 build never got to.
 """
 
@@ -131,6 +131,47 @@ def test_retry_runs_the_setup_of_that_machine_and_shows_it_in_the_log(lab, vagra
     lab.status = "partial"
     assert _post(lab, "?hostname=kali").status_code == 200
     assert _wait(lab)[1]["phase"] == "succeeded"
+
+
+def _resume(lab: Lab) -> None:
+    with TestClient(app) as client:
+        assert client.post(f"/api/v1/labs/{lab.id}/resume").status_code == 200
+
+
+def test_retry_from_this_step_finishes_what_broke_off_and_skips_what_is_done(lab, vagrant):
+    _resume(lab)
+    workspace, status = _wait(lab)
+    assert json.loads((workspace / "calls.jsonl").read_text()) == ["up"]
+    log = (workspace / build_runner.BUILD_LOG).read_text()
+    assert "provisioner complete for wks01" in log and "provisioner complete for kali" in log
+    assert "dc01: Machine already provisioned." in log
+    assert status["phase"] == "succeeded"
+
+    # Everything is done now, so the next start sets nothing up again.
+    lab.status = "stopped"
+    _resume(lab)
+    workspace, _ = _wait(lab)
+    assert "Running provisioner" not in (workspace / build_runner.BUILD_LOG).read_text()
+
+
+def test_the_radio_step_of_a_finished_machine_is_not_an_unfinished_setup(lab):
+    workspace = Path(lab.workspace_path)
+    (workspace / build_runner.BUILD_LOG).write_text(
+        "==> dc01: Running provisioner: usb-radio-recover (shell)...\n"
+        "==> wks01: Running provisioner: labforge-first-login (labforge_windows_ready)...\n")
+    assert build_runner._unfinished_setups(workspace) == {"wks01"}
+
+
+def test_a_half_set_up_machine_that_freezes_is_not_deleted(lab, vagrant, tmp_path, monkeypatch):
+    monkeypatch.setenv("LABFORGE_VAGRANT_WAIT", "0")
+    (tmp_path / "bin/vagrant").write_text(
+        "#!/bin/sh\necho \"$*\" >> calls.txt\n[ \"$1\" = up ] || exit 0\n"
+        "echo '==> wks01: Waiting for the machine to boot...'\n"
+        "echo 'Timed out while waiting for the machine to boot'\nexit 1\n")
+    _resume(lab)
+    workspace, _ = _wait(lab)
+    calls = (workspace / "calls.txt").read_text()
+    assert "up" in calls and "destroy" not in calls
 
 
 def test_an_unknown_machine_or_a_running_lab_is_refused(lab, monkeypatch):
