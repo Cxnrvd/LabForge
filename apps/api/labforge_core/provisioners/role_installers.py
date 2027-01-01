@@ -82,6 +82,19 @@ _APT_PREAMBLE = (
     "apt-get update -y >/dev/null 2>&1 || true\n"
 )
 
+# An older kalilinux/rolling box (the VMware build is 2023.4) ships an expired archive key, so
+# `apt-get update` fails and every package install then 404s against a stale index. Goes before the
+# update. The key is replaced only when the new one arrived.
+_KALI_KEY = (
+    "if grep -qi kali /etc/os-release; then\n"
+    "  if wget -qO /tmp/kali-key.asc https://archive.kali.org/archive-key.asc "
+    "&& gpg --batch --yes --dearmor -o /tmp/kali-key.gpg /tmp/kali-key.asc; then\n"
+    "    install -m 644 /tmp/kali-key.gpg /usr/share/keyrings/kali-archive-keyring.gpg\n"
+    "  fi\n"
+    "  rm -f /tmp/kali-key.asc /tmp/kali-key.gpg\n"
+    "fi\n"
+)
+
 
 # An adapter that is unplugged and plugged in again comes back as a new interface. hostapd keeps
 # running but no longer broadcasts, so it has to start again. Does nothing while hostapd is stopped.
@@ -2255,14 +2268,8 @@ apt-get update -y && apt-get install -y vault
         "desktop-xfce",
         "XFCE desktop + hypervisor guest integration (VirtualBox or VMware), for a node booted with gui: true",
         "export DEBIAN_FRONTEND=noninteractive\n"
-        # An older kalilinux/rolling box (the VMware build is 2023.4) ships an
-        # expired archive key, so `apt-get update` fails and every package
-        # install then 404s against a stale index. Refresh the key first and
-        # let a real update failure show instead of swallowing it.
-        "if grep -qi kali /etc/os-release; then\n"
-        "  wget -qO /usr/share/keyrings/kali-archive-keyring.gpg "
-        "https://archive.kali.org/archive-keyring.gpg || true\n"
-        "fi\n"
+        # Refresh the key first and let a real update failure show instead of swallowing it.
+        + _KALI_KEY +
         "apt-get update -y\n"
         "case \"$(systemd-detect-virt 2>/dev/null)\" in\n"
         "  vmware) GUEST_PKGS='open-vm-tools open-vm-tools-desktop' ;;\n"
@@ -2384,9 +2391,6 @@ mkdir -p /etc/velociraptor
         _APT_PREAMBLE + r"""
 apt-get install -y auditd
 cat > /etc/audit/rules.d/50-lab.rules <<'RULES'
-# The logs programs themselves would only repeat.
--a never,exit -F exe=/opt/splunkforwarder/bin/splunkd
--a never,exit -F exe=/var/ossec/bin/wazuh-syscheckd
 # Every program that a person who logged in starts, and every program started as root over such a login.
 -a always,exit -F arch=b64 -S execve -F auid>=1000 -F auid!=unset -k user_commands
 # A folder mounted over another one can hide a process or a file.
@@ -2679,14 +2683,14 @@ systemctl restart atm-hsm atm-switch atm-customers
     "planted-box": _bash(
         "planted-box",
         "The small computer that somebody plugged into the network: nmap, tcpdump, netcat and an SSH client",
-        _APT_PREAMBLE + r"""
+        _KALI_KEY + _APT_PREAMBLE + r"""
 apt-get install -y nmap tcpdump netcat-openbsd openssh-client sshpass python3 curl iproute2
 """,
     ),
     "lure-web-host": _bash(
         "lure-web-host",
         "nginx with an empty page, for the web page of an exercise. Its files go in /var/www/lure",
-        _APT_PREAMBLE + r"""
+        _KALI_KEY + _APT_PREAMBLE + r"""
 apt-get install -y nginx
 install -d -m 755 /var/www/lure
 [ -f /var/www/lure/index.html ] || printf '<!doctype html>\n<title>Empty page</title>\n<p>Empty page. Put the page of your exercise in /var/www/lure.</p>\n' > /var/www/lure/index.html
