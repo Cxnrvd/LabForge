@@ -1,0 +1,250 @@
+{
+  "category": "DFIR",
+  "difficulty": "intermediate",
+  "id": "fake-captcha-lab",
+  "name": "Fake CAPTCHA",
+  "description": "An office network for the story of the fake CAPTCHA page (ClickFix), where a web page talks people into running a command themselves. One domain controller, two Windows 10 computers joined to the domain, and a Kali machine with an empty web page at http://news-reader.example. Sysmon, PowerShell and Security logs of all three Windows machines go to Splunk. You bring the page. Runs in VMware and uses about 16 GB of memory. The first build downloads Windows and can take two hours.",
+  "network_cidr": "10.84.30.0/24",
+  "provider": "vmware",
+  "siem": "splunk",
+  "version": "1.0",
+  "nodes": [
+    {
+      "id": "splunk",
+      "type": "server",
+      "label": "Splunk",
+      "position": {
+        "x": 0,
+        "y": -260
+      },
+      "config": {
+        "os": "ubuntu_2204",
+        "ip": "10.84.30.11",
+        "hostname": "splunk01",
+        "cves": [],
+        "roles": [
+          "splunk-enterprise@9.3.0"
+        ],
+        "packs": [
+          {
+            "id": "office-splunk-watches"
+          }
+        ],
+        "memory_mb": 4096,
+        "cpus": 2,
+        "credentials": {
+          "username": "admin",
+          "password": "LabForge!2026"
+        },
+        "vlan": null,
+        "gateway": "10.84.30.1"
+      }
+    },
+    {
+      "id": "dc01",
+      "type": "domain_controller",
+      "label": "DC01",
+      "position": {
+        "x": 0,
+        "y": 0
+      },
+      "config": {
+        "os": "windows_server_2019",
+        "ip": "10.84.30.10",
+        "hostname": "DC01",
+        "cves": [],
+        "roles": [
+          "sysmon",
+          "powershell-transcripts",
+          "splunk",
+          "AD-Domain-Services"
+        ],
+        "memory_mb": 4096,
+        "cpus": 2,
+        "credentials": {
+          "username": "Administrator",
+          "password": "Passw0rd!Lab"
+        },
+        "vlan": null,
+        "gateway": "10.84.30.1",
+        "start_after": [
+          "splunk01"
+        ]
+      }
+    },
+    {
+      "id": "wks01",
+      "type": "workstation",
+      "label": "WKS01",
+      "position": {
+        "x": 360,
+        "y": -120
+      },
+      "config": {
+        "os": "windows_10",
+        "ip": "10.84.30.20",
+        "hostname": "WKS01",
+        "cves": [],
+        "roles": [
+          "sysmon",
+          "powershell-transcripts",
+          "splunk",
+          "lure-site-name",
+          "domain-joined"
+        ],
+        "memory_mb": 3072,
+        "cpus": 2,
+        "credentials": {
+          "username": "alice",
+          "password": "Summer2025!"
+        },
+        "vlan": null,
+        "gateway": "10.84.30.1",
+        "start_after": [
+          "DC01",
+          "splunk01"
+        ]
+      },
+      "attack_tags": [
+        {
+          "tactic": "execution",
+          "technique": "T1204.004",
+          "note": "The user pastes a command from a web page and runs it"
+        }
+      ]
+    },
+    {
+      "id": "wks02",
+      "type": "workstation",
+      "label": "WKS02",
+      "position": {
+        "x": 360,
+        "y": 160
+      },
+      "config": {
+        "os": "windows_10",
+        "ip": "10.84.30.21",
+        "hostname": "WKS02",
+        "cves": [],
+        "roles": [
+          "sysmon",
+          "powershell-transcripts",
+          "splunk",
+          "lure-site-name",
+          "domain-joined"
+        ],
+        "memory_mb": 3072,
+        "cpus": 2,
+        "credentials": {
+          "username": "bob",
+          "password": "Hockey99"
+        },
+        "vlan": null,
+        "gateway": "10.84.30.1",
+        "start_after": [
+          "DC01",
+          "splunk01"
+        ]
+      }
+    },
+    {
+      "id": "kali",
+      "type": "attacker",
+      "label": "Kali, web page",
+      "position": {
+        "x": -360,
+        "y": 0
+      },
+      "config": {
+        "os": "kali_rolling",
+        "ip": "10.84.30.66",
+        "hostname": "kali",
+        "cves": [],
+        "roles": [
+          "lure-web-host",
+          "impacket",
+          "crackmapexec",
+          "domain-ready"
+        ],
+        "packs": [
+          {
+            "id": "office-domain-works"
+          }
+        ],
+        "memory_mb": 2048,
+        "cpus": 2,
+        "credentials": {
+          "username": "vagrant",
+          "password": "kali"
+        },
+        "vlan": null,
+        "gateway": "10.84.30.1",
+        "start_after": [
+          "DC01",
+          "WKS01",
+          "WKS02"
+        ]
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "e1",
+      "source": "wks01",
+      "target": "dc01",
+      "protocol": "kerberos",
+      "port": 88,
+      "label": "Domain"
+    },
+    {
+      "id": "e2",
+      "source": "wks02",
+      "target": "dc01",
+      "protocol": "kerberos",
+      "port": 88,
+      "label": "Domain"
+    },
+    {
+      "id": "e3",
+      "source": "wks01",
+      "target": "kali",
+      "protocol": "http",
+      "port": 80,
+      "label": "news-reader.example"
+    },
+    {
+      "id": "e4",
+      "source": "wks02",
+      "target": "kali",
+      "protocol": "http",
+      "port": 80,
+      "label": "news-reader.example"
+    },
+    {
+      "id": "e5",
+      "source": "dc01",
+      "target": "splunk",
+      "protocol": "tcp",
+      "port": 9997,
+      "label": "Logs"
+    },
+    {
+      "id": "e6",
+      "source": "wks01",
+      "target": "splunk",
+      "protocol": "tcp",
+      "port": 9997,
+      "label": "Logs"
+    },
+    {
+      "id": "e7",
+      "source": "wks02",
+      "target": "splunk",
+      "protocol": "tcp",
+      "port": 9997,
+      "label": "Logs"
+    }
+  ],
+  "experimental": true,
+  "experimental_reason": "New lab. It has not been built twice on a real computer yet."
+}

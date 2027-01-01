@@ -466,15 +466,48 @@ systemctl restart wazuh-manager || { tail -n 20 /var/ossec/logs/ossec.log; echo 
     ),
     "splunk": _bash(
         "splunk",
-        "Splunk Universal Forwarder",
+        "Splunk Universal Forwarder (Linux): sends the login, system and audit logs to the lab's Splunk",
         _APT_PREAMBLE + r"""
-apt-get install -y wget
-SPLUNK_DEB="/tmp/splunkforwarder.deb"
-wget -qO "$SPLUNK_DEB" \
-  "https://download.splunk.com/products/universalforwarder/releases/9.3.0/linux/splunkforwarder-9.3.0-51ccf43db5bd-linux-2.6-amd64.deb" || true
-dpkg -i "$SPLUNK_DEB" 2>/dev/null || apt-get install -fy
-/opt/splunkforwarder/bin/splunk start --accept-license --answer-yes --no-prompt --seed-passwd 'Splunk!Lab2025' || true
-/opt/splunkforwarder/bin/splunk enable boot-start -user root --accept-license --answer-yes --no-prompt || true
+apt-get install -y wget rsyslog
+systemctl enable --now rsyslog
+UF=/opt/splunkforwarder
+if [ ! -x "$UF/bin/splunk" ]; then
+  wget -nv -O /tmp/splunkforwarder.deb \
+    "https://download.splunk.com/products/universalforwarder/releases/9.3.0/linux/splunkforwarder-9.3.0-51ccf43db5bd-linux-2.6-amd64.deb"
+  dpkg -i /tmp/splunkforwarder.deb
+  rm -f /tmp/splunkforwarder.deb
+fi
+mkdir -p "$UF/etc/system/local"
+if [ ! -f "$UF/etc/passwd" ]; then
+  printf '[user_info]\nUSERNAME = admin\nPASSWORD = %s\n' "$(head -c 18 /dev/urandom | base64 | tr -d '/+=')" \
+    > "$UF/etc/system/local/user-seed.conf"
+fi
+{% if endpoints.splunk_indexer_ip is defined %}
+printf '[tcpout]\ndefaultGroup = lab\n[tcpout:lab]\nserver = %s:9997\n' \
+  {{ endpoints.splunk_indexer_ip | bash_q }} > "$UF/etc/system/local/outputs.conf"
+{% endif %}
+cat > "$UF/etc/system/local/inputs.conf" <<'INPUTS'
+[default]
+host = {{ node.config.hostname }}
+[monitor:///var/log/auth.log]
+sourcetype = linux_secure
+[monitor:///var/log/syslog]
+sourcetype = syslog
+[monitor:///var/log/audit/audit.log]
+sourcetype = linux_audit
+# Programs of the lab write here, one JSON object per line.
+[monitor:///var/log/lab/*.log]
+sourcetype = _json
+INPUTS
+printf '[general]\nserverName = %s\n' {{ node.config.hostname | bash_q }} > "$UF/etc/system/local/server.conf"
+# As root, because only root may read the audit log.
+"$UF/bin/splunk" stop >/dev/null 2>&1 || true
+chown -R root:root "$UF"
+[ -f /etc/systemd/system/SplunkForwarder.service ] || \
+  "$UF/bin/splunk" enable boot-start -systemd-managed 1 -user root --accept-license --answer-yes --no-prompt
+systemctl daemon-reload
+systemctl enable SplunkForwarder
+systemctl restart SplunkForwarder
 """,
     ),
     "splunk-enterprise": _bash(
@@ -2344,6 +2377,334 @@ mkdir -p /etc/velociraptor
         "Dionaea malware-catcher from apt (dinotools/dionaea does not ship a .deb; this is the upstream package)",
         _APT_PREAMBLE + "apt-get install -y dionaea || echo 'dionaea package not in this distro; use the container role instead' >&2\n",
     ),
+    # =================================================== Story labs (Linux)
+    "audit-rules": _bash(
+        "audit-rules",
+        "auditd, with rules for started programs, mounts, accounts, services and login modules",
+        _APT_PREAMBLE + r"""
+apt-get install -y auditd
+cat > /etc/audit/rules.d/50-lab.rules <<'RULES'
+# The logs programs themselves would only repeat.
+-a never,exit -F exe=/opt/splunkforwarder/bin/splunkd
+-a never,exit -F exe=/var/ossec/bin/wazuh-syscheckd
+# Every program that a person who logged in starts, and every program started as root over such a login.
+-a always,exit -F arch=b64 -S execve -F auid>=1000 -F auid!=unset -k user_commands
+# A folder mounted over another one can hide a process or a file.
+-a always,exit -F arch=b64 -S mount -F auid>=1000 -F auid!=unset -k mounts
+-w /etc/passwd -p wa -k accounts
+-w /etc/shadow -p wa -k accounts
+-w /etc/sudoers -p wa -k accounts
+-w /etc/ssh/sshd_config -p wa -k ssh_config
+-w /etc/pam.d -p wa -k pam
+-w /usr/lib/x86_64-linux-gnu/security -p wa -k pam
+-w /etc/ld.so.preload -p wa -k preload
+-w /etc/crontab -p wa -k schedule
+-w /etc/cron.d -p wa -k schedule
+-w /var/spool/cron -p wa -k schedule
+-w /etc/systemd/system -p wa -k services
+RULES
+systemctl enable auditd
+# It can be started but not restarted by systemctl. New rules do not need a restart.
+systemctl start auditd
+augenrules --load
+""",
+    ),
+    "pam-watch": _bash(
+        "pam-watch",
+        "Wazuh watches the login modules (PAM), the SSH server and the audit log. Goes after the wazuh role",
+        r"""
+CONF=/var/ossec/etc/ossec.conf
+[ -f "$CONF" ] || { echo "ERROR: pam-watch needs the wazuh role before it"; exit 1; }
+if ! grep -q x86_64-linux-gnu/security "$CONF"; then
+  cat >> "$CONF" <<'WATCH'
+<ossec_config>
+  <syscheck>
+    <directories realtime="yes" check_all="yes">/usr/lib/x86_64-linux-gnu/security,/etc/pam.d,/etc/security</directories>
+    <directories realtime="yes" check_all="yes">/etc/ld.so.conf.d,/etc/systemd/system</directories>
+  </syscheck>
+  <localfile>
+    <log_format>audit</log_format>
+    <location>/var/log/audit/audit.log</location>
+  </localfile>
+</ossec_config>
+WATCH
+fi
+systemctl restart wazuh-agent
+""",
+    ),
+    "office-users": _bash(
+        "office-users",
+        "Four normal users who can log in over SSH with a password. One of them may use sudo",
+        _APT_PREAMBLE + r"""
+apt-get install -y openssh-server sudo
+add_user() {  # name, full name, password
+  id -u "$1" >/dev/null 2>&1 || useradd -m -s /bin/bash -c "$2" "$1"
+  printf '%s:%s\n' "$1" "$3" | chpasswd
+}
+# All names and passwords are made up.
+add_user grace 'Grace Otieno' 'River-Stone-18'
+add_user peter 'Peter Lang' 'Blue-Kettle-52'
+add_user amina 'Amina Yusuf' 'Paper-Lamp-77'
+add_user tomas 'Tomas Berg' 'Quiet-Harbor-30'
+usermod -aG sudo grace
+install -d -o peter -g peter -m 700 /home/peter/reports
+printf 'Quarterly numbers, draft. Made up for this lab.\n' > /home/peter/reports/q3-draft.txt
+chown peter: /home/peter/reports/q3-draft.txt
+# The first value wins in sshd, so this file has to sort before the ones of the image.
+printf 'PasswordAuthentication yes\nPermitRootLogin no\n' > /etc/ssh/sshd_config.d/00-labforge.conf
+systemctl enable ssh
+systemctl restart ssh
+""",
+    ),
+    "monitored-host": _bash(
+        "monitored-host",
+        "The login that the bank's monitoring server uses on this machine",
+        _APT_PREAMBLE + r"""
+apt-get install -y openssh-server sudo
+id -u svc-netmon >/dev/null 2>&1 || useradd -m -s /bin/bash -c 'Network monitoring' svc-netmon
+printf 'svc-netmon:%s\n' 'Netmon-Poll-24' | chpasswd
+# The mistake in this story: a service account that may do everything, on every server.
+printf 'svc-netmon ALL=(ALL) NOPASSWD:ALL\n' > /etc/sudoers.d/svc-netmon
+chmod 440 /etc/sudoers.d/svc-netmon
+printf 'PasswordAuthentication yes\nPermitRootLogin no\n' > /etc/ssh/sshd_config.d/00-labforge.conf
+systemctl enable ssh
+systemctl restart ssh
+""",
+    ),
+    "network-monitor": _bash(
+        "network-monitor",
+        "A monitoring server: logs in to every server with the monitored-host role once a minute",
+        _APT_PREAMBLE + r"""
+apt-get install -y openssh-client sshpass python3
+install -d -m 755 /opt/netmon /var/log/lab
+cat > /opt/netmon/hosts.conf <<'HOSTS'
+# name address login password
+{% for other in topology.nodes if "monitored-host" in other.config.roles and other.id != node.id %}
+{{ other.config.hostname }} {{ other.config.ip }} svc-netmon Netmon-Poll-24
+{% endfor %}
+HOSTS
+chmod 640 /opt/netmon/hosts.conf
+cat > /opt/netmon/poll.sh <<'POLL'
+#!/bin/bash
+# Asks each server how busy it is, and writes the answer as one JSON line.
+while read -r name address login password; do
+  case "$name" in ''|'#'*) continue ;; esac
+  load=$(SSHPASS="$password" sshpass -e ssh -n -o StrictHostKeyChecking=accept-new -o ConnectTimeout=8 \
+    "$login@$address" 'cut -d" " -f1 /proc/loadavg' 2>/dev/null)
+  if [ -n "$load" ]; then state=up; else state=down; fi
+  printf '{"time":"%s","host":"%s","state":"%s","load":"%s"}\n' "$(date -Is)" "$name" "$state" "$load" >> /var/log/lab/netmon.log
+done < /opt/netmon/hosts.conf
+POLL
+chmod 755 /opt/netmon/poll.sh
+cat > /etc/systemd/system/netmon.service <<'UNIT'
+[Unit]
+Description=Ask every server how it is doing
+[Service]
+Type=oneshot
+ExecStart=/opt/netmon/poll.sh
+UNIT
+cat > /etc/systemd/system/netmon.timer <<'UNIT'
+[Unit]
+Description=Ask every server once a minute
+[Timer]
+OnBootSec=60
+OnUnitActiveSec=60
+AccuracySec=5
+[Install]
+WantedBy=timers.target
+UNIT
+systemctl daemon-reload
+systemctl enable --now netmon.timer
+""",
+    ),
+    "bank-mail": _bash(
+        "bank-mail",
+        "The bank's mail server (Postfix and Dovecot) with two mailboxes",
+        _APT_PREAMBLE + r"""
+echo "postfix postfix/main_mailer_type string Internet Site" | debconf-set-selections
+echo "postfix postfix/mailname string harborline.example" | debconf-set-selections
+apt-get install -y postfix dovecot-core dovecot-imapd curl
+# The people who have a mailbox. Names, company and passwords are made up.
+add_box() {
+  id -u "$1" >/dev/null 2>&1 || useradd -m -s /usr/sbin/nologin "$1"
+  printf '%s:%s\n' "$1" "$2" | chpasswd
+}
+add_box ruth.meyer 'Ledger-Green-61'
+add_box sam.okoro 'Anchor-Maple-09'
+postconf -e "mydestination = harborline.example, localhost" "inet_interfaces = all" "inet_protocols = ipv4" \
+  "home_mailbox = Maildir/" "smtpd_relay_restrictions = permit_mynetworks, reject_unauth_destination"
+cat > /etc/dovecot/local.conf <<'DOVE'
+protocols = imap
+listen = *
+# A lab: logins are allowed without encryption, so they can be watched on the network.
+disable_plaintext_auth = no
+ssl = no
+mail_location = maildir:~/Maildir
+DOVE
+systemctl enable dovecot postfix
+systemctl restart dovecot postfix
+if [ ! -f /var/lib/labforge-mail-sent ]; then
+  sendmail -f sam.okoro@harborline.example ruth.meyer@harborline.example <<'MAIL'
+From: Sam Okoro <sam.okoro@harborline.example>
+To: Ruth Meyer <ruth.meyer@harborline.example>
+Subject: Branch 12, network cabinet
+
+Ruth, the technician for the cash machines comes to branch 12 on Thursday.
+He needs the key for the network cabinet. Please sign him in at the desk.
+
+Sam
+MAIL
+  for _ in $(seq 1 30); do
+    [ -n "$(find /home/ruth.meyer/Maildir/new -type f 2>/dev/null)" ] && break
+    sleep 1
+  done
+  [ -n "$(find /home/ruth.meyer/Maildir/new -type f 2>/dev/null)" ] || { echo 'ERROR: the first mail did not arrive'; mailq; exit 1; }
+  touch /var/lib/labforge-mail-sent
+fi
+""",
+    ),
+    "atm-switch": _bash(
+        "atm-switch",
+        "A make-believe ATM switch: answers withdrawals on port 8583 and asks a make-believe security module",
+        _APT_PREAMBLE + r"""
+apt-get install -y python3
+install -d -m 755 /opt/atm-switch /var/log/lab
+id -u atmswitch >/dev/null 2>&1 || useradd -r -d /opt/atm-switch -s /usr/sbin/nologin atmswitch
+cat > /opt/atm-switch/hsm.py <<'PY'
+# The security module. It only says whether a PIN fits a card. Cards and PINs are made up.
+import json
+import socketserver
+
+PINS = {"9000000000000018": "4410", "9000000000000026": "7725", "9000000000000034": "1903"}
+
+
+class Ask(socketserver.StreamRequestHandler):
+    def handle(self):
+        try:
+            q = json.loads(self.rfile.readline(4096))
+            ok = PINS.get(q.get("card")) == q.get("pin")
+        except (ValueError, AttributeError):
+            ok = False
+        self.wfile.write((json.dumps({"pin_ok": ok}) + "\n").encode())
+
+
+socketserver.ThreadingTCPServer.allow_reuse_address = True
+socketserver.ThreadingTCPServer(("127.0.0.1", 1500), Ask).serve_forever()
+PY
+cat > /opt/atm-switch/switch.py <<'PY'
+# The switch. A cash machine sends one JSON line, {"atm", "card", "pin", "amount"}, and gets one back.
+# Not a real banking protocol. Every answer is written to /var/log/lab/atm-switch.log.
+import datetime
+import json
+import socket
+import socketserver
+import threading
+
+LIMIT = 500
+LOG = "/var/log/lab/atm-switch.log"
+LOCK = threading.Lock()
+
+
+def pin_ok(card, pin):
+    with socket.create_connection(("127.0.0.1", 1500), timeout=5) as s:
+        s.sendall((json.dumps({"card": card, "pin": pin}) + "\n").encode())
+        return bool(json.loads(s.makefile().readline()).get("pin_ok"))
+
+
+class Withdrawal(socketserver.StreamRequestHandler):
+    def handle(self):
+        try:
+            q = json.loads(self.rfile.readline(4096))
+            atm, card, amount = str(q["atm"])[:20], str(q["card"])[:20], int(q["amount"])
+            if not pin_ok(card, str(q["pin"])):
+                answer = "wrong pin"
+            elif not 0 < amount <= LIMIT:
+                answer = "over the limit"
+            else:
+                answer = "approved"
+        except (ValueError, KeyError, TypeError, OSError):
+            atm, card, amount, answer = "?", "?", 0, "bad request"
+        line = {"time": datetime.datetime.now().astimezone().isoformat(timespec="seconds"), "from": self.client_address[0],
+                "atm": atm, "card": "..." + card[-4:], "amount": amount, "answer": answer}
+        with LOCK, open(LOG, "a") as f:
+            f.write(json.dumps(line) + "\n")
+        self.wfile.write((json.dumps({"answer": answer}) + "\n").encode())
+
+
+socketserver.ThreadingTCPServer.allow_reuse_address = True
+socketserver.ThreadingTCPServer(("0.0.0.0", 8583), Withdrawal).serve_forever()
+PY
+cat > /opt/atm-switch/customers.py <<'PY'
+# Normal business: now and then somebody takes money out of one of three cash machines.
+import json
+import random
+import socket
+import time
+
+CARDS = [("9000000000000018", "4410"), ("9000000000000026", "7725"), ("9000000000000034", "1903")]
+while True:
+    card, pin = random.choice(CARDS)
+    if random.random() < 0.08:
+        pin = "0000"
+    q = {"atm": random.choice(["ATM-0112", "ATM-0113", "ATM-0207"]), "card": card, "pin": pin, "amount": random.choice([20, 40, 60, 100, 200])}
+    try:
+        with socket.create_connection(("127.0.0.1", 8583), timeout=5) as s:
+            s.sendall((json.dumps(q) + "\n").encode())
+            s.recv(200)
+    except OSError:
+        pass
+    time.sleep(random.randint(15, 45))
+PY
+touch /var/log/lab/atm-switch.log
+chown atmswitch: /var/log/lab/atm-switch.log
+for unit in hsm switch customers; do
+  cat > "/etc/systemd/system/atm-$unit.service" <<UNIT
+[Unit]
+Description=ATM $unit (make-believe, for this lab)
+After=network-online.target
+[Service]
+User=atmswitch
+ExecStart=/usr/bin/python3 /opt/atm-switch/$unit.py
+Restart=always
+RestartSec=2
+[Install]
+WantedBy=multi-user.target
+UNIT
+done
+systemctl daemon-reload
+systemctl enable atm-hsm atm-switch atm-customers
+systemctl restart atm-hsm atm-switch atm-customers
+""",
+    ),
+    "planted-box": _bash(
+        "planted-box",
+        "The small computer that somebody plugged into the network: nmap, tcpdump, netcat and an SSH client",
+        _APT_PREAMBLE + r"""
+apt-get install -y nmap tcpdump netcat-openbsd openssh-client sshpass python3 curl iproute2
+""",
+    ),
+    "lure-web-host": _bash(
+        "lure-web-host",
+        "nginx with an empty page, for the web page of an exercise. Its files go in /var/www/lure",
+        _APT_PREAMBLE + r"""
+apt-get install -y nginx
+install -d -m 755 /var/www/lure
+[ -f /var/www/lure/index.html ] || printf '<!doctype html>\n<title>Empty page</title>\n<p>Empty page. Put the page of your exercise in /var/www/lure.</p>\n' > /var/www/lure/index.html
+cat > /etc/nginx/sites-available/lure <<'SITE'
+server {
+    listen 80 default_server;
+    root /var/www/lure;
+    index index.html;
+    access_log /var/log/nginx/lure.log;
+}
+SITE
+rm -f /etc/nginx/sites-enabled/default
+ln -sfn /etc/nginx/sites-available/lure /etc/nginx/sites-enabled/lure
+nginx -t
+systemctl enable nginx
+systemctl restart nginx
+""",
+    ),
 }
 
 
@@ -3215,6 +3576,20 @@ Stop-Transcript | Out-Null
         "DNS",
         "Marker (DNS comes with AD-Domain-Services)",
         '# DNS: bundled with AD DS install.' + "\n",
+    ),
+    "lure-site-name": _pwsh(
+        "lure-site-name",
+        "Makes the name news-reader.example lead to the lab's machine with the lure-web-host role",
+        r"""
+{%- set hosts = (topology.nodes | selectattr("config.roles", "defined") | list) %}
+{%- for other in hosts if "lure-web-host" in other.config.roles %}
+$file = "$env:SystemRoot\System32\drivers\etc\hosts"
+$line = {{ (other.config.ip ~ " news-reader.example") | ps_q }}
+$keep = @(Get-Content $file -ErrorAction SilentlyContinue | Where-Object { $_ -notmatch "news-reader\.example" })
+Set-Content -Path $file -Value ($keep + $line) -Encoding ASCII -ErrorAction Stop
+ipconfig /flushdns | Out-Null
+{%- endfor %}
+""",
     ),
 }
 

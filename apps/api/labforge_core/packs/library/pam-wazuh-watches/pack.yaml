@@ -1,0 +1,23 @@
+id: pam-wazuh-watches
+kind: baseline
+title: Wazuh watches the Linux server
+description: >
+  Read-only checks for the PAM backdoor lab, run on the Wazuh server.
+fidelity: real
+check_only: true
+verify:
+  - type: command
+    name: The Wazuh page answers
+    command: 'curl -sk -m 20 -o /dev/null -w ''%{http_code}'' https://127.0.0.1/app/login'
+    expect_regex: '^(200|302)$'
+    timeout: 60
+  - type: command
+    name: The Linux server is sending now
+    command: '/var/ossec/bin/agent_control -l | grep -i '' files01,'''
+    expect_regex: 'Active'
+    timeout: 60
+  - type: command
+    name: Alerts from the Linux server arrive
+    command: 'tail -c 60000000 /var/ossec/logs/alerts/alerts.json | grep -c ''"name":"files01"'''
+    expect_regex: '^[1-9][0-9]*$'
+    timeout: 60

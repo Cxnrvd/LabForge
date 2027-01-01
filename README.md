@@ -1,6 +1,6 @@
 # LabForge
 
-Build a cyber range on your own computer. Pick one of 26 labs or draw your own network, click **Generate lab**, and LabForge starts real virtual machines and containers. No cloud account and no shared servers.
+Build a cyber range on your own computer. Pick one of 29 labs or draw your own network, click **Generate lab**, and LabForge starts real virtual machines and containers. No cloud account and no shared servers.
 
 ![The Telecom range on the canvas with its attack path in red and the domain controller selected](docs/pictures/canvas.webp)
 
@@ -89,6 +89,16 @@ When something is wrong, it says which machine. Here one server of the Beast lab
 | [WiFi Lab](docs/guide/labs/wifi-lab.md) | Real access points on USB adapters: open, WEP, WPA2, WPA3, WPS, hidden, MAC filter and Enterprise. | 5 | 13 GB | VMware |
 | [Smart Factory](docs/guide/labs/smart-factory.md) | Two OpenPLC controllers, a control screen and cameras, behind a firewall that watches Modbus. | 13 | 10 GB | Docker |
 | [WAN Simulation](docs/guide/labs/wan-sim.md) | Three branch offices joined by OSPF routers. | 5 | 1.2 GB | Docker |
+
+### From real attacks
+
+Environments for attacks that were reported in public. They hold the machines, the logs and the users, and no malware.
+
+| Lab | What you do | Machines | Memory | Runs in |
+|---|---|---|---|---|
+| [Bank Heist](docs/guide/labs/bank-heist-lab.md) | A planted computer on a bank's network, next to a make-believe ATM switch. Splunk collects the logs. | 5 | 8 GB | VMware |
+| [PAM Backdoor](docs/guide/labs/pam-backdoor-lab.md) | A Linux server whose login modules are watched by Wazuh. You bring the backdoor. | 3 | 8 GB | VMware |
+| [Fake CAPTCHA](docs/guide/labs/fake-captcha-lab.md) | An office network and an empty web page, for the trick that makes people run the command themselves. | 5 | 16 GB | VMware |
 
 ### Small test labs
 

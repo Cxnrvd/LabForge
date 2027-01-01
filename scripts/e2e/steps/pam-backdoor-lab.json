@@ -1,0 +1,48 @@
+{
+  "steps": [
+    {
+      "title": "Put a harmless file next to the login modules",
+      "on_node": "files01",
+      "command": "echo lab | sudo tee /usr/lib/x86_64-linux-gnu/security/pam_labtest.so",
+      "verify": {
+        "kind": "exec",
+        "on_node": "siem",
+        "command": "sudo tail -c 20000000 /var/ossec/logs/alerts/alerts.json | grep -q 'security/pam_labtest.so'"
+      }
+    },
+    {
+      "title": "Change the settings of the SSH login",
+      "on_node": "files01",
+      "command": "echo '# lab change' | sudo tee -a /etc/pam.d/sshd",
+      "verify": {
+        "kind": "exec",
+        "on_node": "siem",
+        "command": "sudo tail -c 20000000 /var/ossec/logs/alerts/alerts.json | grep -q '/etc/pam.d/sshd'"
+      }
+    },
+    {
+      "title": "Log in from Kali with a normal password",
+      "on_node": "kali",
+      "command": "SSHPASS=Blue-Kettle-52 sshpass -e ssh -o StrictHostKeyChecking=accept-new peter@files01 id | tee /tmp/id.txt",
+      "verify": {
+        "kind": "exec",
+        "on_node": "siem",
+        "command": "sudo tail -c 20000000 /var/ossec/logs/alerts/alerts.json | grep '\"files01\"' | grep -q 'Accepted password for peter'"
+      }
+    },
+    {
+      "title": "Put both back",
+      "on_node": "files01",
+      "command": "sudo rm -f /usr/lib/x86_64-linux-gnu/security/pam_labtest.so; sudo sed -i '/^# lab change$/d' /etc/pam.d/sshd",
+      "verify": {
+        "kind": "exec",
+        "on_node": "files01",
+        "command": "! grep -q 'lab change' /etc/pam.d/sshd && test ! -e /usr/lib/x86_64-linux-gnu/security/pam_labtest.so"
+      }
+    }
+  ],
+  "break": {
+    "on_node": "files01",
+    "command": "sudo systemctl stop wazuh-agent"
+  }
+}

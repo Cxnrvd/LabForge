@@ -1,0 +1,265 @@
+{
+  "category": "DFIR",
+  "difficulty": "intermediate",
+  "id": "bank-heist-lab",
+  "name": "Bank Heist",
+  "description": "A small bank, after the UNC2891 case: a monitoring server that can log in everywhere, a mail server, and a make-believe ATM switch. Somebody has plugged a small computer into the network. Every server sends its login, system and audit logs to Splunk. Cards, people and the bank are made up. Runs in VMware and uses about 8 GB of memory.",
+  "network_cidr": "10.84.10.0/24",
+  "provider": "vmware",
+  "siem": "splunk",
+  "version": "1.0",
+  "nodes": [
+    {
+      "id": "splunk",
+      "type": "server",
+      "label": "Splunk",
+      "position": {
+        "x": 0,
+        "y": -260
+      },
+      "config": {
+        "os": "ubuntu_2204",
+        "ip": "10.84.10.10",
+        "hostname": "splunk01",
+        "cves": [],
+        "roles": [
+          "splunk-enterprise@9.3.0"
+        ],
+        "packs": [
+          {
+            "id": "bank-splunk-watches"
+          }
+        ],
+        "memory_mb": 4096,
+        "cpus": 2,
+        "credentials": {
+          "username": "admin",
+          "password": "LabForge!2026"
+        },
+        "vlan": null,
+        "gateway": "10.84.10.1"
+      }
+    },
+    {
+      "id": "monitor",
+      "type": "server",
+      "label": "Monitoring server",
+      "position": {
+        "x": -320,
+        "y": 0
+      },
+      "config": {
+        "os": "ubuntu_2204",
+        "ip": "10.84.10.20",
+        "hostname": "netmon",
+        "cves": [],
+        "roles": [
+          "network-monitor",
+          "monitored-host",
+          "audit-rules",
+          "splunk"
+        ],
+        "memory_mb": 1024,
+        "cpus": 1,
+        "credentials": {
+          "username": "vagrant",
+          "password": "vagrant"
+        },
+        "vlan": null,
+        "gateway": "10.84.10.1",
+        "start_after": [
+          "splunk01"
+        ]
+      }
+    },
+    {
+      "id": "mail",
+      "type": "server",
+      "label": "Mail server",
+      "position": {
+        "x": 0,
+        "y": 0
+      },
+      "config": {
+        "os": "ubuntu_2204",
+        "ip": "10.84.10.30",
+        "hostname": "mail",
+        "cves": [],
+        "roles": [
+          "bank-mail",
+          "monitored-host",
+          "audit-rules",
+          "splunk"
+        ],
+        "memory_mb": 1024,
+        "cpus": 1,
+        "credentials": {
+          "username": "vagrant",
+          "password": "vagrant"
+        },
+        "vlan": null,
+        "gateway": "10.84.10.1",
+        "start_after": [
+          "splunk01"
+        ]
+      },
+      "attack_tags": [
+        {
+          "tactic": "persistence",
+          "technique": "T1543.002",
+          "note": "A second way in, kept on a server that can reach the internet"
+        }
+      ]
+    },
+    {
+      "id": "atm-switch",
+      "type": "target",
+      "label": "ATM switch",
+      "position": {
+        "x": 320,
+        "y": 0
+      },
+      "config": {
+        "os": "ubuntu_2204",
+        "ip": "10.84.10.40",
+        "hostname": "atm-switch",
+        "cves": [],
+        "roles": [
+          "atm-switch",
+          "monitored-host",
+          "audit-rules",
+          "splunk"
+        ],
+        "memory_mb": 1024,
+        "cpus": 1,
+        "credentials": {
+          "username": "vagrant",
+          "password": "vagrant"
+        },
+        "vlan": null,
+        "gateway": "10.84.10.1",
+        "start_after": [
+          "splunk01"
+        ]
+      },
+      "attack_tags": [
+        {
+          "tactic": "impact",
+          "technique": "T1565.002",
+          "note": "Answers of the security module are what the real group wanted to change"
+        }
+      ]
+    },
+    {
+      "id": "implant",
+      "type": "attacker",
+      "label": "Planted computer",
+      "position": {
+        "x": 0,
+        "y": 260
+      },
+      "config": {
+        "os": "ubuntu_2204",
+        "ip": "10.84.10.66",
+        "hostname": "desk-print",
+        "cves": [],
+        "roles": [
+          "planted-box"
+        ],
+        "packs": [
+          {
+            "id": "bank-network-works"
+          }
+        ],
+        "memory_mb": 1024,
+        "cpus": 1,
+        "credentials": {
+          "username": "vagrant",
+          "password": "vagrant"
+        },
+        "vlan": null,
+        "gateway": "10.84.10.1",
+        "start_after": [
+          "netmon",
+          "mail",
+          "atm-switch"
+        ]
+      },
+      "attack_tags": [
+        {
+          "tactic": "initial_access",
+          "technique": "T1200",
+          "note": "A small computer plugged into the same network as the cash machines"
+        }
+      ]
+    }
+  ],
+  "edges": [
+    {
+      "id": "e1",
+      "source": "monitor",
+      "target": "mail",
+      "protocol": "ssh",
+      "port": 22,
+      "label": "Checks every minute"
+    },
+    {
+      "id": "e2",
+      "source": "monitor",
+      "target": "atm-switch",
+      "protocol": "ssh",
+      "port": 22,
+      "label": "Checks every minute"
+    },
+    {
+      "id": "e3",
+      "source": "implant",
+      "target": "atm-switch",
+      "protocol": "tcp",
+      "port": 8583,
+      "label": "Same network"
+    },
+    {
+      "id": "e4",
+      "source": "implant",
+      "target": "monitor",
+      "protocol": "ssh",
+      "port": 22,
+      "label": "Same network"
+    },
+    {
+      "id": "e5",
+      "source": "implant",
+      "target": "mail",
+      "protocol": "tcp",
+      "port": 25,
+      "label": "Same network"
+    },
+    {
+      "id": "e6",
+      "source": "monitor",
+      "target": "splunk",
+      "protocol": "tcp",
+      "port": 9997,
+      "label": "Logs"
+    },
+    {
+      "id": "e7",
+      "source": "mail",
+      "target": "splunk",
+      "protocol": "tcp",
+      "port": 9997,
+      "label": "Logs"
+    },
+    {
+      "id": "e8",
+      "source": "atm-switch",
+      "target": "splunk",
+      "protocol": "tcp",
+      "port": 9997,
+      "label": "Logs"
+    }
+  ],
+  "experimental": true,
+  "experimental_reason": "New lab. It has not been built twice on a real computer yet."
+}

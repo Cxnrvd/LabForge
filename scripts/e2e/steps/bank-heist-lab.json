@@ -1,0 +1,48 @@
+{
+  "steps": [
+    {
+      "title": "Look for the servers from the planted computer",
+      "on_node": "desk-print",
+      "command": "nmap -Pn -p 22,25,143,8583 netmon mail atm-switch | tee /tmp/scan.txt",
+      "verify": {
+        "kind": "exec",
+        "on_node": "desk-print",
+        "command": "grep -q '8583/tcp open' /tmp/scan.txt && grep -q '25/tcp *open' /tmp/scan.txt"
+      }
+    },
+    {
+      "title": "Log in to the ATM switch with the login of the monitoring server",
+      "on_node": "desk-print",
+      "command": "SSHPASS=Netmon-Poll-24 sshpass -e ssh -o StrictHostKeyChecking=accept-new svc-netmon@atm-switch 'echo lab-heist-step; sudo id' | tee /tmp/id.txt",
+      "verify": {
+        "kind": "exec",
+        "on_node": "splunk01",
+        "command": "curl -sk -m 40 -u 'admin:LabForge!2026' https://127.0.0.1:8089/services/search/jobs/export -d output_mode=csv -d preview=0 --data-urlencode 'search=search index=* host=atm-switch sourcetype=linux_secure \"Accepted password for svc-netmon\" earliest=-15m | stats count' | tail -1 | grep -qE '^[1-9]'"
+      }
+    },
+    {
+      "title": "Mount a folder over another one on the ATM switch",
+      "on_node": "desk-print",
+      "command": "SSHPASS=Netmon-Poll-24 sshpass -e ssh -o StrictHostKeyChecking=accept-new svc-netmon@atm-switch 'mkdir -p /tmp/a /tmp/b; sudo mount --bind /tmp/a /tmp/b; sudo umount /tmp/b'",
+      "verify": {
+        "kind": "exec",
+        "on_node": "splunk01",
+        "command": "curl -sk -m 40 -u 'admin:LabForge!2026' https://127.0.0.1:8089/services/search/jobs/export -d output_mode=csv -d preview=0 --data-urlencode 'search=search index=* host=atm-switch sourcetype=linux_audit key=\"mounts\" earliest=-15m | stats count' | tail -1 | grep -qE '^[1-9]'"
+      }
+    },
+    {
+      "title": "Ask the switch for more money than it gives",
+      "on_node": "desk-print",
+      "command": "printf '{\"atm\":\"ATM-0112\",\"card\":\"9000000000000018\",\"pin\":\"%s\",\"amount\":%s}\\n' 4410 9000 | timeout 10 nc -N atm-switch 8583",
+      "verify": {
+        "kind": "exec",
+        "on_node": "splunk01",
+        "command": "curl -sk -m 40 -u 'admin:LabForge!2026' https://127.0.0.1:8089/services/search/jobs/export -d output_mode=csv -d preview=0 --data-urlencode 'search=search index=* host=atm-switch source=/var/log/lab/atm-switch.log \"over the limit\" earliest=-15m | stats count' | tail -1 | grep -qE '^[1-9]'"
+      }
+    }
+  ],
+  "break": {
+    "on_node": "atm-switch",
+    "command": "systemctl stop SplunkForwarder || sudo systemctl stop SplunkForwarder; sleep 110"
+  }
+}

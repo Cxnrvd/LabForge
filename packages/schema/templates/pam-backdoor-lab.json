@@ -1,0 +1,147 @@
+{
+  "category": "DFIR",
+  "difficulty": "intermediate",
+  "id": "pam-backdoor-lab",
+  "name": "PAM Backdoor",
+  "description": "A Linux server with four normal users, for the story of Plague, a login module (PAM) that lets an attacker in and hides it. Wazuh watches the folders of the login modules, the SSH server and the audit log, so every change shows up. The lab has no malware in it: you bring the module yourself. Runs in VMware and uses about 8 GB of memory.",
+  "network_cidr": "10.84.20.0/24",
+  "provider": "vmware",
+  "siem": "wazuh",
+  "version": "1.0",
+  "nodes": [
+    {
+      "id": "siem",
+      "type": "server",
+      "label": "Wazuh",
+      "position": {
+        "x": 0,
+        "y": -240
+      },
+      "config": {
+        "os": "ubuntu_2204",
+        "ip": "10.84.20.10",
+        "hostname": "siem",
+        "cves": [],
+        "roles": [
+          "wazuh-manager"
+        ],
+        "packs": [
+          {
+            "id": "pam-wazuh-watches"
+          }
+        ],
+        "memory_mb": 4096,
+        "cpus": 2,
+        "credentials": {
+          "username": "admin",
+          "password": "LabForge!2026"
+        },
+        "vlan": null,
+        "gateway": "10.84.20.1"
+      }
+    },
+    {
+      "id": "server",
+      "type": "target",
+      "label": "Linux server",
+      "position": {
+        "x": 260,
+        "y": 60
+      },
+      "config": {
+        "os": "ubuntu_2204",
+        "ip": "10.84.20.20",
+        "hostname": "files01",
+        "cves": [],
+        "roles": [
+          "office-users",
+          "audit-rules",
+          "wazuh",
+          "pam-watch"
+        ],
+        "packs": [
+          {
+            "id": "pam-server-ready"
+          }
+        ],
+        "memory_mb": 2048,
+        "cpus": 2,
+        "credentials": {
+          "username": "vagrant",
+          "password": "vagrant"
+        },
+        "vlan": null,
+        "gateway": "10.84.20.1",
+        "start_after": [
+          "siem"
+        ]
+      },
+      "attack_tags": [
+        {
+          "tactic": "persistence",
+          "technique": "T1556.003",
+          "note": "A login module that accepts a secret password"
+        },
+        {
+          "tactic": "defense_evasion",
+          "technique": "T1070.003",
+          "note": "The session leaves no history and no login record"
+        }
+      ]
+    },
+    {
+      "id": "kali",
+      "type": "attacker",
+      "label": "Kali",
+      "position": {
+        "x": -260,
+        "y": 60
+      },
+      "config": {
+        "os": "kali_rolling",
+        "ip": "10.84.20.66",
+        "hostname": "kali",
+        "cves": [],
+        "roles": [
+          "planted-box"
+        ],
+        "packs": [
+          {
+            "id": "pam-login-works"
+          }
+        ],
+        "memory_mb": 2048,
+        "cpus": 2,
+        "credentials": {
+          "username": "vagrant",
+          "password": "kali"
+        },
+        "vlan": null,
+        "gateway": "10.84.20.1",
+        "start_after": [
+          "files01"
+        ]
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "e1",
+      "source": "server",
+      "target": "siem",
+      "protocol": "tcp",
+      "port": 1514,
+      "label": "Logs"
+    },
+    {
+      "id": "e2",
+      "source": "kali",
+      "target": "server",
+      "protocol": "ssh",
+      "port": 22,
+      "label": "Login"
+    }
+  ],
+  "experimental": true,
+  "experimental_reason": "New lab. It has not been built twice on a real computer yet."
+}

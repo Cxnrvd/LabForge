@@ -1,0 +1,28 @@
+id: office-domain-works
+kind: baseline
+title: The office network works
+description: >
+  Read-only checks for the fake CAPTCHA lab, run from Kali.
+fidelity: real
+check_only: true
+verify:
+  - type: command
+    name: The domain accepts alice
+    command: 'timeout 50 nxc smb DC01 -d labforge.local -u alice -p ''Summer2025!'' | grep -F ''[+]'''
+    expect_regex: 'labforge\.local.alice'
+    timeout: 60
+  - type: command
+    name: WKS01 is in the domain
+    command: 'timeout 50 nxc smb WKS01 -d labforge.local -u bob -p ''Hockey99'' | grep -F ''[+]'''
+    expect_regex: 'labforge\.local.bob'
+    timeout: 60
+  - type: command
+    name: WKS02 is in the domain
+    command: 'timeout 50 nxc smb WKS02 -d labforge.local -u alice -p ''Summer2025!'' | grep -F ''[+]'''
+    expect_regex: 'labforge\.local.alice'
+    timeout: 60
+  - type: command
+    name: The web page answers
+    command: 'curl -s -m 10 -o /dev/null -w ''%{http_code}'' -H ''Host: news-reader.example'' http://127.0.0.1/'
+    expect_regex: '^200$'
+    timeout: 60

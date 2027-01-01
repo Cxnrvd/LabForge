@@ -1,0 +1,43 @@
+id: bank-splunk-watches
+kind: baseline
+title: Splunk receives the logs of the bank
+description: >
+  Read-only checks for the bank heist lab, run on the Splunk server.
+fidelity: real
+check_only: true
+verify:
+  - type: command
+    name: The Splunk web page answers
+    command: 'curl -s -m 10 -o /dev/null -w ''%{http_code}'' http://127.0.0.1:8000/en-US/account/login'
+    expect_regex: '^200$'
+    timeout: 60
+  - type: command
+    name: netmon is sending right now
+    command: 'curl -sk -m 40 -u ''admin:LabForge!2026'' https://127.0.0.1:8089/services/search/jobs/export -d output_mode=csv -d preview=0 --data-urlencode ''search=search index=_internal source=*metrics.log* group=tcpin_connections hostname=netmon earliest=-90s | stats count'' | tail -1'
+    expect_regex: '^[1-9][0-9]*$'
+    timeout: 60
+  - type: command
+    name: mail is sending right now
+    command: 'curl -sk -m 40 -u ''admin:LabForge!2026'' https://127.0.0.1:8089/services/search/jobs/export -d output_mode=csv -d preview=0 --data-urlencode ''search=search index=_internal source=*metrics.log* group=tcpin_connections hostname=mail earliest=-90s | stats count'' | tail -1'
+    expect_regex: '^[1-9][0-9]*$'
+    timeout: 60
+  - type: command
+    name: atm-switch is sending right now
+    command: 'curl -sk -m 40 -u ''admin:LabForge!2026'' https://127.0.0.1:8089/services/search/jobs/export -d output_mode=csv -d preview=0 --data-urlencode ''search=search index=_internal source=*metrics.log* group=tcpin_connections hostname=atm-switch earliest=-90s | stats count'' | tail -1'
+    expect_regex: '^[1-9][0-9]*$'
+    timeout: 60
+  - type: command
+    name: Withdrawals are in Splunk
+    command: 'curl -sk -m 40 -u ''admin:LabForge!2026'' https://127.0.0.1:8089/services/search/jobs/export -d output_mode=csv -d preview=0 --data-urlencode ''search=search index=* host=atm-switch source=/var/log/lab/atm-switch.log earliest=-24h | stats count'' | tail -1'
+    expect_regex: '^[1-9][0-9]*$'
+    timeout: 60
+  - type: command
+    name: Audit events are in Splunk
+    command: 'curl -sk -m 40 -u ''admin:LabForge!2026'' https://127.0.0.1:8089/services/search/jobs/export -d output_mode=csv -d preview=0 --data-urlencode ''search=search index=* sourcetype=linux_audit earliest=-24h | stats dc(host)'' | tail -1'
+    expect_regex: '^3$'
+    timeout: 60
+  - type: command
+    name: Logins of the monitoring server are in Splunk
+    command: 'curl -sk -m 40 -u ''admin:LabForge!2026'' https://127.0.0.1:8089/services/search/jobs/export -d output_mode=csv -d preview=0 --data-urlencode ''search=search index=* sourcetype=linux_secure "Accepted password for svc-netmon" earliest=-24h | stats dc(host)'' | tail -1'
+    expect_regex: '^2$'
+    timeout: 60

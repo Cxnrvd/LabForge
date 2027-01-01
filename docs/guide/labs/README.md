@@ -1,4 +1,4 @@
-# The 26 labs
+# The 29 labs
 
 Every lab has its own page with its network, its machines and pictures.
 
@@ -39,6 +39,14 @@ Every lab has its own page with its network, its machines and pictures.
 <tr><td width="50%"><a href="wifi-lab.md"><img src="../../pictures/wifi-lab-canvas.webp" alt="WiFi Lab"><br><b>WiFi Lab</b></a><br>5 machines, 13 GB, VMware</td><td width="50%"><a href="smart-factory.md"><img src="../../pictures/smart-factory-canvas.webp" alt="Smart Factory"><br><b>Smart Factory</b></a><br>13 machines, 10 GB, Docker</td></tr>
 <tr><td width="50%"><a href="wan-sim.md"><img src="../../pictures/wan-sim-canvas.webp" alt="WAN Simulation"><br><b>WAN Simulation</b></a><br>5 machines, 1.2 GB, Docker</td></tr>
 </table>
+
+## From real attacks
+
+| Lab | Machines | Memory | Runs in |
+|---|---|---|---|
+| [Bank Heist](bank-heist-lab.md) | 5 | 8 GB | VMware |
+| [PAM Backdoor](pam-backdoor-lab.md) | 3 | 8 GB | VMware |
+| [Fake CAPTCHA](fake-captcha-lab.md) | 5 | 16 GB | VMware |
 
 ## Small test labs
 

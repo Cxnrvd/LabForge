@@ -37,6 +37,8 @@ _STAND_IN: frozenset[str] = frozenset({
     # a minimal DNS-sinkhole + HTTP logger standing in for a real fake-internet
     # appliance (FakeNet-NG / INetSim): a real reachable service, not that tool.
     "benign-c2", "fakenet",
+    # A few small Python programs that behave like an ATM switch and its security module.
+    "atm-switch",
 })
 
 #: A few roles are honest on one platform and a substitute on another, so the

@@ -1,0 +1,18 @@
+id: pam-login-works
+kind: baseline
+title: Logging in works, seen from Kali
+description: >
+  Read-only checks for the PAM backdoor lab, run from Kali.
+fidelity: real
+check_only: true
+verify:
+  - type: command
+    name: grace can log in and may use sudo
+    command: 'SSHPASS=River-Stone-18 timeout 40 sshpass -e ssh -o StrictHostKeyChecking=accept-new grace@files01 id'
+    expect_regex: '\(grace\).*sudo'
+    timeout: 60
+  - type: command
+    name: A wrong password is refused
+    command: 'SSHPASS=wrong timeout 40 sshpass -e ssh -o StrictHostKeyChecking=accept-new grace@files01 id 2>&1 | tail -1'
+    expect_regex: 'Permission denied'
+    timeout: 60

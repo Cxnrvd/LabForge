@@ -1,0 +1,43 @@
+id: office-splunk-watches
+kind: baseline
+title: Splunk receives the logs of the office
+description: >
+  Read-only checks for labs with an office network, run on the Splunk server.
+fidelity: real
+check_only: true
+verify:
+  - type: command
+    name: The Splunk web page answers
+    command: 'curl -s -m 10 -o /dev/null -w ''%{http_code}'' http://127.0.0.1:8000/en-US/account/login'
+    expect_regex: '^200$'
+    timeout: 60
+  - type: command
+    name: DC01 is sending right now
+    command: 'curl -sk -m 40 -u ''admin:LabForge!2026'' https://127.0.0.1:8089/services/search/jobs/export -d output_mode=csv -d preview=0 --data-urlencode ''search=search index=_internal source=*metrics.log* group=tcpin_connections hostname=DC01 earliest=-90s | stats count'' | tail -1'
+    expect_regex: '^[1-9][0-9]*$'
+    timeout: 60
+  - type: command
+    name: WKS01 is sending right now
+    command: 'curl -sk -m 40 -u ''admin:LabForge!2026'' https://127.0.0.1:8089/services/search/jobs/export -d output_mode=csv -d preview=0 --data-urlencode ''search=search index=_internal source=*metrics.log* group=tcpin_connections hostname=WKS01 earliest=-90s | stats count'' | tail -1'
+    expect_regex: '^[1-9][0-9]*$'
+    timeout: 60
+  - type: command
+    name: WKS02 is sending right now
+    command: 'curl -sk -m 40 -u ''admin:LabForge!2026'' https://127.0.0.1:8089/services/search/jobs/export -d output_mode=csv -d preview=0 --data-urlencode ''search=search index=_internal source=*metrics.log* group=tcpin_connections hostname=WKS02 earliest=-90s | stats count'' | tail -1'
+    expect_regex: '^[1-9][0-9]*$'
+    timeout: 60
+  - type: command
+    name: Sysmon events of all three are in Splunk
+    command: 'curl -sk -m 40 -u ''admin:LabForge!2026'' https://127.0.0.1:8089/services/search/jobs/export -d output_mode=csv -d preview=0 --data-urlencode ''search=search index=* source="WinEventLog:Microsoft-Windows-Sysmon/Operational" earliest=-24h | stats dc(host)'' | tail -1'
+    expect_regex: '^3$'
+    timeout: 60
+  - type: command
+    name: Security events of all three are in Splunk
+    command: 'curl -sk -m 40 -u ''admin:LabForge!2026'' https://127.0.0.1:8089/services/search/jobs/export -d output_mode=csv -d preview=0 --data-urlencode ''search=search index=* source="WinEventLog:Security" earliest=-24h | stats dc(host)'' | tail -1'
+    expect_regex: '^3$'
+    timeout: 60
+  - type: command
+    name: PowerShell events are in Splunk
+    command: 'curl -sk -m 40 -u ''admin:LabForge!2026'' https://127.0.0.1:8089/services/search/jobs/export -d output_mode=csv -d preview=0 --data-urlencode ''search=search index=* source="WinEventLog:Microsoft-Windows-PowerShell/Operational" earliest=-24h | stats count'' | tail -1'
+    expect_regex: '^[1-9][0-9]*$'
+    timeout: 60

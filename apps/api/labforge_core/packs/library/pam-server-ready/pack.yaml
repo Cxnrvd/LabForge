@@ -1,0 +1,28 @@
+id: pam-server-ready
+kind: baseline
+title: The Linux server is ready
+description: >
+  Read-only checks for the PAM backdoor lab, run on the Linux server.
+fidelity: real
+check_only: true
+verify:
+  - type: command
+    name: The four users exist
+    command: 'getent passwd grace peter amina tomas | wc -l'
+    expect_regex: '^4$'
+    timeout: 60
+  - type: command
+    name: Wazuh watches the login modules
+    command: 'grep -c ''realtime=.*x86_64-linux-gnu/security,/etc/pam.d'' /var/ossec/etc/ossec.conf'
+    expect_regex: '^1$'
+    timeout: 60
+  - type: command
+    name: The audit rules are loaded
+    command: 'auditctl -l | grep -c -- ''-k pam\|key=pam'''
+    expect_regex: '^2$'
+    timeout: 60
+  - type: command
+    name: The login modules are the ones of Ubuntu
+    command: 'dpkg -V libpam-modules libpam-runtime libpam0g openssh-server | grep -c ''[.]so'''
+    expect_regex: '^0$'
+    timeout: 60
