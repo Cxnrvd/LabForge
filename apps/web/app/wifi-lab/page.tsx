@@ -27,6 +27,7 @@ import { Callout } from "@/components/ui/callout";
 import { Chip } from "@/components/ui/chip";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { api, type ApiError, type HostUsbDevice } from "@/lib/api/client";
+import { fetchLabs } from "@/lib/labs";
 import { SCENARIO_GROUPS, SEGMENTS } from "@/lib/wifi-run-sheet";
 import { cn } from "@/lib/utils/cn";
 
@@ -146,7 +147,7 @@ export default function WifiLabPage(): React.ReactElement {
 
   const labsQ = useQuery<Lab[]>({
     queryKey: ["labs"],
-    queryFn: () => fetch("/api/v1/labs").then((r) => r.json()),
+    queryFn: () => fetchLabs<Lab>(),
     refetchInterval: 8000,
   });
   const lab = React.useMemo(

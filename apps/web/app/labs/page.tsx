@@ -29,6 +29,7 @@ import { PageToolbars } from "@/components/dashboard/AppShell";
 import { EvidencePackDialog } from "@/components/labs/EvidencePackDialog";
 import { ExportBundleDialog } from "@/components/labs/ExportBundleDialog";
 import { Button } from "@/components/ui/button";
+import { Callout } from "@/components/ui/callout";
 import { Chip } from "@/components/ui/chip";
 import {
   Dialog,
@@ -53,7 +54,7 @@ import { DataTable, Td, Th } from "@/components/ui/table";
 import { api, type ApiError, type LabInsight } from "@/lib/api/client";
 import { expiryChip, idleChip } from "@/lib/lab-insights";
 import { useLabActions } from "@/lib/lab-actions";
-import { labBucket, labGroup, labRowAction, timeAgo } from "@/lib/labs";
+import { fetchLabs, labBucket, labGroup, labRowAction, timeAgo } from "@/lib/labs";
 import { cn } from "@/lib/utils/cn";
 
 interface Lab {
@@ -80,7 +81,7 @@ export default function LabsIndex(): React.ReactElement {
   const qc = useQueryClient();
   const labsQ = useQuery<Lab[]>({
     queryKey: ["labs"],
-    queryFn: () => fetch("/api/v1/labs").then((r) => r.json()),
+    queryFn: () => fetchLabs<Lab>(),
     refetchInterval: 5000,
   });
   const labs = React.useMemo(
@@ -269,6 +270,10 @@ export default function LabsIndex(): React.ReactElement {
 
           {labsQ.isLoading ? (
             <p className="text-sm text-ink-mute">Loading labs</p>
+          ) : !labsQ.data ? (
+            <Callout tone="bad" title="Could not load your labs">
+              LabForge&apos;s engine did not answer. This does not mean your labs are gone. Close LabForge and open it again.
+            </Callout>
           ) : labs.length === 0 ? (
             <div className="rounded-lg border border-line bg-elev">
               <EmptyState

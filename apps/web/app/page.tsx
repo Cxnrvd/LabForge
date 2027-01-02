@@ -22,7 +22,7 @@ import { Tile } from "@/components/ui/tile";
 import { api } from "@/lib/api/client";
 import { useSettings, useSummary, useTemplates } from "@/lib/api/hooks";
 import { formatSize, useImages } from "@/lib/api/images";
-import { timeAgo } from "@/lib/labs";
+import { fetchLabs, timeAgo } from "@/lib/labs";
 import {
   isZone,
   selectSaveState,
@@ -82,7 +82,7 @@ export default function Home(): React.ReactElement {
   const imagesQ = useImages();
   const labsQ = useQuery<Lab[]>({
     queryKey: ["labs"],
-    queryFn: () => fetch("/api/v1/labs").then((r) => r.json()),
+    queryFn: () => fetchLabs<Lab>(),
     refetchInterval: 8000,
   });
   const metricsQ = useQuery({
@@ -436,7 +436,9 @@ export default function Home(): React.ReactElement {
               </div>
               {labs.length === 0 ? (
                 <p className="text-sm text-muted-foreground">
-                  No labs yet. Build one from the canvas.
+                  {labsQ.isError && !labsQ.data
+                    ? "Could not load your labs. LabForge's engine did not answer."
+                    : "No labs yet. Build one from the canvas."}
                 </p>
               ) : (
                 <ul className="divide-y divide-border">

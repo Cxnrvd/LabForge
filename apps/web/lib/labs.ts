@@ -2,6 +2,14 @@ import { parseServerTime } from "@/lib/utils/time";
 import type { LabConfig } from "@labforge/schema";
 import { pickIsoSymbol, type IsoSymbol } from "@/lib/icons/iso";
 
+/** The list of labs. Fails when the engine does not answer, so a page never shows that as "no labs". */
+export async function fetchLabs<T>(): Promise<T[]> {
+  const r = await fetch("/api/v1/labs");
+  const body: unknown = r.ok ? await r.json() : null;
+  if (!Array.isArray(body)) throw new Error(`The engine answered ${r.status}`);
+  return body as T[];
+}
+
 export type LabBucket = "running" | "provisioning" | "halted" | "failed";
 
 /** Group the API's lab status words into the four buckets the UI filters on. */

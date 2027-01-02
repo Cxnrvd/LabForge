@@ -6,6 +6,7 @@ import { Tile } from "@/components/ui/tile";
 import Link from "next/link";
 import { useQueries, useQuery } from "@tanstack/react-query";
 
+import { fetchLabs } from "@/lib/labs";
 import { api } from "@/lib/api/client";
 import { ILLUSTRATIONS } from "@/components/icons/iso-illustrations";
 import type { LabConfig, NodeType } from "@labforge/schema";
@@ -79,9 +80,9 @@ function vmCounts(hb: HeartbeatPayload | undefined): { ready: number; total: num
 export default function MonitorIndex() {
   const [filter, setFilter] = React.useState<FilterKey>("all");
 
-  const { data: labs = [] } = useQuery<Lab[]>({
+  const { data: labs = [], isError } = useQuery<Lab[]>({
     queryKey: ["labs"],
-    queryFn: () => fetch("/api/v1/labs").then((r) => r.json()),
+    queryFn: () => fetchLabs<Lab>(),
     refetchInterval: 15_000,
     staleTime: 10_000,
   });
@@ -307,7 +308,14 @@ export default function MonitorIndex() {
         </section>
       )}
 
-      {totals.total === 0 && (
+      {isError && totals.total === 0 && (
+        <div className="card" role="alert" style={{ padding: 36, textAlign: "center" }}>
+          <div style={{ fontWeight: 600, marginBottom: 6 }}>Could not load your labs</div>
+          <div className="meta mono">LabForge&apos;s engine did not answer. Close LabForge and open it again.</div>
+        </div>
+      )}
+
+      {!isError && totals.total === 0 && (
         <div className="card" style={{ padding: 36, textAlign: "center" }}>
           <div style={{ fontWeight: 600, marginBottom: 6 }}>No labs yet</div>
           <div className="meta mono" style={{ marginBottom: 14 }}>

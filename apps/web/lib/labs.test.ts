@@ -1,6 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { labGroup, labRowAction } from "@/lib/labs";
+import { fetchLabs, labGroup, labRowAction } from "@/lib/labs";
 
 describe("labGroup", () => {
   it("keeps a paused lab out of running and stopped", () => {
@@ -24,5 +24,22 @@ describe("labRowAction", () => {
     expect(labRowAction("paused")).toBe("Resume");
     expect(labRowAction("failed")).toBe("Retry");
     expect(labRowAction("stopped")).toBe("Start");
+  });
+});
+
+describe("fetchLabs", () => {
+  afterEach(() => vi.unstubAllGlobals());
+  const answer = (body: string, status: number) => vi.stubGlobal("fetch", async () => new Response(body, { status }));
+
+  it("gives the list, also when it is empty", async () => {
+    answer("[]", 200);
+    expect(await fetchLabs()).toEqual([]);
+  });
+
+  it("fails instead of giving an empty list when the engine does not answer", async () => {
+    answer("Internal Server Error", 500);
+    await expect(fetchLabs()).rejects.toThrow("500");
+    answer('{"detail":"no"}', 200);
+    await expect(fetchLabs()).rejects.toThrow();
   });
 });
