@@ -103,7 +103,7 @@ def inbound_rules(topology: LabConfig, node: TopologyNode) -> list[InboundRule]:
         if edge.bidirectional and edge.source == node.id and edge.target in by_id:
             peers.append(by_id[edge.target])
         for peer in peers:
-            if peer.id == node.id or peer.type == NodeType.INTERNET:
+            if peer.id == node.id or (peer.type == NodeType.INTERNET and not peer.own_machine):
                 continue
             action: Literal["allow", "deny"] = "deny" if edge.rule == "deny" else "allow"
             for proto, port in _services(edge.protocol, list(edge.extra_protocols), edge.port):

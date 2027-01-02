@@ -28,21 +28,32 @@ export function OwnMachineSection({
   onChange,
   provider,
   internalOnly,
+  attacker,
+  keepsAttacker,
 }: {
   value: OwnMachineOptions;
   onChange: (v: OwnMachineOptions) => void;
   provider: string;
   internalOnly: boolean;
+  /** The lab's own attacker, which is left out when your machine takes its place. */
+  attacker: { hostname: string; memoryMb: number } | null;
+  /** The attacker is part of the lab itself and cannot be left out. */
+  keepsAttacker: boolean;
 }): React.ReactElement {
   const addressesQ = useQuery({
     queryKey: ["host-addresses"],
     queryFn: () => api.hostAddresses(),
-    enabled: value.enabled,
+    enabled: value.enabled && provider === "docker",
     staleTime: 10_000,
   });
   const addresses = addressesQ.data?.addresses ?? [];
   const problem = ownMachineProblem(value, addressesQ.data ? addresses.map((a) => a.ip) : null);
-  const unavailable = provider !== "docker" ? "Docker labs only. For a VM lab you need nothing here: once the lab is up, its Monitor page shows how your own VM joins." : internalOnly ? "This lab has an analysis role, so its network is internal-only and cannot take a connection from outside." : null;
+  const isDocker = provider === "docker";
+  const unavailable = keepsAttacker
+    ? "The Wi-Fi of this lab lives inside its own Kali, so that one is always used."
+    : isDocker && internalOnly
+      ? "This lab has an analysis role, so its network is internal-only and cannot take a connection from outside."
+      : null;
   const vmChoice = addresses.find((a) => a.kind === "vmware" || a.kind === "virtualbox");
 
   return (
@@ -59,22 +70,24 @@ export function OwnMachineSection({
           />
           <span>
             <span className="flex items-center gap-1.5 font-medium">
-              <Plug className="h-4 w-4" aria-hidden /> Let my own machine reach this lab
+              <Plug className="h-4 w-4" aria-hidden /> Use my own machine
             </span>
             <span className="block text-xs text-muted-foreground">
-              Use the Kali (or any machine) you already run, for example in VMware, instead of the lab&apos;s own attacker.
-              LabForge adds one small gateway machine and shows you the commands to connect once the lab is up.
+              {attacker && !keepsAttacker
+                ? `Use the Kali (or any machine) you already have. ${attacker.hostname} is not built, which saves ${(attacker.memoryMb / 1024).toFixed(1).replace(/\.0$/, "")} GB of memory, and your machine takes its place.`
+                : "Bring the Kali (or any machine) you already have into this lab."}{" "}
+              {isDocker ? "LabForge adds one small gateway machine. " : ""}The Monitor page shows how to connect once the lab is up.
             </span>
           </span>
         </label>
         {unavailable && <p className="mt-2 text-xs text-muted-foreground">{unavailable}</p>}
 
-        {value.enabled && !unavailable && (
-          <div className="mt-3 grid gap-3 border-t border-border pt-3 text-sm">
-            <label className="grid gap-1">
+        {value.enabled && !unavailable && isDocker && (
+          <div className="mt-3 grid grid-cols-1 gap-3 border-t border-border pt-3 text-sm">
+            <label className="grid grid-cols-1 gap-1">
               <span className="text-xs font-medium">Where is your machine?</span>
               <select
-                className="h-8 rounded-md border border-input bg-background px-2 text-sm"
+                className="h-8 w-full min-w-0 rounded-md border border-input bg-background px-2 text-sm"
                 value={value.bind}
                 onChange={(e) => onChange({ ...value, bind: e.target.value })}
                 aria-label="Where your machine runs"
@@ -101,7 +114,7 @@ export function OwnMachineSection({
               )}
             </label>
 
-            <label className="grid gap-1">
+            <label className="grid grid-cols-1 gap-1">
               <span className="text-xs font-medium">Your public key (optional)</span>
               <textarea
                 className="min-h-16 rounded-md border border-input bg-background p-2 font-mono text-xs"

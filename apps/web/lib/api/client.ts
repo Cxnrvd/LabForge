@@ -218,6 +218,10 @@ export interface HostAddress {
 /** How a VM of your own joins a VM lab. */
 export interface VmJoinInfo {
   kind: "vm";
+  /** The lab's attacker that was left out for your machine, or null when it was built. */
+  replaced: string | null;
+  /** The left-out attacker's checks can be downloaded as a script. */
+  has_checks: boolean;
   /** What VMware calls the network, such as VMnet2, or null when it is not known yet. */
   network: string | null;
   subnet: string;
@@ -226,6 +230,7 @@ export interface VmJoinInfo {
     find: string;
     join: string;
     test: string;
+    names: string;
     leave: string;
     windows_find: string;
     windows_join: string;
@@ -237,6 +242,7 @@ export interface VmJoinInfo {
 
 export interface GatewayInfo {
   kind: "docker";
+  replaced?: string | null;
   callback_port: number;
   user: string;
   address: string | null;
@@ -1008,6 +1014,11 @@ export const api = {
   labGatewayKey: async (labId: number): Promise<Blob> => {
     const response = await fetch(`${API_PREFIX}/labs/${labId}/gateway/key`, { headers: authHeaders() });
     if (!response.ok) throw { detail: "No key was made for this lab.", code: "no_key" } satisfies ApiError;
+    return await response.blob();
+  },
+  labOwnMachineChecks: async (labId: number): Promise<Blob> => {
+    const response = await fetch(`${API_PREFIX}/labs/${labId}/gateway/checks`, { headers: authHeaders() });
+    if (!response.ok) throw { detail: "This lab has no checks for your own machine.", code: "no_checks" } satisfies ApiError;
     return await response.blob();
   },
   buildLab: (topology: LabConfig, options: { replace?: boolean; ownMachine?: OwnMachineOptions | null } = {}) =>

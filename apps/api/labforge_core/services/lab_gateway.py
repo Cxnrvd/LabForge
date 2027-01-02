@@ -28,9 +28,10 @@ from typing import Any
 import psutil
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ed25519
-from labforge_schema import LabConfig, NodeType
+from labforge_schema import LabConfig, NodeType, TopologyNode
 from pydantic import BaseModel, ConfigDict, field_validator
 
+from labforge_core.packs.render import plan_node, verify_script
 from labforge_core.services import vmnet_profile
 
 SERVICE = "labgw"
@@ -185,6 +186,48 @@ def bind_ip(bind: str) -> str:
     return {"loopback": "127.0.0.1", "all": "0.0.0.0"}.get(bind, bind)
 
 
+# ------------------------------------------------------------------ instead of the lab's attacker
+
+#: An attacker with one of these has a part of the lab inside it, so it stays.
+_STAYS = {"wifi-pentest-env"}
+
+
+def own_node(topology: LabConfig) -> TopologyNode | None:
+    """The place your own machine has in the lab, when it replaces the lab's attacker."""
+    return next((n for n in topology.nodes if n.own_machine), None)
+
+
+def replace_attacker(topology: LabConfig) -> LabConfig:
+    """A copy of the lab without its attacker machine. Your own machine gets its name, address and lines.
+
+    The node stays in the plan as a place outside the lab, so firewall rules still know its address.
+    """
+    out = topology.model_copy(deep=True)
+    attackers = [
+        n for n in out.nodes
+        if n.type == NodeType.ATTACKER and not {r.split("@")[0] for r in n.config.roles} & _STAYS
+    ]
+    if not attackers or len(out.nodes) == len(attackers):
+        return out
+    gone = {n.config.hostname for n in attackers} | {n.id for n in attackers}
+    for n in attackers:
+        n.type = NodeType.INTERNET
+        n.own_machine = True
+    for n in out.nodes:
+        n.config.start_after = [x for x in n.config.start_after if x not in gone]
+    return out
+
+
+def own_checks(topology: LabConfig) -> str | None:
+    """The checks that the lab's attacker would have run, as a script."""
+    node = own_node(topology)
+    if node is None:
+        return None
+    attacker = node.model_copy(update={"type": NodeType.ATTACKER})
+    plan = plan_node(attacker, topology)
+    return verify_script(attacker, topology, plan.uses)
+
+
 # ------------------------------------------------------------------ compose
 
 
@@ -205,7 +248,8 @@ def service(
     """The Compose service, its build files (and the connection info file), and warnings."""
     if not opts.public_key:
         raise GatewayError("The gateway needs a public key")
-    ip = pick_ip(topology, taken_ips)
+    own = own_node(topology)
+    ip = str(own.config.ip) if own is not None else pick_ip(topology, taken_ips)
     if ip is None:
         raise GatewayError("The lab network has no free address left for the gateway")
     warnings: list[str] = []
@@ -221,6 +265,7 @@ def service(
         INFO_FILE: json.dumps({
             "user": USER, "bind": opts.bind, "bind_ip": bind_ip(opts.bind), "port": host_port,
             "gateway_ip": ip, "subnet": topology.network_cidr,
+            "replaced": own.config.hostname if own is not None else None,
             "key_generated": False,  # the build runner flips this when it made the key
         }, indent=2).encode(),
     }
@@ -296,6 +341,7 @@ def connect_info(workspace: Path) -> dict[str, Any] | None:
     subnet = str(info["subnet"])
     return {
         "kind": "docker",
+        "replaced": info.get("replaced"),
         "callback_port": CALLBACK_PORT,
         "user": USER,
         "address": address,
@@ -351,6 +397,46 @@ def _free_vm_address(net: ipaddress.IPv4Network, used: set[str]) -> str | None:
     return None
 
 
+CHECKS_FILE = "own-machine/labforge-checks.sh"
+
+
+def _vm_hosts(topology: LabConfig) -> list[str]:
+    nodes = [n for n in topology.nodes if n.type != NodeType.INTERNET]
+    domain = any(role.split("@")[0] == "AD-Domain-Services" for n in nodes for role in n.config.roles)
+    return [
+        f"{n.config.ip}\t" + (f"{n.config.hostname}.labforge.local " if domain and n.config.os.value.startswith("windows") else "") + n.config.hostname
+        for n in nodes
+    ]
+
+
+def _names_command(hosts: list[str]) -> str:
+    """Put the lab's names in /etc/hosts. Running it again replaces the lines of an earlier lab."""
+    lines = " ".join("'" + h.replace("\t", " ") + " # labforge'" for h in hosts)
+    return f"sudo sed -i '/# labforge$/d' /etc/hosts && printf '%s\\n' {lines} | sudo tee -a /etc/hosts"
+
+
+def write_vm_checks(topology: LabConfig, workspace: Path) -> None:
+    """Keep the attacker's checks as a script for your own machine."""
+    script = own_checks(topology)
+    if script is None:
+        return
+    body = f"""#!/bin/bash
+# The checks of this lab that run from the attacker's side. They only look, they change nothing in the lab.
+# Run it on your own machine: bash labforge-checks.sh
+t=$(mktemp)
+trap 'rm -f "$t"' EXIT
+cat > "$t" <<'LABFORGE_CHECKS'
+{script}
+LABFORGE_CHECKS
+bash "$t" </dev/null | awk -F'\t' '
+  $1 == "LFVERIFY" {{ n++; if ($4 == "ok") {{ ok++; print "[ok]   " $3 }} else print "[FAIL] " $3 ": " $7; fflush() }}
+  END {{ print ok + 0 " of " n + 0 " checks passed"; exit ok != n }}'
+"""
+    path = workspace / CHECKS_FILE
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(body.encode())  # bytes: bash trips over Windows line ends
+
+
 def vm_connect_info(workspace: Path) -> dict[str, Any] | None:
     """How a VM of your own joins a VM lab, or None when the lab's plan cannot be read."""
     try:
@@ -360,25 +446,29 @@ def vm_connect_info(workspace: Path) -> dict[str, Any] | None:
     nodes = [n for n in topology.nodes if n.type != NodeType.INTERNET]
     if not nodes:
         return None
-    attacker = next((n for n in nodes if n.type == NodeType.ATTACKER), None)
+    own = own_node(topology)
+    attacker = own or next((n for n in nodes if n.type == NodeType.ATTACKER), None)
     # Stand where the lab's own attacker stands.
     here = ipaddress.IPv4Address(str((attacker or nodes[0]).config.ip))
     net = ipaddress.IPv4Network(f"{here}/24", strict=False)
-    used = {str(n.config.ip) for n in nodes}
+    used = {str(n.config.ip) for n in topology.nodes}
     notes = []
-    if topology.enforce_edges and attacker is not None:
-        # The machines only answer the addresses that are drawn, so take the attacker's place.
+    roles = {r.split("@")[0] for r in attacker.config.roles} if attacker else set()
+    if own is not None:
         address: str | None = str(here)
+        notes.append(f"Your machine has the place and the address of {own.config.hostname}, which was not built.")
+        if "lure-web-host" in roles:
+            notes.append("Your machine is also the web server for news-reader.example. Put your page on port 80, for example with: sudo python3 -m http.server 80")
+        if "domain-ready" in roles:
+            notes.append("The Windows machines restart once more after the lab is up. If a login fails at first, wait ten minutes and try again.")
+    elif topology.enforce_edges and attacker is not None:
+        # The machines only answer the addresses that are drawn, so take the attacker's place.
+        address = str(here)
         notes.append(f"The machines of this lab only answer {attacker.config.hostname}. Shut {attacker.config.hostname} down first, and your machine takes its address.")
     else:
         address = _free_vm_address(net, used)
     if address is None:
         return None
-    domain = any(role.split("@")[0] == "AD-Domain-Services" for n in nodes for role in n.config.roles)
-    hosts = [
-        f"{n.config.ip}\t" + (f"{n.config.hostname}.labforge.local " if domain and n.config.os.value.startswith("windows") else "") + n.config.hostname
-        for n in nodes
-    ]
     dc = next((n for n in nodes if any(role.split("@")[0] == "AD-Domain-Services" for role in n.config.roles)), None)
     second = _free_vm_address(net, used | {address})
     # Windows does not answer a ping, so ask a Linux machine. Where firewall rules apply, ask what is drawn.
@@ -392,8 +482,11 @@ def vm_connect_info(workspace: Path) -> dict[str, Any] | None:
         test = f"nc -zv -w 5 {drawn[0].config.ip} {drawn[1]}"
     elif asked is not None and address != str(asked.config.ip):
         test = f"ping -c 2 {asked.config.ip}"
+    hosts = _vm_hosts(topology)
     return {
         "kind": "vm",
+        "replaced": own.config.hostname if own is not None else None,
+        "has_checks": (workspace / CHECKS_FILE).is_file(),
         "network": _network_name(workspace, net),
         "subnet": str(net),
         "address": address,
@@ -403,7 +496,8 @@ def vm_connect_info(workspace: Path) -> dict[str, Any] | None:
                     f"ipv4.method manual ipv4.addresses {address}/24 ipv6.method disabled "
                     "&& sudo nmcli con up labforge",
             "test": test,
-            "leave": "sudo nmcli con delete labforge",
+            "names": _names_command(hosts),
+            "leave": "sudo nmcli con delete labforge; sudo sed -i '/# labforge$/d' /etc/hosts",
             "windows_find": "Get-NetAdapter",
             "windows_join": f"New-NetIPAddress -InterfaceAlias 'Ethernet1' -IPAddress {address} -PrefixLength 24",
             "windows_domain": f"Set-DnsClientServerAddress -InterfaceAlias 'Ethernet1' -ServerAddresses {dc.config.ip}; "
@@ -415,7 +509,6 @@ def vm_connect_info(workspace: Path) -> dict[str, Any] | None:
             "It is a real place on the network: ping, every kind of scan and connections back to your machine all work.",
             "Keep the first adapter of your machine as it is. That one is for the internet.",
             *([f"For a second machine, use {second}."] if second and not topology.enforce_edges else []),
-            "Leave the lab's own attacker on while you run the checks. Some of them run from there.",
             "Only VMs on this computer can join. A separate laptop cannot reach this network.",
         ],
     }

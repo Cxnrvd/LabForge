@@ -363,6 +363,9 @@ class TopologyNode(BaseModel):
     position: Position
     config: NodeConfig
     attack_tags: list[AttackTag] = Field(default_factory=list)
+    # A machine the person brings along. It has a place on the network, but LabForge does not
+    # build it. Set at launch, together with type ``internet``.
+    own_machine: bool = False
 
 
 class TopologyEdge(BaseModel):

@@ -692,7 +692,11 @@ def trigger_build(
     Returns immediately with a lab id the UI can poll
     (``GET /labs/{id}/build/log`` and ``/build/status``).
     """
-    over = limits.check_launch(session, payload.topology, replacing=payload.replace)
+    from labforge_core.services import lab_gateway
+
+    own = payload.own_machine is not None and payload.own_machine.enabled
+    built = lab_gateway.replace_attacker(payload.topology) if own else payload.topology
+    over = limits.check_launch(session, built, replacing=payload.replace)
     if over:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
@@ -934,6 +938,28 @@ def lab_gateway_key(
         path.read_bytes(),
         media_type="text/plain",
         headers={"Content-Disposition": 'attachment; filename="labforge_gateway_key"', "Cache-Control": "no-store"},
+    )
+
+
+@router.get("/{lab_id}/gateway/checks", dependencies=_AUTH)
+def lab_own_machine_checks(
+    lab_id: LabId,
+    session: Annotated[Session, Depends(get_session)],
+) -> Response:
+    """The checks a VM lab launched without its attacker leaves to your own machine, as a script."""
+    from labforge_core.services import lab_gateway
+
+    lab = session.get(Lab, lab_id)
+    path = _resolve_workspace(lab) / lab_gateway.CHECKS_FILE if lab is not None else None
+    if path is None or not path.is_file():
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={"detail": "This lab has no checks for your own machine", "code": "no_checks"},
+        )
+    return Response(
+        path.read_bytes(),
+        media_type="text/plain",
+        headers={"Content-Disposition": 'attachment; filename="labforge-checks.sh"', "Cache-Control": "no-store"},
     )
 
 

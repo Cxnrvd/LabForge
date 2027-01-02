@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import stat
+import subprocess
 
 import pytest
 import yaml
@@ -17,8 +18,15 @@ from sqlmodel import Session, SQLModel, create_engine
 from labforge_core.api.routers import host as host_router
 from labforge_core.api.routers import labs as labs_router
 from labforge_core.models import Lab, get_session
-from labforge_core.services import build_runner, compose_generator, lab_gateway, vmnet_profile
+from labforge_core.services import (
+    build_runner,
+    compose_generator,
+    lab_gateway,
+    segmentation,
+    vmnet_profile,
+)
 from labforge_core.services.build_runner import BuildPrereqError
+from labforge_core.services.generator import generate_artifacts
 from labforge_core.services.lab_gateway import GatewayError, GatewayOptions
 from labforge_core.services.template_loader import get_template, list_templates
 
@@ -185,10 +193,9 @@ def test_publish_none_still_publishes_the_gateway_port_but_says_so(two_node_topo
 # ------------------------------------------------------------------ build runner
 
 
-def test_a_vm_lab_is_refused_with_a_reason():
-    with pytest.raises(BuildPrereqError) as e:
-        build_runner._prepare_own_machine(_opts(), use_docker=False)
-    assert e.value.code == "gateway_docker_only"
+def test_a_vm_lab_needs_no_key_and_no_address():
+    own = build_runner._prepare_own_machine(GatewayOptions(enabled=True, bind="10.1.1.1"), use_docker=False)
+    assert own is not None and own.public_key is None
 
 
 def test_bad_key_or_address_is_caught_before_a_lab_exists(monkeypatch):
@@ -307,20 +314,20 @@ def test_a_network_that_overlaps_the_lab_subnet_is_reported(tmp_path, monkeypatc
 
 
 def _render_template(name: str):
-    artifacts = compose_generator.render(get_template(name), own_machine=_opts())
+    artifacts = compose_generator.render(lab_gateway.replace_attacker(get_template(name)), own_machine=_opts())
     return artifacts, yaml.safe_load(artifacts.compose_yaml)["services"]
 
 
 def test_behind_a_zone_firewall_your_machine_stands_where_the_attacker_stands():
     artifacts, services = _render_template("wind-farm-lab")
     gateway = services[lab_gateway.SERVICE]
-    assert list(gateway["networks"]) == list(services["kali"]["networks"])
-    own = gateway["networks"]["zone-10-86-0-0"]["ipv4_address"]
-    assert gateway["environment"]["LABFORGE_ROUTE"] == "10.86.0.0/16 via 10.86.0.1"
-    rules = services["fw-grid"]["environment"]["LABFORGE_FIREWALL_ALLOW"].split()
-    assert f"{own}>10.86.10.20:22" in rules
-    assert [r for r in rules if r.startswith(own)] == [f"{own}>10.86.10.20:22"]  # nothing the attacker cannot do
-    assert json.loads(artifacts.extra_files[lab_gateway.INFO_FILE])["gateway_ip"] == own
+    assert "kali" not in services and "kali" not in artifacts.fallback_notes
+    assert gateway["networks"] == {"zone-10-86-0-0": {"ipv4_address": "10.86.0.100"}}
+    assert gateway["environment"] == {"LABFORGE_ROUTE": "10.86.0.0/16 via 10.86.0.1", "LABFORGE_GATEWAY": "10.86.0.1"}
+    before = yaml.safe_load(compose_generator.render(get_template("wind-farm-lab")).compose_yaml)["services"]
+    assert services["fw-grid"]["environment"] == before["fw-grid"]["environment"]  # not one rule more or less
+    assert json.loads(artifacts.extra_files[lab_gateway.INFO_FILE])["gateway_ip"] == "10.86.0.100"
+    assert "windfarm-zones-closed" in artifacts.verify_scripts[lab_gateway.SERVICE]
 
 
 def test_without_your_machine_the_firewall_rules_do_not_change():
@@ -387,3 +394,81 @@ def test_a_vm_lab_without_a_readable_plan_has_no_panel(tmp_path):
     assert lab_gateway.vm_connect_info(tmp_path) is None
     (tmp_path / "topology.json").write_text("{broken")
     assert lab_gateway.vm_connect_info(tmp_path) is None
+
+
+# ------------------------------------------------------------------ the lab's own attacker is left out
+
+
+def test_every_lab_with_an_attacker_is_built_without_it():
+    for topology in list_templates():
+        attackers = [n for n in topology.nodes if n.type.value == "attacker"]
+        out = lab_gateway.replace_attacker(topology)
+        if topology.id == "wifi-lab" or not attackers:
+            assert out == topology, topology.id  # the Wi-Fi of that lab is inside its Kali
+            continue
+        name = attackers[0].config.hostname
+        if topology.provider.value == "docker":
+            services = yaml.safe_load(compose_generator.render(out, own_machine=_opts()).compose_yaml)["services"]
+            assert name not in services, topology.id
+            attached = next(iter(services[lab_gateway.SERVICE]["networks"].values()))
+            assert attached["ipv4_address"] == attackers[0].config.ip, topology.id
+            assert name not in str([s.get("depends_on") for s in services.values()]), topology.id
+        else:
+            vagrantfile = generate_artifacts(out).vagrantfile
+            assert f'"{name}"' not in vagrantfile, topology.id
+            assert f'"{name}"' in generate_artifacts(topology).vagrantfile, topology.id
+
+
+def test_the_vm_firewall_rules_still_know_the_attackers_address():
+    topology = get_template("red-team-range")
+    fw = next(n for n in topology.nodes if n.config.hostname == "fw01")
+    out = lab_gateway.replace_attacker(topology)
+    assert segmentation.inbound_rules(out, fw) == segmentation.inbound_rules(topology, fw)
+    assert any(r.peer_ip == "10.84.30.100" for r in segmentation.inbound_rules(out, fw))
+
+
+def test_the_panel_of_a_vm_lab_without_its_attacker(tmp_path):
+    out = lab_gateway.replace_attacker(get_template("fake-captcha-lab"))
+    (tmp_path / "topology.json").write_text(out.model_dump_json())
+    lab_gateway.write_vm_checks(out, tmp_path)
+    info = lab_gateway.vm_connect_info(tmp_path)
+    assert info["replaced"] == "kali" and info["address"] == "10.84.30.66" and info["has_checks"]
+    assert not any("kali" in h for h in info["hosts"])
+    assert any("news-reader.example" in n for n in info["notes"])
+
+
+def test_the_checks_script_runs_and_counts(tmp_path):
+    topology = get_template("toddycat-lab")
+    kali = next(n for n in topology.nodes if n.config.hostname == "kali")
+    out = lab_gateway.replace_attacker(topology)
+    lab_gateway.write_vm_checks(out, tmp_path)
+    script = tmp_path / lab_gateway.CHECKS_FILE
+    assert b"\r" not in script.read_bytes()
+    # A stand-in for the real tool, so that the first checks pass and the others do not.
+    tool = tmp_path / "bin" / "nxc"
+    tool.parent.mkdir()
+    tool.write_text("#!/bin/sh\necho '[+] labforge.local\\\\alice'\n")
+    tool.chmod(0o755)
+    if os.name == "nt":
+        pytest.skip("needs bash")
+    done = subprocess.run(["bash", str(script)], capture_output=True, text=True, timeout=120, check=False,
+                          env={**os.environ, "PATH": f"{tool.parent}:{os.environ['PATH']}"})
+    assert "[ok]   The domain accepts alice" in done.stdout, done.stdout + done.stderr
+    assert "1 of 8 checks passed" in done.stdout and done.returncode == 1
+    assert len(kali.config.packs) == 1
+
+
+def test_the_names_command_replaces_the_names_of_an_earlier_lab(tmp_path):
+    command = lab_gateway._names_command(["10.0.0.10\tDC01.labforge.local DC01"])
+    hosts = tmp_path / "hosts"
+    hosts.write_text("127.0.0.1 localhost\n10.9.9.9 old # labforge\n")
+    if os.name == "nt":
+        pytest.skip("needs bash")
+    subprocess.run(["bash", "-c", command.replace("sudo ", "").replace("/etc/hosts", str(hosts))], check=True, capture_output=True)
+    assert hosts.read_text() == "127.0.0.1 localhost\n10.0.0.10 DC01.labforge.local DC01 # labforge\n"
+
+
+def test_the_checks_can_be_downloaded(client, tmp_path):
+    assert client.get("/api/v1/labs/2/gateway/checks").json()["detail"]["code"] == "no_checks"
+    lab_gateway.write_vm_checks(lab_gateway.replace_attacker(get_template("toddycat-lab")), tmp_path / "plain")
+    assert client.get("/api/v1/labs/2/gateway/checks").text.startswith("#!/bin/bash")

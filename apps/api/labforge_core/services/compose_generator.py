@@ -513,6 +513,8 @@ def render(
 
     for node in topology.nodes:
         host = node.config.hostname
+        if node.own_machine:  # the gateway stands there instead
+            continue
         node_primary = primary_by_host.get(host)
         if not _is_container_capable(node, node_primary):
             if node.type in _SOFT_VM_ONLY:
@@ -802,6 +804,10 @@ def render(
                     other["dns"] = [lab_dns_ip]
 
     if own_machine is not None and own_machine.enabled:
+        if isolated and lab_gateway.own_node(topology) is not None:
+            raise lab_gateway.GatewayError(
+                "Your own machine cannot join this lab: it has an analysis role, so its network is closed to the outside."
+            )
         if isolated:
             warnings.append(
                 "The gateway for your own machine was left out: this lab's network is internal-only (it has an "
@@ -964,6 +970,8 @@ def render(
         script = verify_script(node, topology, uses)
         if script:
             verify_scripts[node.config.hostname] = script
+    if lab_gateway.SERVICE in services and (script := lab_gateway.own_checks(topology)):
+        verify_scripts[lab_gateway.SERVICE] = script  # from the same place as your own machine
 
     return ComposeArtifacts(
         compose_yaml=yaml.safe_dump(document, sort_keys=False, default_flow_style=False, width=120),

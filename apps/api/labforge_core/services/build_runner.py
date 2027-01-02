@@ -322,10 +322,7 @@ def _prepare_own_machine(
     if own_machine is None or not own_machine.enabled:
         return None
     if not use_docker:
-        raise BuildPrereqError(
-            "Connecting your own machine works for Docker labs. For a VM lab you need nothing here: once the lab is up, its Monitor page shows how your own VM joins.",
-            "gateway_docker_only",
-        )
+        return own_machine  # it joins the lab's network itself, so there is no gateway and no key
     try:
         lab_gateway.check_bind(own_machine.bind)
         pasted = (own_machine.public_key or "").strip()
@@ -705,6 +702,8 @@ def start_build_detailed(
 ) -> BuildResult:
     use_docker = topology.provider is Provider.DOCKER
     own_machine = _prepare_own_machine(own_machine, use_docker=use_docker)
+    if own_machine is not None:
+        topology = lab_gateway.replace_attacker(topology)
     if use_docker:
         problem = docker_runtime.prereq_problem() or preflight.blocking_problem(topology)
         if problem:
@@ -856,6 +855,8 @@ def start_build_detailed(
                         "VMware subnet remap: "
                         + "; ".join(f"{m.template_cidr} -> {m.host_cidr} ({m.host_vmnet})" for m in rewrites)
                     )
+            if own_machine is not None:
+                lab_gateway.write_vm_checks(topology, workspace)
             clash = hostenv.host_ip_conflicts(topology.network_cidr)
             if clash:
                 warnings.append(

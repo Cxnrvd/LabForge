@@ -193,15 +193,18 @@ export function LaunchDialog(): React.ReactElement {
 
   const [ownMachine, setOwnMachine] = React.useState<OwnMachineOptions>({ enabled: false, bind: "loopback", public_key: "" });
   const ownProblem = ownMachineProblem(ownMachine, null);
-  const ownActive = ownMachine.enabled && provider === "docker";
-  if (ownActive && ownMachine.bind === "loopback") {
+  const attackerNode = topology?.nodes.find((n) => n.type === "attacker") ?? null;
+  const keepsAttacker = (attackerNode?.config.roles ?? []).some((r) => r.split("@")[0] === "wifi-pentest-env");
+  const ownActive = ownMachine.enabled && !keepsAttacker;
+  const ownDocker = ownActive && provider === "docker";
+  if (ownDocker && ownMachine.bind === "loopback") {
     checks.push({
       label: "Your own machine can only connect from this computer",
       detail: "Choose a VMware or VirtualBox address above if your Kali runs in a VM.",
       tone: "warn",
     });
   }
-  if (ownActive && ownProblem) checks.push({ label: "Your own machine settings need a fix", detail: ownProblem, tone: "err" });
+  if (ownDocker && ownProblem) checks.push({ label: "Your own machine settings need a fix", detail: ownProblem, tone: "err" });
 
   const blocked = checks.some((c) => c.tone === "err") || !topology || topology.nodes.length === 0;
 
@@ -400,7 +403,8 @@ export function LaunchDialog(): React.ReactElement {
           </section>
         )}
 
-        <OwnMachineSection value={ownMachine} onChange={setOwnMachine} provider={provider} internalOnly={false} />
+        <OwnMachineSection value={ownMachine} onChange={setOwnMachine} provider={provider} internalOnly={false}
+          attacker={attackerNode ? { hostname: attackerNode.config.hostname, memoryMb: attackerNode.config.memory_mb } : null} keepsAttacker={keepsAttacker} />
 
         <section aria-label="Images">
           <div className="mb-2 flex items-baseline justify-between">

@@ -42,11 +42,11 @@ function CopyLine({ label, text }: { label: string; text: string }): React.React
   );
 }
 
-function JoinVmLab({ info }: { info: VmJoinInfo }): React.ReactElement {
+function JoinVmLab({ info, labId }: { info: VmJoinInfo; labId: number }): React.ReactElement {
   const network = info.network ?? "the network the lab machines use";
   return (
     <section aria-label="Connect your own machine" className="mb-4 rounded-xl border border-border p-4">
-      <details>
+      <details open={info.replaced !== null}>
         <summary className="cursor-pointer text-sm font-semibold">
           Connect your own machine{" "}
           <span className="font-normal text-muted-foreground">
@@ -62,6 +62,27 @@ function JoinVmLab({ info }: { info: VmJoinInfo }): React.ReactElement {
           <CopyLine label="2. On Kali or another Linux, find the new adapter (often eth1)" text={info.commands.find} />
           <CopyLine label={`3. Give it the free address ${info.address} (change eth1 if yours has another name)`} text={info.commands.join} />
           <CopyLine label="4. Test it" text={info.commands.test} />
+          <CopyLine label="5. Add the names of the lab machines to your hosts file" text={info.commands.names} />
+          {info.has_checks && (
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-xs font-medium">6. Check the lab from your machine (optional)</span>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => {
+                  api
+                    .labOwnMachineChecks(labId)
+                    .then((blob) => downloadBlob(blob, "labforge-checks.sh"))
+                    .catch((e: ApiError) => toast.error("Could not get the checks", { description: e.detail }));
+                }}
+              >
+                <Download className="mr-1 h-4 w-4" aria-hidden /> Download checks
+              </Button>
+              <span className="text-xs text-muted-foreground">
+                Copy the file to your machine and run: <code className="font-mono">bash labforge-checks.sh</code>
+              </span>
+            </div>
+          )}
           <details className="text-xs">
             <summary className="cursor-pointer font-medium">My machine runs Windows</summary>
             <div className="mt-2 grid gap-2">
@@ -73,7 +94,7 @@ function JoinVmLab({ info }: { info: VmJoinInfo }): React.ReactElement {
           </details>
           {info.hosts.length > 0 && (
             <details className="text-xs">
-              <summary className="cursor-pointer font-medium">Machines in the lab ({info.hosts.length}), ready for your hosts file</summary>
+              <summary className="cursor-pointer font-medium">Machines in the lab ({info.hosts.length})</summary>
               <pre className="mt-2 overflow-x-auto rounded-lg bg-muted/50 p-2 font-mono">{info.hosts.join("\n")}</pre>
             </details>
           )}
@@ -97,7 +118,7 @@ export function ConnectOwnMachine({ labId, labStatus }: { labId: number; labStat
     refetchInterval: (query) => (query.state.data && query.state.data.kind !== "vm" && !query.state.data.reachable ? 4_000 : 20_000),
   });
   if (q.isError || !q.data) return null;
-  if (q.data.kind === "vm") return <JoinVmLab info={q.data} />;
+  if (q.data.kind === "vm") return <JoinVmLab info={q.data} labId={labId} />;
   const g = q.data;
   const stopped = labStatus === "stopped" || labStatus === "destroyed" || labStatus === "failed";
   const up = g.reachable && !stopped;
@@ -115,6 +136,7 @@ export function ConnectOwnMachine({ labId, labStatus }: { labId: number; labStat
       </div>
       <p className="mt-1 text-xs text-muted-foreground">
         Run these on your own machine (your Kali). After step 3 your tools can reach {g.subnet} directly.
+        {g.replaced ? ` ${g.replaced} was not started, your machine has its place. The checks still run, from the gateway.` : ""}
       </p>
       {!g.from_a_vm && (
         <p role="note" className="mt-2 rounded-lg bg-amber-500/10 p-2 text-xs text-amber-700 dark:text-amber-300">

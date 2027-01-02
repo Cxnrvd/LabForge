@@ -320,6 +320,8 @@ export const TopologyNode = z.object({
   position: Position,
   config: NodeConfig,
   attack_tags: z.array(AttackTag).default([]),
+  // A machine the person brings along (see the Python model). Set at launch.
+  own_machine: z.boolean().optional(),
 });
 export type TopologyNode = z.infer<typeof TopologyNode>;
 
