@@ -133,12 +133,12 @@ def watch_once(session: Session, before: dict[int, str]) -> dict[int, str]:
     return {lab.id or 0: lab.status for lab in labs}
 
 
-def watch_forever(poll_seconds: float = 5.0, sweep_every: float = 30.0) -> None:
+def watch_forever(stop: threading.Event, poll_seconds: float = 5.0, sweep_every: float = 30.0) -> None:
     from labforge_core.services import limits
 
     state: dict[int, str] | None = None
     last_sweep = 0.0
-    while True:
+    while not stop.is_set():
         try:
             with Session(get_engine()) as session:
                 if state is None:
@@ -150,11 +150,11 @@ def watch_forever(poll_seconds: float = 5.0, sweep_every: float = 30.0) -> None:
                     limits.sweep(session)
         except Exception as exc:
             _LOGGER.warning("watcher_failed", extra={"error": str(exc)})
-        time.sleep(poll_seconds)
+        stop.wait(poll_seconds)
 
 
-def start_watcher() -> threading.Thread:
-    t = threading.Thread(target=watch_forever, name="event-watcher", daemon=True)
+def start_watcher(stop: threading.Event) -> threading.Thread:
+    t = threading.Thread(target=watch_forever, args=(stop,), name="event-watcher", daemon=True)
     t.start()
     return t
 

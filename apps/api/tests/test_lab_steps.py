@@ -22,19 +22,22 @@ def test_every_step_names_a_machine_of_its_lab(path: Path) -> None:
     hosts = {node["config"]["hostname"] for node in template["nodes"]}
     # Splunk labs get one extra container per victim, which sends its logs.
     hosts |= {f"{host}-shipper" for host in hosts}
-    extra = json.loads(path.read_text(encoding="utf-8"))
-    story = (template.get("story") or {}).get("stages") or []
-    steps = [step for stage in story for step in stage.get("steps", [])] + extra["steps"]
-    for step in steps:
+    exercise = json.loads(path.read_text(encoding="utf-8"))
+    for step in exercise["steps"]:
         if step.get("command") and not step.get("on_node"):
             assert step["command"].startswith("docker compose "), step["title"]
         for part in (step, step.get("verify") or {}):
             if part.get("on_node"):
                 assert part["on_node"] in hosts, step["title"]
-    broken = extra["break"]
+    broken = exercise["break"]
     assert broken.get("stop", broken.get("on_node")) in hosts
     # Stopping the only machine stops the whole lab, and Prove it needs a running one.
     assert len(template["nodes"]) > 1 or "command" in broken
+
+
+def test_bundled_labs_have_no_walkthrough() -> None:
+    for path in TEMPLATES.glob("*.json"):
+        assert not json.loads(path.read_text(encoding="utf-8")).get("story"), path.name
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")

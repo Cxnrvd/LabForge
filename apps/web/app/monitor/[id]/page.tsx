@@ -253,6 +253,8 @@ export default function BuildMonitorPage() {
     staleTime: Infinity,
   });
   const [reviewEdits, setReviewEdits] = React.useState(false);
+  // Only labs that somebody wrote a story for. The bundled ones have none.
+  const hasStory = (topologyQ.data?.story?.stages.length ?? 0) > 0;
   const hasPlant = (topologyQ.data?.nodes ?? []).some((n) => n.type === "ics_plc" || n.type === "ics_hmi");
 
   const endpointsQ = useQuery<LabEndpoint[]>({
@@ -630,7 +632,7 @@ export default function BuildMonitorPage() {
         network={topologyQ.data?.network_cidr}
         built={builtAgo(lab?.created_at, Date.now())}
         live={wsHealthy}
-        tabs={TABS.filter((t) => t.id !== "process" || hasPlant)}
+        tabs={TABS.filter((t) => (t.id !== "process" || hasPlant) && (t.id !== "walkthrough" || hasStory))}
         view={view}
         onView={(v) => setViewPersist(v as ViewTab)}
         editHref="/build"

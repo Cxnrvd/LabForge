@@ -3,7 +3,7 @@
   "difficulty": "beginner",
   "id": "honeypot-demo-lab",
   "name": "Honeypot demo (SSH and malware-catcher)",
-  "description": "A two-honeypot lab for teaching deception: Cowrie accepts weak SSH logins and records every command, while Dionaea binds the usual exposure-magnet ports and captures whatever gets uploaded. The attacker container is a Kali with nmap, sshpass and smbclient. Walkthrough logs in with a weak password, inspects Cowrie's TTY recordings, then drops a payload at Dionaea and finds it in the capture directory.",
+  "description": "A two-honeypot lab for teaching deception: Cowrie accepts weak SSH logins and records every command, while Dionaea binds the usual exposure-magnet ports and captures whatever gets uploaded. The attacker container is a Kali with nmap, sshpass and smbclient. Log in with a weak password, look at Cowrie's recordings, or drop a file at Dionaea and find it among its captures.",
   "network_cidr": "10.93.0.0/24",
   "provider": "docker",
   "version": "1.0",
@@ -105,113 +105,6 @@
       "rule": "allow"
     }
   ],
-  "story": {
-    "slug": "honeypot-demo",
-    "headline": "Catch a brute-force in Cowrie and a dropped payload in Dionaea",
-    "source_url": "",
-    "source_title": "",
-    "authors": [],
-    "prerequisites": [
-      "Lab is Running",
-      "You can docker-exec into attacker, cowrie and dionaea"
-    ],
-    "stages": [
-      {
-        "index": 1,
-        "title": "Fingerprint the honeypots",
-        "narrative": "Confirm which ports are open on the two targets. Cowrie fakes SSH on 2222 and Telnet on 2223. Dionaea answers on a long list of malware-attracting ports.",
-        "techniques": [
-          "T1046"
-        ],
-        "detect_hint": "A sudden burst of nmap-shaped probes from one source is the first teaching signal.",
-        "expect": [
-          "cowrie:2222 open",
-          "dionaea:445 open"
-        ],
-        "steps": [
-          {
-            "title": "nmap both honeypots",
-            "body": "From the attacker, scan the two honeypots. Cowrie's SSH should show up on 2222; Dionaea should show the SMB/FTP/HTTP cluster. If the scan says 2222 is closed, cowrie may not be ready yet (90 s start period); wait and retry.",
-            "command": "nmap -Pn -p 2222,2223,21,80,443,445 cowrie dionaea",
-            "on_node": "attacker",
-            "verify": {
-              "kind": "exec",
-              "command": "python3 -c \"import socket;s=socket.create_connection(('cowrie',2222),timeout=5);s.close();print('ok')\"",
-              "on_node": "attacker"
-            },
-            "hint": "The verify opens a real TCP connection to cowrie:2222 so a 'closed' nmap result and a passing verify tell you cowrie is up but behind a stateful rule."
-          }
-        ],
-        "artefacts": []
-      },
-      {
-        "index": 2,
-        "title": "Log in to the Cowrie SSH honeypot",
-        "narrative": "Cowrie's default config accepts any login with a short list of common passwords and drops the attacker into a fake shell. Use one credential (no brute-force) to land, run a couple of commands, and leave. Every keystroke is recorded in Cowrie's TTY session file.",
-        "techniques": [
-          "T1021.004"
-        ],
-        "detect_hint": "A successful SSH login on an internal-only service, followed by a command, is a teaching signal; the cowrie.json log carries one JSON line per event and is the gold evidence.",
-        "expect": [
-          "attacker gets Cowrie's fake shell prompt"
-        ],
-        "steps": [
-          {
-            "title": "sshpass one shot",
-            "body": "Log in once with sshpass + ssh (the Kali image has both after 112a7ae017b1), run `id` and `exit`. No password lists, no brute-force; Cowrie's default userdb denies root/root but accepts root/toor. The command ends with a marker touch so the walkthrough verify tells 'step ran' apart from 'the lab is capable of running this step'.",
-            "command": "sshpass -p toor ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -p 2222 root@cowrie 'id; uname -a; exit' | tee /tmp/honey-ssh.out",
-            "on_node": "attacker",
-            "verify": {
-              "kind": "exec",
-              "command": "grep -q 'uid=0(root)' /tmp/honey-ssh.out",
-              "on_node": "attacker"
-            },
-            "hint": "If this errors with 'Connection refused', cowrie is still starting (first boot is ~90 s). Retry after a minute. Cowrie's userdb.txt lists which (user, password) pairs succeed. Open /cowrie/cowrie-git/var/log/cowrie/cowrie.json on the cowrie container to see the login event your step produced."
-          }
-        ],
-        "artefacts": [
-          {
-            "path": "/cowrie/cowrie-git/var/log/cowrie/cowrie.json",
-            "on_node": "cowrie",
-            "description": "Cowrie structured log: one JSON line per event"
-          }
-        ]
-      },
-      {
-        "index": 3,
-        "title": "Knock on Dionaea's SMB",
-        "narrative": "Hit Dionaea's SMB listener with smbclient. Dionaea answers as an exposed SMB server and logs every connection to dionaea.log; its sqlite record also carries a row per session. In a real deployment the attacker's follow-up (an SMB-relay or EternalBlue shape) would deliver a binary that lands under /opt/dionaea/var/lib/dionaea/binaries. For the demo we just want the connection logged.",
-        "techniques": [
-          "T1021.002"
-        ],
-        "detect_hint": "An SMB connection on a host that is not a file server is the teaching signal; the dionaea.log line carries src IP + protocol and is the gold evidence.",
-        "expect": [
-          "dionaea.log records an smbd connection from the attacker"
-        ],
-        "steps": [
-          {
-            "title": "Probe SMB, then upload a file over FTP",
-            "body": "Open an SMB session against Dionaea with smbclient (kali has it after smbclient was added to the apt layer). Dial by IP so NetBIOS name resolution does not fail. Dionaea answers as though SMB is open and logs the connection to dionaea.log. The step writes a marker on the attacker so verify tells 'step ran' apart from 'the honeypot is up'.",
-            "command": "smbclient -N -L //dionaea --option='client min protocol=NT1' 2>&1 | head -20; echo 'labforge harmless payload' > /tmp/payload.bin; curl -sS -T /tmp/payload.bin ftp://dionaea/payload.bin --user anonymous:guest",
-            "on_node": "attacker",
-            "verify": {
-              "kind": "exec",
-              "command": "grep -q 'labforge harmless payload' /opt/dionaea/var/lib/dionaea/ftp/root/payload.bin",
-              "on_node": "dionaea"
-            },
-            "hint": "On the dionaea machine, the uploaded file is in /opt/dionaea/var/lib/dionaea/ftp/root. The recorded connections are in /opt/dionaea/var/lib/dionaea/bistreams; each file name holds the service and the attacker's address."
-          }
-        ],
-        "artefacts": [
-          {
-            "path": "/opt/dionaea/var/log/dionaea/dionaea.log",
-            "on_node": "dionaea",
-            "description": "Dionaea event log; one line per connection"
-          }
-        ]
-      }
-    ]
-  },
   "experimental": false,
   "experimental_reason": null
 }

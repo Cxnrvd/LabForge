@@ -67,3 +67,14 @@ def test_lab_rows_helper_ignores_labs_table():
         purge_lab_rows(s, 5)
         s.commit()
         assert s.get(Lab, 5) is not None
+
+
+def test_nothing_reads_the_database_after_the_app_has_stopped():
+    from fastapi.testclient import TestClient
+
+    from labforge_core.api.main import app
+
+    ours = {"event-watcher", "health-scheduler", "idle-pause"}
+    with TestClient(app):
+        assert ours <= {t.name for t in threading.enumerate()}
+    assert not ours & {t.name for t in threading.enumerate()}

@@ -8,9 +8,10 @@ start_wazuh_agent() {
     sed -i "s/<address>.*<\/address>/<address>${WAZUH_MANAGER_IP}<\/address>/" /var/ossec/etc/ossec.conf
     # Once only: this script also runs when the machine is started again, and a second copy of these
     # settings would make the agent read every line twice.
-    if ! grep -q '<location>/var/log/apache2/access.log</location>' /var/ossec/etc/ossec.conf; then
+    if ! grep -q 'Settings of this lab' /var/ossec/etc/ossec.conf; then
         cat >> /var/ossec/etc/ossec.conf <<'CONF'
 
+<!-- Settings of this lab -->
 <ossec_config>
   <syscheck>
     <directories realtime="yes" check_all="yes" report_changes="yes">/var/www/html</directories>
@@ -37,6 +38,11 @@ CONF
         sleep 2
     done
     /var/ossec/bin/wazuh-control start
+    # Only a file that the first scan has seen can be reported as changed.
+    for _ in $(seq 1 60); do
+        if grep -q 'File integrity monitoring scan ended' /var/ossec/logs/ossec.log; then break; fi
+        sleep 1
+    done
 }
 
 # The address is the one the visitor typed, because LabForge may publish the site on another port.
@@ -59,6 +65,11 @@ first_start() {
     if ! site core is-installed 2>/dev/null; then
         site core install --url=http://localhost --title='Corner Bakery' --admin_user="$LABFORGE_USER" \
             --admin_password="$LABFORGE_PASSWORD" --admin_email=owner@bakery.example --skip-email
+        # The theme that WordPress starts with shows a page about an architect.
+        site theme activate twentytwentythree
+        grep -rlF 'Mindblown: a blog about philosophy' /var/www/html/wp-content/themes/twentytwentythree |
+            xargs -r sed -i 's/Mindblown: a blog about philosophy/Fresh bread every morning/'
+        site post delete 1 2 --force
         site user create helen helen@bakery.example --role=editor --user_pass='Cinnamon-Roll-7' --display_name='Helen'
         site post create --post_status=publish --post_title='New opening hours' \
             --post_content='From Monday we open at six in the morning. Fresh bread is ready at half past six.'

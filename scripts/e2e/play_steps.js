@@ -3,8 +3,7 @@
  * Play a lab's own exercise against a running lab, and check every step. Works for Docker labs and
  * for virtual machines (commands there go over ssh, so to the Linux machines only).
  *
- * The steps are the template's walkthrough (`story`), then the extra ones in
- * scripts/e2e/steps/<slug>.json. A step runs its command inside the machine named by
+ * The steps are in scripts/e2e/steps/<slug>.json. A step runs its command inside the machine named by
  * `on_node` (or on this computer when that is empty and the command starts with
  * "docker compose"), then waits for its `verify` to pass. Exits 0 only if every check passed.
  *
@@ -35,13 +34,9 @@ function docker(args, opts = {}) {
 }
 
 function loadSteps(slug) {
-  const template = JSON.parse(
-    fs.readFileSync(path.join(REPO, "packages", "schema", "templates", `${slug}.json`), "utf8"),
-  );
-  const extraFile = path.join(__dirname, "steps", `${slug}.json`);
-  const extra = fs.existsSync(extraFile) ? JSON.parse(fs.readFileSync(extraFile, "utf8")) : {};
-  const story = ((template.story && template.story.stages) || []).flatMap((s) => s.steps || []);
-  return { steps: [...story, ...(extra.steps || [])], breakIt: extra.break || null };
+  const file = path.join(__dirname, "steps", `${slug}.json`);
+  const exercise = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) : {};
+  return { steps: exercise.steps || [], breakIt: exercise.break || null };
 }
 
 // The script travels as base64, so no shell on the way (Windows included) can change it.

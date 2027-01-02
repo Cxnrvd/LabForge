@@ -1,4 +1,4 @@
-# SolarWinds supply-chain walkthrough
+# SolarWinds Supply Chain
 
 A supply-chain attack on a monitoring server, shaped like Sunburst.
 
@@ -14,7 +14,7 @@ A supply-chain attack on a monitoring server, shaped like Sunburst.
 
 ## Network
 
-![SolarWinds supply-chain walkthrough on the canvas](../../pictures/solarwinds-walkthrough-lab-canvas.webp)
+![SolarWinds Supply Chain on the canvas](../../pictures/solarwinds-walkthrough-lab-canvas.webp)
 
 ## Machines
 
@@ -34,10 +34,10 @@ The attacker's server hears from the backdoor.
 
 Running:
 
-![SolarWinds supply-chain walkthrough running](../../pictures/solarwinds-walkthrough-lab-running.webp)
+![SolarWinds Supply Chain running](../../pictures/solarwinds-walkthrough-lab-running.webp)
 
 After **Run the checks**:
 
-![SolarWinds supply-chain walkthrough proven](../../pictures/solarwinds-walkthrough-lab-proven.webp)
+![SolarWinds Supply Chain proven](../../pictures/solarwinds-walkthrough-lab-proven.webp)
 
 [All labs](README.md)

@@ -7,17 +7,17 @@ A lab is **Supported** when it was built twice, **Run the checks** said **Proven
 | [Red Team Range](labs/red-team-range.md) | VMware | 14 GB | Passed (54936dc) | Passed (54936dc) | Proven, both times | Nothing left | Supported |
 | [Telecom AD Red Team Range](labs/telecom-ad-rts.md) | VMware | 15.5 GB | Passed (4495ee6) | Passed (4495ee6) | Proven, both times | Nothing left | Supported |
 | [Basic Active Directory](labs/basic-ad.md) | VMware | 10 GB | Passed (4495ee6) | Passed (4495ee6) | Proven, both times | Nothing left | Supported |
-| [SolarWinds supply-chain walkthrough](labs/solarwinds-walkthrough-lab.md) | Docker | 1.8 GB | Passed (ed9a846) | Passed (ed9a846) | Proven, both times | Nothing left | Supported |
+| [SolarWinds Supply Chain](labs/solarwinds-walkthrough-lab.md) | Docker | 1.8 GB | Passed (ed9a846) | Passed (ed9a846) | Proven, both times | Nothing left | Supported |
 | [Edge Breach to Ransom](labs/edge-breach-to-ransom.md) | VMware | 12 GB | Passed (f6dafcf) | Passed (f6dafcf) | Proven, both times | Nothing left | Supported |
 | [Qilin Affiliate Replay](labs/qilin-affiliate-replay.md) | VMware | 12 GB | Passed (28c3fa7) | Passed (28c3fa7) | Proven, both times | Nothing left | Supported |
 | [Ransomware Intrusion Hunt](labs/ransomware-intrusion-lab.md) | Docker | 10 GB | Passed (df5e8c6) | Passed (df5e8c6) | Proven, both times | Nothing left | Supported |
 | [Ransomware Intrusion Hunt, Linux only](labs/ransomware-intrusion-linux-lab.md) | Docker | 3 GB | Passed (ed9a846) | Passed (ed9a846) | Proven, both times | Nothing left | Supported |
-| [Beast ransomware walkthrough](labs/beast-ransomware-walkthrough.md) | Docker | 8 GB | Passed (4172b77) | Passed (4172b77) | Proven, both times | Nothing left | Supported |
+| [Beast Ransomware](labs/beast-ransomware-walkthrough.md) | Docker | 8 GB | Passed (4172b77) | Passed (4172b77) | Proven, both times | Nothing left | Supported |
 | [Identity Compromise and Help Desk](labs/identity-compromise-help-desk.md) | VMware | 12 GB | Passed (28c3fa7) | Passed (28c3fa7) | Proven, both times | Nothing left | Supported |
 | [DFIR Lab](labs/dfir-lab.md) | VMware | 10 GB | Passed (e97102b) | Passed (e97102b) | Proven, both times | Nothing left | Supported |
 | [Account Compromise Chain](labs/account-compromise-chain.md) | Docker | 5.5 GB | Passed (4172b77) | Passed (4172b77) | Proven, both times | Nothing left | Supported |
 | [Linux Kill Chain: Phantom Dropper](labs/linux-kill-chain-phantom.md) | Docker | 5.8 GB | Passed (4172b77) | Passed (4172b77) | Proven, both times | Nothing left | Supported |
-| [Splunk walkthrough lab](labs/splunk-walkthrough-lab.md) | Docker | 5.5 GB | Passed (d4d0d41) | Passed (d4d0d41) | Proven, both times | Nothing left | Supported |
+| [Splunk Lab](labs/splunk-walkthrough-lab.md) | Docker | 5.5 GB | Passed (d4d0d41) | Passed (d4d0d41) | Proven, both times | Nothing left | Supported |
 | [Malware Triage Bench](labs/malware-triage-lab.md) | Docker | 1 GB | Passed (ed9a846) | Passed (ed9a846) | Proven, both times | Nothing left | Supported |
 | [The Beacon](labs/the-beacon.md) | VMware | 2 GB | Passed (f15b7b5) | Passed (f15b7b5) | Proven, both times | Nothing left | Supported |
 | [Honeypot demo](labs/honeypot-demo-lab.md) | Docker | 1.8 GB | Passed (ed9a846) | Passed (ed9a846) | Proven, both times | Nothing left | Supported |

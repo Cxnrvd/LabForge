@@ -52,8 +52,8 @@ node scripts/e2e/run_labs.js --run-dir runs frr-smoke-lab honeypot-demo-lab
 Each lab gets two rounds with its exercise and one round with its break. A
 failed lab does not stop the list. The table is in `runs/summary.txt`.
 
-`play_steps.js` plays a lab's exercise: the template's walkthrough steps, then
-the extra ones in `steps/<id>.json`. Every step has a check that must pass.
+`play_steps.js` plays a lab's exercise: the steps in
+`steps/<id>.json`. Every step has a check that must pass.
 
 `--leak <when>` creates a volume labelled with this lab's own compose
 project either `before-destroy` or `after-destroy`:

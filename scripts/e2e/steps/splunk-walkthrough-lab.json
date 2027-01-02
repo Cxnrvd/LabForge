@@ -1,6 +1,56 @@
 {
   "steps": [
     {
+      "title": "Scan",
+      "on_node": "attacker",
+      "command": "nmap -Pn -p 22 victim",
+      "verify": {
+        "kind": "exec",
+        "command": "nmap -Pn -p 22 victim 2>&1 | grep -E 'open'",
+        "on_node": "attacker"
+      }
+    },
+    {
+      "title": "Login",
+      "on_node": "attacker",
+      "command": "sshpass -p 'LabWeak!2026' ssh -o StrictHostKeyChecking=no svcuser@victim 'hostname; id'",
+      "verify": {
+        "kind": "exec",
+        "command": "sshpass -p 'LabWeak!2026' ssh -o StrictHostKeyChecking=no svcuser@victim 'hostname' 2>&1 | grep victim",
+        "on_node": "attacker"
+      }
+    },
+    {
+      "title": "Drop the binary",
+      "on_node": "attacker",
+      "command": "sshpass -p 'LabWeak!2026' ssh -o StrictHostKeyChecking=no svcuser@victim 'echo stand-in > /home/svcuser/remote-tool.bin && chmod +x /home/svcuser/remote-tool.bin'",
+      "verify": {
+        "kind": "file",
+        "path": "/home/svcuser/remote-tool.bin",
+        "on_node": "victim"
+      }
+    },
+    {
+      "title": "Confirm the receiver is listening",
+      "on_node": "splunk",
+      "command": "awk 'BEGIN{for(p in ports)delete ports[p]} /:/{split($2,a,\":\"); printf \"%d\\n\", strtonum(\"0x\"a[2])}' /proc/net/tcp /proc/net/tcp6 2>/dev/null | sort -u | grep -E '^(8000|8088|8089|9997)$' | tee /tmp/splunk-ports.out",
+      "verify": {
+        "kind": "exec",
+        "command": "grep -q '^9997$' /tmp/splunk-ports.out",
+        "on_node": "splunk"
+      }
+    },
+    {
+      "title": "Search the REST API for an auth.log event",
+      "on_node": "splunk",
+      "command": "sleep 60 && curl -sk -u admin:LabForge!2026 -d 'search=search index=main sourcetype=linux_secure svcuser | head 1' -d 'output_mode=raw' https://127.0.0.1:8089/services/search/jobs/export | tee /tmp/splunk-s3.out",
+      "verify": {
+        "kind": "exec",
+        "command": "test -s /tmp/splunk-s3.out && grep -q svcuser /tmp/splunk-s3.out",
+        "on_node": "splunk"
+      }
+    },
+    {
       "title": "A failed login reaches Splunk",
       "on_node": "attacker",
       "command": "for p in wrong1 wrong2 wrong3; do sshpass -p $p ssh -o StrictHostKeyChecking=no -o PubkeyAuthentication=no svcuser@victim true; done; true",

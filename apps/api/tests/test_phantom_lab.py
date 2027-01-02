@@ -1,5 +1,5 @@
 """The Phantom lab's alerts, beacon and checks have to agree with each other across four places:
-the victim image, the Wazuh manager's rule file, the packs and the template's story."""
+the victim image, the Wazuh manager's rule file, the packs and the steps of its exercise."""
 
 from __future__ import annotations
 
@@ -16,11 +16,17 @@ TEMPLATE = (
     Path(__file__).resolve().parents[3] / "packages" / "schema" / "templates" / "linux-kill-chain-phantom.json"
 )
 VICTIM = ROLES / "phantom-victim"
+STEPS = Path(__file__).resolve().parents[3] / "scripts" / "e2e" / "steps" / TEMPLATE.name
 
 
 def _template() -> dict[str, Any]:
     data: dict[str, Any] = json.loads(TEMPLATE.read_text(encoding="utf-8"))
     return data
+
+
+def _steps() -> list[dict[str, Any]]:
+    steps: list[dict[str, Any]] = json.loads(STEPS.read_text(encoding="utf-8"))["steps"]
+    return steps
 
 
 def test_beacon_calls_the_c2_container() -> None:
@@ -34,7 +40,7 @@ def test_masquerade_rule_matches_what_the_victim_sends() -> None:
     script = (VICTIM / "process-names.sh").read_text(encoding="utf-8")
     match = re.search(r'<rule id="100210".*?<match>(.*?)</match>', rules, re.S)
     assert match and f'echo "{match[1]} ' in script
-    assert '"id":"100210"' in json.dumps(_template()).replace('\\"', '"')
+    assert '"id":"100210"' in json.dumps(_steps()).replace('\\"', '"')
 
 
 def test_every_replant_helper_is_handled() -> None:
@@ -47,9 +53,8 @@ def test_every_replant_helper_is_handled() -> None:
 def test_every_step_has_a_check_on_a_real_machine() -> None:
     data = _template()
     hosts = {node["config"]["hostname"] for node in data["nodes"]}
-    for stage in data["story"]["stages"]:
-        for step in stage["steps"]:
-            assert step["verify"]["on_node"] in hosts, step["title"]
+    for step in _steps():
+        assert step["verify"]["on_node"] in hosts, step["title"]
 
 
 def test_attached_packs_can_earn_proven() -> None:

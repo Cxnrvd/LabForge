@@ -49,7 +49,7 @@ When something is wrong, it says which machine. Here one server of the Beast lab
 | [Red Team Range](docs/guide/labs/red-team-range.md) | Break into a small company through its web shop (CVE-2017-5638), then reach the Windows domain behind it. | 7 | 14 GB | VMware |
 | [Telecom AD Red Team Range](docs/guide/labs/telecom-ad-rts.md) | A made-up phone company: from a search box on the portal to the finance director's mailbox. | 8 | 15.5 GB | VMware |
 | [Basic Active Directory](docs/guide/labs/basic-ad.md) | One domain controller, two Windows 10 computers and Kali. Kerberoasting, AS-REP roasting and password reuse. | 4 | 10 GB | VMware |
-| [SolarWinds supply-chain walkthrough](docs/guide/labs/solarwinds-walkthrough-lab.md) | A supply-chain attack on a monitoring server, shaped like Sunburst. | 3 | 1.8 GB | Docker |
+| [SolarWinds Supply Chain](docs/guide/labs/solarwinds-walkthrough-lab.md) | A supply-chain attack on a monitoring server, shaped like Sunburst. | 3 | 1.8 GB | Docker |
 
 ### Ransomware and incident response
 
@@ -59,7 +59,7 @@ When something is wrong, it says which machine. Here one server of the Beast lab
 | [Qilin Affiliate Replay](docs/guide/labs/qilin-affiliate-replay.md) | An attack shaped like the Qilin group, with one Wazuh alert per stage. | 5 | 12 GB | VMware |
 | [Ransomware Intrusion Hunt](docs/guide/labs/ransomware-intrusion-lab.md) | Hunt a full intrusion in Kibana: about 24,000 events and two real Windows computers. | 7 | 10 GB | Docker |
 | [Ransomware Intrusion Hunt, Linux only](docs/guide/labs/ransomware-intrusion-linux-lab.md) | The same hunt without the Windows computers, for smaller machines. | 4 | 3 GB | Docker |
-| [Beast ransomware walkthrough](docs/guide/labs/beast-ransomware-walkthrough.md) | The publicly reported Beast playbook, from an exposed service to mass file changes. | 9 | 8 GB | Docker |
+| [Beast Ransomware](docs/guide/labs/beast-ransomware-walkthrough.md) | The publicly reported Beast playbook, from an exposed service to mass file changes. | 9 | 8 GB | Docker |
 | [Identity Compromise and Help Desk](docs/guide/labs/identity-compromise-help-desk.md) | A caller talks the help desk into a new password, and it opens a real Windows domain. | 4 | 12 GB | VMware |
 
 ### Detection and forensics
@@ -69,7 +69,7 @@ When something is wrong, it says which machine. Here one server of the Beast lab
 | [DFIR Lab](docs/guide/labs/dfir-lab.md) | A Windows 10 computer with Sysmon that sends its logs to Splunk. | 3 | 10 GB | VMware |
 | [Account Compromise Chain](docs/guide/labs/account-compromise-chain.md) | A guessed SSH password, a backdoor account, and the Wazuh alerts they leave. | 6 | 5.5 GB | Docker |
 | [Linux Kill Chain: Phantom Dropper](docs/guide/labs/linux-kill-chain-phantom.md) | The traces of a Linux rootkit, planted in three stages for you to find. | 7 | 5.8 GB | Docker |
-| [Splunk walkthrough lab](docs/guide/labs/splunk-walkthrough-lab.md) | A small Splunk server, a Linux victim and an attacker. | 3 | 5.5 GB | Docker |
+| [Splunk Lab](docs/guide/labs/splunk-walkthrough-lab.md) | A small Splunk server, a Linux victim and an attacker. | 3 | 5.5 GB | Docker |
 | [Malware Triage Bench](docs/guide/labs/malware-triage-lab.md) | Harmless samples and a fake internet, with no route to the real one. | 2 | 1 GB | Docker |
 | [The Beacon](docs/guide/labs/the-beacon.md) | Find a Cobalt Strike beacon on a Linux victim. You bring your own licensed team server. | 1 | 2 GB | VMware |
 | [Honeypot demo](docs/guide/labs/honeypot-demo-lab.md) | Cowrie and Dionaea honeypots that record what an attacker does. | 3 | 1.8 GB | Docker |
@@ -121,7 +121,7 @@ These come from the [Red Team Range](docs/guide/labs/red-team-range.md). Kali se
 
 ![The web shop runs a command as root](docs/pictures/red-team-range-shop-command.webp)
 
-On the other side, Wazuh watches. This is its dashboard after the attack in the [Beast ransomware walkthrough](docs/guide/labs/beast-ransomware-walkthrough.md).
+On the other side, Wazuh watches. This is its dashboard after the attack in the [Beast Ransomware](docs/guide/labs/beast-ransomware-walkthrough.md).
 
 ![The Wazuh dashboard after the Beast attack](docs/pictures/beast-ransomware-walkthrough-inside-wazuh-hunting.webp)
 

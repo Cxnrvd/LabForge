@@ -7,9 +7,10 @@ start_wazuh_agent() {
     sed -i "s/<address>.*<\/address>/<address>${WAZUH_MANAGER_IP}<\/address>/" /var/ossec/etc/ossec.conf
     # Once only: this script also runs when the machine is started again, and a second copy of these
     # settings would make the agent read every line twice.
-    if ! grep -q '<location>/var/log/auth.log</location>' /var/ossec/etc/ossec.conf; then
+    if ! grep -q 'Settings of this lab' /var/ossec/etc/ossec.conf; then
         cat >> /var/ossec/etc/ossec.conf <<'CONF'
 
+<!-- Settings of this lab -->
 <ossec_config>
   <syscheck>
     <directories realtime="yes" check_all="yes">/root/.ssh,/etc/cron.d,/var/spool/cron,/etc/systemd/system</directories>
@@ -36,6 +37,11 @@ CONF
         sleep 2
     done
     /var/ossec/bin/wazuh-control start
+    # Only a file that the first scan has seen can be reported as changed.
+    for _ in $(seq 1 60); do
+        if grep -q 'File integrity monitoring scan ended' /var/ossec/logs/ossec.log; then break; fi
+        sleep 1
+    done
 }
 
 id -u "$LABFORGE_USER" >/dev/null 2>&1 || useradd -m -s /bin/bash "$LABFORGE_USER"

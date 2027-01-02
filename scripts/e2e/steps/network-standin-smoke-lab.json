@@ -1,5 +1,26 @@
 {
-  "steps": [],
+  "steps": [
+    {
+      "title": "Check the sysctl",
+      "on_node": "fw",
+      "command": "cat /proc/sys/net/ipv4/ip_forward | tee /tmp/fw-forward.out",
+      "verify": {
+        "kind": "exec",
+        "command": "grep -q '^1$' /tmp/fw-forward.out",
+        "on_node": "fw"
+      }
+    },
+    {
+      "title": "dig through fw",
+      "on_node": "client",
+      "command": "dig @fw lab.internal +time=3 +tries=1 +short 2>&1; echo \"rcode=$?\" ; dig @fw lab.internal +time=3 +tries=1 +noall +comments | tee /tmp/client-dns.out",
+      "verify": {
+        "kind": "exec",
+        "command": "grep -qE 'status: (NOERROR|SERVFAIL|NXDOMAIN)' /tmp/client-dns.out",
+        "on_node": "client"
+      }
+    }
+  ],
   "break": {
     "stop": "fw"
   }

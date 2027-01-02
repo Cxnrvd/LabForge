@@ -1,6 +1,36 @@
 {
   "steps": [
     {
+      "title": "Show version",
+      "on_node": "rtr",
+      "command": "vtysh -c 'show version' | tee /tmp/frr-version.out",
+      "verify": {
+        "kind": "exec",
+        "command": "grep -qi FRRouting /tmp/frr-version.out",
+        "on_node": "rtr"
+      }
+    },
+    {
+      "title": "Which daemons are running",
+      "on_node": "rtr",
+      "command": "pgrep -a zebra; pgrep -a staticd; pgrep -a ospfd; pgrep -a bgpd; echo --- ; ls /var/run/frr/*.pid 2>/dev/null; echo --- | tee /tmp/frr-daemons.out; { pgrep -a zebra; pgrep -a staticd; } >> /tmp/frr-daemons.out",
+      "verify": {
+        "kind": "exec",
+        "command": "grep -q zebra /tmp/frr-daemons.out && grep -q staticd /tmp/frr-daemons.out",
+        "on_node": "rtr"
+      }
+    },
+    {
+      "title": "ip route via vtysh",
+      "on_node": "rtr",
+      "command": "vtysh -c 'configure terminal' -c 'ip route 10.70.99.0/24 10.70.0.1' -c 'end' -c 'write memory' && ip route show 10.70.99.0/24 | tee /tmp/frr-static.out",
+      "verify": {
+        "kind": "exec",
+        "command": "grep -qE '10.70.99.0/24 .* via 10.70.0.1' /tmp/frr-static.out && grep -qE 'proto (static|196)' /tmp/frr-static.out",
+        "on_node": "rtr"
+      }
+    },
+    {
       "title": "Remove the static route again",
       "on_node": "rtr",
       "command": "vtysh -c 'configure terminal' -c 'no ip route 10.70.99.0/24 10.70.0.1' -c 'end' -c 'write memory'",

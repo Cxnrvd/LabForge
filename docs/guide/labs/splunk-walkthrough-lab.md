@@ -1,4 +1,4 @@
-# Splunk walkthrough lab
+# Splunk Lab
 
 A small Splunk server, a Linux victim and an attacker.
 
@@ -13,7 +13,7 @@ A small Splunk server, a Linux victim and an attacker.
 
 ## Network
 
-![Splunk walkthrough lab on the canvas](../../pictures/splunk-walkthrough-lab-canvas.webp)
+![Splunk Lab on the canvas](../../pictures/splunk-walkthrough-lab-canvas.webp)
 
 ## Machines
 
@@ -37,10 +37,10 @@ The wrong passwords, found with one search.
 
 Running:
 
-![Splunk walkthrough lab running](../../pictures/splunk-walkthrough-lab-running.webp)
+![Splunk Lab running](../../pictures/splunk-walkthrough-lab-running.webp)
 
 After **Run the checks**:
 
-![Splunk walkthrough lab proven](../../pictures/splunk-walkthrough-lab-proven.webp)
+![Splunk Lab proven](../../pictures/splunk-walkthrough-lab-proven.webp)
 
 [All labs](README.md)

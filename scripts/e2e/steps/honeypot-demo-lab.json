@@ -1,6 +1,36 @@
 {
   "steps": [
     {
+      "title": "nmap both honeypots",
+      "on_node": "attacker",
+      "command": "nmap -Pn -p 2222,2223,21,80,443,445 cowrie dionaea",
+      "verify": {
+        "kind": "exec",
+        "command": "python3 -c \"import socket;s=socket.create_connection(('cowrie',2222),timeout=5);s.close();print('ok')\"",
+        "on_node": "attacker"
+      }
+    },
+    {
+      "title": "sshpass one shot",
+      "on_node": "attacker",
+      "command": "sshpass -p toor ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -p 2222 root@cowrie 'id; uname -a; exit' | tee /tmp/honey-ssh.out",
+      "verify": {
+        "kind": "exec",
+        "command": "grep -q 'uid=0(root)' /tmp/honey-ssh.out",
+        "on_node": "attacker"
+      }
+    },
+    {
+      "title": "Probe SMB, then upload a file over FTP",
+      "on_node": "attacker",
+      "command": "smbclient -N -L //dionaea --option='client min protocol=NT1' 2>&1 | head -20; echo 'labforge harmless payload' > /tmp/payload.bin; curl -sS -T /tmp/payload.bin ftp://dionaea/payload.bin --user anonymous:guest",
+      "verify": {
+        "kind": "exec",
+        "command": "grep -q 'labforge harmless payload' /opt/dionaea/var/lib/dionaea/ftp/root/payload.bin",
+        "on_node": "dionaea"
+      }
+    },
+    {
       "title": "Cowrie recorded the login and the typed commands",
       "verify": {
         "on_node": "cowrie",

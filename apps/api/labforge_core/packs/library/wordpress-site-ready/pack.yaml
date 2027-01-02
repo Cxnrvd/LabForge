@@ -14,7 +14,7 @@ verify:
   - type: command
     name: The posts are there
     command: 'su -s /bin/bash www-data -c ''cd /var/www/html && wp post list --post_status=publish --format=count'' 2>/dev/null'
-    expect_regex: '^[4-9]$'
+    expect_regex: '^([3-9]|[1-9][0-9]+)$'
     timeout: 60
   - type: command
     name: The two users exist

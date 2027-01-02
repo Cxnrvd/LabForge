@@ -165,24 +165,27 @@ async def _lifespan(_: FastAPI) -> AsyncIterator[None]:
     except Exception as exc:
         _LOGGER.warning("reconcile_failed", extra={"error": str(exc)})
     health_checks_service.reconcile()
-    _health_stop = threading.Event()
-    threading.Thread(
-        target=health_checks_service.scheduler_loop, args=(_health_stop,), name="health-scheduler", daemon=True
-    ).start()
+    stop = threading.Event()
+    health = threading.Thread(
+        target=health_checks_service.scheduler_loop, args=(stop,), name="health-scheduler", daemon=True
+    )
+    health.start()
     # Warm the image catalog so the first visit to the Images page or the Launch dialog is fast.
     threading.Thread(target=_warm_images, name="warm-images", daemon=True).start()
     # Turn lab status changes into events (bell, webhooks) and delete old stopped labs when asked to.
-    events.start_watcher()
-    _idle_stop = threading.Event()
-    threading.Thread(
+    watcher = events.start_watcher(stop)
+    idle = threading.Thread(
         target=lab_insights_service.idle_loop,
-        args=(_idle_stop, lab_insights_router.pause_idle_lab),
+        args=(stop, lab_insights_router.pause_idle_lab),
         name="idle-pause",
         daemon=True,
-    ).start()
+    )
+    idle.start()
     yield
-    _health_stop.set()
-    _idle_stop.set()
+    # These read the database. One that is still at it when Python ends can crash the whole process.
+    stop.set()
+    for thread in (health, watcher, idle):
+        thread.join(timeout=3)
 
 
 app = FastAPI(

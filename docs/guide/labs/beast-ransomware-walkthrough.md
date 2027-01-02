@@ -1,4 +1,4 @@
-# Beast ransomware walkthrough
+# Beast Ransomware
 
 The publicly reported Beast playbook, from an exposed service to mass file changes.
 
@@ -14,7 +14,7 @@ The publicly reported Beast playbook, from an exposed service to mass file chang
 
 ## Network
 
-![Beast ransomware walkthrough on the canvas](../../pictures/beast-ransomware-walkthrough-canvas.webp)
+![Beast Ransomware on the canvas](../../pictures/beast-ransomware-walkthrough-canvas.webp)
 
 ## Machines
 
@@ -64,10 +64,10 @@ The three machines that report to Wazuh.
 
 Running:
 
-![Beast ransomware walkthrough running](../../pictures/beast-ransomware-walkthrough-running.webp)
+![Beast Ransomware running](../../pictures/beast-ransomware-walkthrough-running.webp)
 
 After **Run the checks**:
 
-![Beast ransomware walkthrough proven](../../pictures/beast-ransomware-walkthrough-proven.webp)
+![Beast Ransomware proven](../../pictures/beast-ransomware-walkthrough-proven.webp)
 
 [All labs](README.md)
