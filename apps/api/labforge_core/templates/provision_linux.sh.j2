@@ -10,6 +10,9 @@ LOG=/var/log/labforge-provision.log
 exec > >(tee -a "$LOG") 2>&1
 echo "[$(date -Is)] === LabForge provisioner start for {{ node.config.hostname }} ==="
 
+# The log service started before this machine got its name. Without a restart every line says "vagrant".
+if systemctl is-active --quiet rsyslog 2>/dev/null; then systemctl restart rsyslog || true; fi
+
 # A mirror that refuses for a moment must not end the build: apt waits longer before each new try.
 [ -d /etc/apt/apt.conf.d ] && echo 'Acquire::Retries "8";' > /etc/apt/apt.conf.d/80labforge-retries
 
