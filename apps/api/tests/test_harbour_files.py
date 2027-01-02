@@ -33,4 +33,4 @@ def test_the_script_carries_the_files():
     assert harbour_files.payload() in WINDOWS_INSTALLERS["harbour-pc"].script
     with zipfile.ZipFile(io.BytesIO(base64.b64decode(harbour_files.payload()))) as z:
         listed = [line.split("|", 1)[1] for line in z.read("ages.txt").decode().split("\r\n")]
-        assert sorted(listed + ["ages.txt"]) == sorted(z.namelist())
+        assert sorted([*listed, "ages.txt"]) == sorted(z.namelist())
