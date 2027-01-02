@@ -31,6 +31,6 @@
   ],
   "break": {
     "on_node": "kali",
-    "command": "nxc winrm --http-timeout 40 WKS01 -d labforge.local -u Administrator -p 'Passw0rd!Lab' -x 'net stop SplunkForwarder' | grep -qi stopped && sleep 110"
+    "command": "nxc winrm --http-timeout 40 WKS01 -d labforge.local -u Administrator -p 'Passw0rd!Lab' -x 'net stop SplunkForwarder' | grep -qi stopped && sleep 170"
   }
 }

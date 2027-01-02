@@ -61,6 +61,6 @@
   ],
   "break": {
     "on_node": "idp",
-    "command": "sudo systemctl stop keycloak SplunkForwarder; sleep 110"
+    "command": "sudo systemctl stop keycloak SplunkForwarder; sleep 170"
   }
 }

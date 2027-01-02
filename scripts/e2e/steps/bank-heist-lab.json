@@ -43,6 +43,6 @@
   ],
   "break": {
     "on_node": "atm-switch",
-    "command": "systemctl stop SplunkForwarder || sudo systemctl stop SplunkForwarder; sleep 110"
+    "command": "systemctl stop SplunkForwarder || sudo systemctl stop SplunkForwarder; sleep 170"
   }
 }

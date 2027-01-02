@@ -30,7 +30,7 @@ A lab is **Supported** when it was built twice, **Run the checks** said **Proven
 | [Caldera-lite smoke test](labs/caldera-lite-smoke-lab.md) | Docker | 1 GB | Passed (ed9a846) | Passed (ed9a846) | Proven, both times | Nothing left | Supported |
 | [FRRouting smoke test](labs/frr-smoke-lab.md) | Docker | 0.4 GB | Passed (d4d0d41) | Passed (d4d0d41) | Proven, both times | Nothing left | Supported |
 | [pfSense stand-in smoke test](labs/network-standin-smoke-lab.md) | Docker | 0.8 GB | Passed (ed9a846) | Passed (ed9a846) | Proven, both times | Nothing left | Supported |
-| [Bank Heist](labs/bank-heist-lab.md) | VMware | 8 GB | Not yet | Not yet | Not yet | Not yet | Experimental |
+| [Bank Heist](labs/bank-heist-lab.md) | VMware | 8 GB | Passed (336a605) | Passed (336a605) | Proven, both times | Nothing left | Supported |
 | [PAM Backdoor](labs/pam-backdoor-lab.md) | VMware | 8 GB | Not yet | Not yet | Not yet | Not yet | Experimental |
 | [Fake CAPTCHA](labs/fake-captcha-lab.md) | VMware | 16 GB | Not yet | Not yet | Not yet | Not yet | Experimental |
 | [Redis Miners](labs/redis-miner-lab.md) | Docker | 7 GB | Not yet | Not yet | Not yet | Not yet | Experimental |
