@@ -408,6 +408,7 @@ _CHECK_TOOLS = {
     "nc": "netcat-traditional",
     "nxc": "netexec",
     "smbclient": "smbclient",
+    "ssh-keyscan": "openssh-client",
     "sshpass": "sshpass",
 }
 

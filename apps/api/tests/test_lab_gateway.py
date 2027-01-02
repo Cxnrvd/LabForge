@@ -484,6 +484,13 @@ def test_the_checks_script_names_a_missing_program(tmp_path):
     assert "checks passed" not in done.stdout
 
 
+def test_the_checks_do_not_need_one_kind_of_netcat(tmp_path):
+    """Kali's own nc does not know -N, so a check that runs on your machine must not use it."""
+    lab_gateway.write_vm_checks(lab_gateway.replace_attacker(get_template("bank-heist-lab")), tmp_path)
+    script = (tmp_path / lab_gateway.CHECKS_FILE).read_text()
+    assert "nc -N" not in script and "/dev/tcp/atm-switch/8583" in script
+
+
 def test_the_names_command_replaces_the_names_of_an_earlier_lab(tmp_path):
     command = lab_gateway._names_command(["10.0.0.10\tDC01.labforge.local DC01"])
     hosts = tmp_path / "hosts"
