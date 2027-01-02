@@ -215,7 +215,29 @@ export interface HostAddress {
   label: string;
 }
 
+/** How a VM of your own joins a VM lab. */
+export interface VmJoinInfo {
+  kind: "vm";
+  /** What VMware calls the network, such as VMnet2, or null when it is not known yet. */
+  network: string | null;
+  subnet: string;
+  address: string;
+  commands: {
+    find: string;
+    join: string;
+    test: string;
+    leave: string;
+    windows_find: string;
+    windows_join: string;
+    windows_domain: string | null;
+  };
+  hosts: string[];
+  notes: string[];
+}
+
 export interface GatewayInfo {
+  kind: "docker";
+  callback_port: number;
   user: string;
   address: string | null;
   bind: string;
@@ -226,7 +248,7 @@ export interface GatewayInfo {
   reachable: boolean;
   from_a_vm: boolean;
   clashes: string[];
-  commands: { key: string | null; test: string; sshuttle: string; socks: string };
+  commands: { key: string | null; test: string; sshuttle: string; socks: string; receive: string };
   hosts: string[];
   limits: string[];
 }
@@ -982,7 +1004,7 @@ export const api = {
     requestZip(`/lab-insights/${labId}/evidence-pack`, body),
   proveLab: (labId: number) => request<LabProof>(`/labs/${labId}/proof`, { method: "POST", body: "null" }),
   hostAddresses: () => request<{ addresses: HostAddress[] }>("/host/addresses"),
-  labGateway: (labId: number) => request<GatewayInfo>(`/labs/${labId}/gateway`),
+  labGateway: (labId: number) => request<GatewayInfo | VmJoinInfo>(`/labs/${labId}/gateway`),
   labGatewayKey: async (labId: number): Promise<Blob> => {
     const response = await fetch(`${API_PREFIX}/labs/${labId}/gateway/key`, { headers: authHeaders() });
     if (!response.ok) throw { detail: "No key was made for this lab.", code: "no_key" } satisfies ApiError;

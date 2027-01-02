@@ -891,7 +891,7 @@ def lab_gateway_info(
     lab_id: LabId,
     session: Annotated[Session, Depends(get_session)],
 ) -> dict[str, object]:
-    """How to connect your own machine to this lab, or 404 when the lab was launched without a gateway."""
+    """How to connect your own machine to this lab, or 404 when a Docker lab was launched without a gateway."""
     from labforge_core.services import lab_gateway
 
     lab = session.get(Lab, lab_id)
@@ -900,7 +900,8 @@ def lab_gateway_info(
             status_code=status.HTTP_404_NOT_FOUND,
             detail={"detail": f"Lab {lab_id} not found", "code": "not_found"},
         )
-    info = lab_gateway.connect_info(_resolve_workspace(lab))
+    workspace = _resolve_workspace(lab)
+    info = lab_gateway.connect_info(workspace) if lab.provider == "docker" else lab_gateway.vm_connect_info(workspace)
     if info is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,

@@ -323,7 +323,7 @@ def _prepare_own_machine(
         return None
     if not use_docker:
         raise BuildPrereqError(
-            "Connecting your own machine works for Docker labs. For a VM lab, attach your machine to the lab's network in VMware.",
+            "Connecting your own machine works for Docker labs. For a VM lab you need nothing here: once the lab is up, its Monitor page shows how your own VM joins.",
             "gateway_docker_only",
         )
     try:

@@ -164,6 +164,7 @@ The first build of a lab downloads what it needs. Wazuh labs take 30 to 40 minut
 |---|---|
 | [Installing](docs/guide/install.md) | What you need, and how to install it |
 | [Your own images](docs/guide/images.md) | Use ISO, OVA and box files you already have |
+| [Your own machine](docs/guide/own-machine.md) | Bring your own Kali, or any other machine, into a lab |
 | [API and command line](docs/guide/api-and-cli.md) | The `labforge` command, and running LabForge from scripts |
 | [Development](docs/guide/development.md) | Work on LabForge itself |
 | [Test results](docs/guide/testing.md) | How each lab was tested |

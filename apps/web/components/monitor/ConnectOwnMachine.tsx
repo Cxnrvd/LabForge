@@ -11,7 +11,7 @@ import { Check, Copy, Download, KeyRound, Plug } from "lucide-react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
-import { api, type ApiError } from "@/lib/api/client";
+import { api, type ApiError, type VmJoinInfo } from "@/lib/api/client";
 import { downloadBlob } from "@/lib/utils/download";
 
 function CopyLine({ label, text }: { label: string; text: string }): React.ReactElement {
@@ -42,14 +42,62 @@ function CopyLine({ label, text }: { label: string; text: string }): React.React
   );
 }
 
+function JoinVmLab({ info }: { info: VmJoinInfo }): React.ReactElement {
+  const network = info.network ?? "the network the lab machines use";
+  return (
+    <section aria-label="Connect your own machine" className="mb-4 rounded-xl border border-border p-4">
+      <details>
+        <summary className="cursor-pointer text-sm font-semibold">
+          Connect your own machine{" "}
+          <span className="font-normal text-muted-foreground">
+            ({info.network ? `${info.network}, ` : ""}
+            {info.subnet})
+          </span>
+        </summary>
+        <div className="mt-3 grid gap-3">
+          <p className="text-xs">
+            1. In VMware or VirtualBox, add a second network adapter to your own VM and connect it to <strong>{network}</strong>.
+            {info.network === null && " Look at the second adapter of any lab machine to see which one that is."}
+          </p>
+          <CopyLine label="2. On Kali or another Linux, find the new adapter (often eth1)" text={info.commands.find} />
+          <CopyLine label={`3. Give it the free address ${info.address} (change eth1 if yours has another name)`} text={info.commands.join} />
+          <CopyLine label="4. Test it" text={info.commands.test} />
+          <details className="text-xs">
+            <summary className="cursor-pointer font-medium">My machine runs Windows</summary>
+            <div className="mt-2 grid gap-2">
+              <p className="text-muted-foreground">Run these in PowerShell as administrator. Change Ethernet1 if yours has another name.</p>
+              <CopyLine label="Find the new adapter" text={info.commands.windows_find} />
+              <CopyLine label="Give it the free address" text={info.commands.windows_join} />
+              {info.commands.windows_domain && <CopyLine label="Join the lab's domain (optional)" text={info.commands.windows_domain} />}
+            </div>
+          </details>
+          {info.hosts.length > 0 && (
+            <details className="text-xs">
+              <summary className="cursor-pointer font-medium">Machines in the lab ({info.hosts.length}), ready for your hosts file</summary>
+              <pre className="mt-2 overflow-x-auto rounded-lg bg-muted/50 p-2 font-mono">{info.hosts.join("\n")}</pre>
+            </details>
+          )}
+          <CopyLine label="When you are done with the lab" text={info.commands.leave} />
+          <ul className="list-disc pl-5 text-xs text-muted-foreground">
+            {info.notes.map((n) => (
+              <li key={n}>{n}</li>
+            ))}
+          </ul>
+        </div>
+      </details>
+    </section>
+  );
+}
+
 export function ConnectOwnMachine({ labId, labStatus }: { labId: number; labStatus: string | undefined }): React.ReactElement | null {
   const q = useQuery({
     queryKey: ["lab-gateway", labId],
     queryFn: () => api.labGateway(labId),
     retry: 0,
-    refetchInterval: (query) => (query.state.data && !query.state.data.reachable ? 4_000 : 20_000),
+    refetchInterval: (query) => (query.state.data && query.state.data.kind !== "vm" && !query.state.data.reachable ? 4_000 : 20_000),
   });
   if (q.isError || !q.data) return null;
+  if (q.data.kind === "vm") return <JoinVmLab info={q.data} />;
   const g = q.data;
   const stopped = labStatus === "stopped" || labStatus === "destroyed" || labStatus === "failed";
   const up = g.reachable && !stopped;
@@ -66,7 +114,7 @@ export function ConnectOwnMachine({ labId, labStatus }: { labId: number; labStat
         </span>
       </div>
       <p className="mt-1 text-xs text-muted-foreground">
-        Run these on your own machine (your Kali). After step 2 your tools can reach {g.subnet} directly.
+        Run these on your own machine (your Kali). After step 3 your tools can reach {g.subnet} directly.
       </p>
       {!g.from_a_vm && (
         <p role="note" className="mt-2 rounded-lg bg-amber-500/10 p-2 text-xs text-amber-700 dark:text-amber-300">
@@ -116,6 +164,16 @@ export function ConnectOwnMachine({ labId, labStatus }: { labId: number; labStat
           <div className="mt-2 grid gap-2">
             <CopyLine label="Start the proxy" text={g.commands.socks} />
             <p className="text-muted-foreground">Then run tools through it, for example: proxychains4 nmap -sT -Pn {g.hosts[0]?.split(/\s+/)[0] ?? "10.x.x.x"}</p>
+          </div>
+        </details>
+        <details className="text-xs">
+          <summary className="cursor-pointer font-medium">Let the lab connect back to your machine</summary>
+          <div className="mt-2 grid gap-2">
+            <p className="text-muted-foreground">
+              Start your listener on port {g.callback_port} on your machine, then run this in a second terminal. Lab machines reach your listener at{" "}
+              {g.gateway_ip ?? "the gateway"}:{g.callback_port}. For another port, change all three numbers. It has to be above 1023.
+            </p>
+            <CopyLine label="Open the way back" text={g.commands.receive} />
           </div>
         </details>
         {g.hosts.length > 0 && (

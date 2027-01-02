@@ -36,6 +36,7 @@ import socket
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import cast
 
 import yaml  # provided indirectly by uvicorn[standard] -> pyyaml
 from labforge_schema import LabConfig, NodeType, Provider, TopologyNode
@@ -941,6 +942,10 @@ def render(
         )
         networks = dict(branch_nets)
         warnings.extend(branch_warnings)
+        if lab_gateway.SERVICE in services:  # it has moved to another network
+            attachment = next(iter(cast(dict[str, dict[str, str]], services[lab_gateway.SERVICE]["networks"]).values()))
+            info = json.loads(extra_files[lab_gateway.INFO_FILE])
+            extra_files[lab_gateway.INFO_FILE] = json.dumps({**info, "gateway_ip": attachment["ipv4_address"]}, indent=2).encode()
 
     document: dict[str, object] = {"name": proj, "services": services, "networks": networks}
     if named_volumes:

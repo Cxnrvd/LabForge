@@ -6,6 +6,12 @@ runs an SSH server, with one published port. Your own machine connects to that p
 uses ``sshuttle`` (or plain ``ssh -D``) to reach every lab address through it. Nothing is installed
 on the lab machines and the connection needs no VPN driver on either side.
 
+Connections can also come back: with ``ssh -R`` the gateway listens on the lab network and hands what it
+gets to your machine, which is what a listener for a callback needs.
+
+A VMware lab needs no gateway. Your own VM joins the lab's network with a second network adapter, and
+``vm_connect_info`` says which network and which address.
+
 Limits, stated plainly in the connection panel: it carries TCP and DNS, not ICMP (no ping) and not
 raw SYN scans, so ``nmap`` needs ``-sT -Pn``.
 """
@@ -14,6 +20,7 @@ from __future__ import annotations
 
 import ipaddress
 import json
+import re
 import socket
 from pathlib import Path
 from typing import Any
@@ -21,8 +28,10 @@ from typing import Any
 import psutil
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ed25519
-from labforge_schema import LabConfig
+from labforge_schema import LabConfig, NodeType
 from pydantic import BaseModel, ConfigDict, field_validator
+
+from labforge_core.services import vmnet_profile
 
 SERVICE = "labgw"
 BUILD_DIR = "labgw"
@@ -31,6 +40,7 @@ INFO_FILE = ".labforge-gateway.json"
 KEY_DIR = "gateway"
 KEY_FILE = f"{KEY_DIR}/labforge_gateway_key"
 PORT_RANGE = (2222, 2299)
+CALLBACK_PORT = 4444  # an example port for connections that come back from the lab
 
 _KEY_TYPES = ("ssh-ed25519", "ssh-rsa", "ecdsa-sha2-nistp256", "ecdsa-sha2-nistp384", "ecdsa-sha2-nistp521")
 
@@ -45,7 +55,7 @@ _DOCKERFILE = (
     f"RUN chown -R {USER}:{USER} /home/{USER}/.ssh && chmod 700 /home/{USER}/.ssh "
     f"&& chmod 600 /home/{USER}/.ssh/authorized_keys\n"
     "EXPOSE 22\n"
-    'CMD ["sh", "-c", "ssh-keygen -A && exec /usr/sbin/sshd -D -e -f /etc/ssh/sshd_config.labgw"]\n'
+    'CMD ["sh", "-c", "[ -z \\"$LABFORGE_ROUTE\\" ] || ip route add $LABFORGE_ROUTE; ssh-keygen -A && exec /usr/sbin/sshd -D -e -f /etc/ssh/sshd_config.labgw"]\n'
 )
 
 _SSHD_CONFIG = f"""# Written by LabForge. Key login only, one user, forwarding allowed.
@@ -56,6 +66,7 @@ PermitRootLogin no
 PubkeyAuthentication yes
 AllowUsers {USER}
 AllowTcpForwarding yes
+GatewayPorts clientspecified
 X11Forwarding no
 PermitTTY yes
 ClientAliveInterval 30
@@ -284,6 +295,8 @@ def connect_info(workspace: Path) -> dict[str, Any] | None:
     target = f"{USER}@{address or '<this-computer-address>'}"
     subnet = str(info["subnet"])
     return {
+        "kind": "docker",
+        "callback_port": CALLBACK_PORT,
         "user": USER,
         "address": address,
         "bind": bind,
@@ -300,6 +313,7 @@ def connect_info(workspace: Path) -> dict[str, Any] | None:
             "sshuttle": f'sshuttle -r {target}:{port} -e "ssh -i {key_arg} -o StrictHostKeyChecking=no '
                         f'-o UserKnownHostsFile=/dev/null" {subnet}',
             "socks": f"ssh {ssh_opts} -N -D 1080 {target}",
+            "receive": f"ssh {ssh_opts} -N -R 0.0.0.0:{CALLBACK_PORT}:127.0.0.1:{CALLBACK_PORT} {target}",
         },
         "hosts": _lab_hosts(workspace),
         "limits": [
@@ -310,3 +324,98 @@ def connect_info(workspace: Path) -> dict[str, Any] | None:
         ],
     }
 
+
+
+# ------------------------------------------------------------------ VM labs
+
+
+def _network_name(workspace: Path, net: ipaddress.IPv4Network) -> str | None:
+    """What VMware or VirtualBox calls the network, such as ``VMnet2``."""
+    plan = vmnet_profile.read_plan_file(workspace)
+    for m in plan.mappings if plan else ():
+        if m.host_cidr == str(net):
+            return m.host_vmnet.replace("vmnet", "VMnet")
+    for a in host_addresses():
+        if a["kind"] in ("vmware", "virtualbox") and ipaddress.ip_address(a["ip"]) in net:
+            found = re.search(r"vmnet\d+|vboxnet\d+|VirtualBox Host-Only.*", a["interface"], re.IGNORECASE)
+            return re.sub("(?i)^vmnet", "VMnet", found.group(0)) if found else a["interface"]
+    return None
+
+
+def _free_vm_address(net: ipaddress.IPv4Network, used: set[str]) -> str | None:
+    """VMware hands out the upper half of a network itself and keeps the first two addresses."""
+    for host in range(127, 2, -1):
+        ip = str(net.network_address + host)
+        if ip not in used:
+            return ip
+    return None
+
+
+def vm_connect_info(workspace: Path) -> dict[str, Any] | None:
+    """How a VM of your own joins a VM lab, or None when the lab's plan cannot be read."""
+    try:
+        topology = LabConfig.model_validate_json((workspace / "topology.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    nodes = [n for n in topology.nodes if n.type != NodeType.INTERNET]
+    if not nodes:
+        return None
+    attacker = next((n for n in nodes if n.type == NodeType.ATTACKER), None)
+    # Stand where the lab's own attacker stands.
+    here = ipaddress.IPv4Address(str((attacker or nodes[0]).config.ip))
+    net = ipaddress.IPv4Network(f"{here}/24", strict=False)
+    used = {str(n.config.ip) for n in nodes}
+    notes = []
+    if topology.enforce_edges and attacker is not None:
+        # The machines only answer the addresses that are drawn, so take the attacker's place.
+        address: str | None = str(here)
+        notes.append(f"The machines of this lab only answer {attacker.config.hostname}. Shut {attacker.config.hostname} down first, and your machine takes its address.")
+    else:
+        address = _free_vm_address(net, used)
+    if address is None:
+        return None
+    domain = any(role.split("@")[0] == "AD-Domain-Services" for n in nodes for role in n.config.roles)
+    hosts = [
+        f"{n.config.ip}\t" + (f"{n.config.hostname}.labforge.local " if domain and n.config.os.value.startswith("windows") else "") + n.config.hostname
+        for n in nodes
+    ]
+    dc = next((n for n in nodes if any(role.split("@")[0] == "AD-Domain-Services" for role in n.config.roles)), None)
+    second = _free_vm_address(net, used | {address})
+    # Windows does not answer a ping, so ask a Linux machine. Where firewall rules apply, ask what is drawn.
+    asked = next((n for n in nodes if not n.config.os.value.startswith("windows") and ipaddress.ip_address(n.config.ip) in net), None)
+    target = next((n for n in nodes if n.type == NodeType.DOMAIN_CONTROLLER), nodes[0])
+    test = f"nc -zv -w 5 {target.config.ip} 445"
+    drawn = next(
+        ((n, e.port) for e in topology.edges for n in nodes
+         if attacker is not None and e.source == attacker.id and e.target == n.id and e.port and e.rule != "deny"), None)
+    if topology.enforce_edges and drawn:
+        test = f"nc -zv -w 5 {drawn[0].config.ip} {drawn[1]}"
+    elif asked is not None and address != str(asked.config.ip):
+        test = f"ping -c 2 {asked.config.ip}"
+    return {
+        "kind": "vm",
+        "network": _network_name(workspace, net),
+        "subnet": str(net),
+        "address": address,
+        "commands": {
+            "find": "ip -br link",
+            "join": "sudo nmcli con delete labforge 2>/dev/null; sudo nmcli con add type ethernet con-name labforge ifname eth1 "
+                    f"ipv4.method manual ipv4.addresses {address}/24 ipv6.method disabled "
+                    "&& sudo nmcli con up labforge",
+            "test": test,
+            "leave": "sudo nmcli con delete labforge",
+            "windows_find": "Get-NetAdapter",
+            "windows_join": f"New-NetIPAddress -InterfaceAlias 'Ethernet1' -IPAddress {address} -PrefixLength 24",
+            "windows_domain": f"Set-DnsClientServerAddress -InterfaceAlias 'Ethernet1' -ServerAddresses {dc.config.ip}; "
+                              "Add-Computer -DomainName labforge.local -Restart" if dc is not None else None,
+        },
+        "hosts": hosts,
+        "notes": [
+            *notes,
+            "It is a real place on the network: ping, every kind of scan and connections back to your machine all work.",
+            "Keep the first adapter of your machine as it is. That one is for the internet.",
+            *([f"For a second machine, use {second}."] if second and not topology.enforce_edges else []),
+            "Leave the lab's own attacker on while you run the checks. Some of them run from there.",
+            "Only VMs on this computer can join. A separate laptop cannot reach this network.",
+        ],
+    }

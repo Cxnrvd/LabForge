@@ -17,9 +17,10 @@ from sqlmodel import Session, SQLModel, create_engine
 from labforge_core.api.routers import host as host_router
 from labforge_core.api.routers import labs as labs_router
 from labforge_core.models import Lab, get_session
-from labforge_core.services import build_runner, compose_generator, lab_gateway
+from labforge_core.services import build_runner, compose_generator, lab_gateway, vmnet_profile
 from labforge_core.services.build_runner import BuildPrereqError
 from labforge_core.services.lab_gateway import GatewayError, GatewayOptions
+from labforge_core.services.template_loader import get_template, list_templates
 
 _, PUB = lab_gateway.generate_keypair()
 
@@ -300,3 +301,89 @@ def test_a_network_that_overlaps_the_lab_subnet_is_reported(tmp_path, monkeypatc
         {"ip": "192.168.1.5", "interface": "en0", "kind": "lan", "label": "Your network"}])
     info = lab_gateway.connect_info(_workspace(tmp_path))
     assert info is not None and info["clashes"] == ["10.77.0.1 (VMware network)"]
+
+
+# ------------------------------------------------------------------ labs with a firewall or routers
+
+
+def _render_template(name: str):
+    artifacts = compose_generator.render(get_template(name), own_machine=_opts())
+    return artifacts, yaml.safe_load(artifacts.compose_yaml)["services"]
+
+
+def test_behind_a_zone_firewall_your_machine_stands_where_the_attacker_stands():
+    artifacts, services = _render_template("wind-farm-lab")
+    gateway = services[lab_gateway.SERVICE]
+    assert list(gateway["networks"]) == list(services["kali"]["networks"])
+    own = gateway["networks"]["zone-10-86-0-0"]["ipv4_address"]
+    assert gateway["environment"]["LABFORGE_ROUTE"] == "10.86.0.0/16 via 10.86.0.1"
+    rules = services["fw-grid"]["environment"]["LABFORGE_FIREWALL_ALLOW"].split()
+    assert f"{own}>10.86.10.20:22" in rules
+    assert [r for r in rules if r.startswith(own)] == [f"{own}>10.86.10.20:22"]  # nothing the attacker cannot do
+    assert json.loads(artifacts.extra_files[lab_gateway.INFO_FILE])["gateway_ip"] == own
+
+
+def test_without_your_machine_the_firewall_rules_do_not_change():
+    services = yaml.safe_load(compose_generator.render(get_template("wind-farm-lab")).compose_yaml)["services"]
+    assert lab_gateway.SERVICE not in services
+    assert len(services["fw-grid"]["environment"]["LABFORGE_FIREWALL_ALLOW"].split()) == 6
+
+
+def test_with_wan_routers_the_gateway_knows_the_way_to_the_other_branches():
+    _, services = _render_template("wan-sim")
+    assert services[lab_gateway.SERVICE]["environment"]["LABFORGE_ROUTE"] == "10.120.0.0/16 via 10.120.1.1"
+
+
+def test_the_lab_can_connect_back(tmp_path):
+    info = lab_gateway.connect_info(_workspace(tmp_path))
+    assert "-R 0.0.0.0:4444:127.0.0.1:4444" in info["commands"]["receive"]
+    assert "GatewayPorts clientspecified" in lab_gateway._SSHD_CONFIG
+
+
+# ------------------------------------------------------------------ VM labs
+
+
+def _vm_workspace(path, name: str):
+    path.mkdir(exist_ok=True)
+    (path / "topology.json").write_text(get_template(name).model_dump_json())
+    return path
+
+
+def test_every_vm_lab_offers_a_free_address(tmp_path):
+    for topology in (t for t in list_templates() if t.provider.value != "docker"):
+        info = lab_gateway.vm_connect_info(_vm_workspace(tmp_path / topology.id, topology.id))
+        assert info is not None and info["hosts"], topology.id
+        taken = {str(n.config.ip) for n in topology.nodes}
+        assert topology.enforce_edges or info["address"] not in taken, topology.id
+
+
+def test_a_vm_lab_names_the_vmware_network_and_follows_a_remap(tmp_path):
+    ws = _vm_workspace(tmp_path / "t", "toddycat-lab")
+    text = (ws / "topology.json").read_text().replace("10.84.60.", "192.168.95.")
+    (ws / "topology.json").write_text(text)
+    vmnet_profile.write_plan_file(vmnet_profile.RemapPlan(mappings=(
+        vmnet_profile.NetworkMap("10.84.60.0/24", "192.168.95.0/24", "vmnet1", "host-only"),)), ws)
+    info = lab_gateway.vm_connect_info(ws)
+    assert info["network"] == "VMnet1" and info["address"] == "192.168.95.127"
+    assert "192.168.95.127/24" in info["commands"]["join"]
+    assert "-ServerAddresses 192.168.95.10;" in info["commands"]["windows_domain"]
+    assert "192.168.95.10\tDC01.labforge.local DC01" in info["hosts"]
+
+
+def test_the_vmware_network_is_found_from_this_computers_adapters(tmp_path, monkeypatch):
+    monkeypatch.setattr(lab_gateway, "host_addresses", lambda: [
+        {"ip": "10.84.60.1", "interface": "VMware Network Adapter VMnet3", "kind": "vmware", "label": "x"}])
+    assert lab_gateway.vm_connect_info(_vm_workspace(tmp_path / "t", "toddycat-lab"))["network"] == "VMnet3"
+    monkeypatch.setattr(lab_gateway, "host_addresses", lambda: [])
+    assert lab_gateway.vm_connect_info(tmp_path / "t")["network"] is None
+
+
+def test_where_edges_are_rules_your_machine_takes_the_attackers_place(tmp_path):
+    info = lab_gateway.vm_connect_info(_vm_workspace(tmp_path / "r", "red-team-range"))
+    assert info["address"] == "10.84.30.100" and "Shut kali down first" in info["notes"][0]
+
+
+def test_a_vm_lab_without_a_readable_plan_has_no_panel(tmp_path):
+    assert lab_gateway.vm_connect_info(tmp_path) is None
+    (tmp_path / "topology.json").write_text("{broken")
+    assert lab_gateway.vm_connect_info(tmp_path) is None

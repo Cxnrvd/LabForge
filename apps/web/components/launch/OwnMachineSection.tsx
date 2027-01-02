@@ -42,7 +42,7 @@ export function OwnMachineSection({
   });
   const addresses = addressesQ.data?.addresses ?? [];
   const problem = ownMachineProblem(value, addressesQ.data ? addresses.map((a) => a.ip) : null);
-  const unavailable = provider !== "docker" ? "Docker labs only. For a VM lab, attach your machine to the lab's network in VMware." : internalOnly ? "This lab has an analysis role, so its network is internal-only and cannot take a connection from outside." : null;
+  const unavailable = provider !== "docker" ? "Docker labs only. For a VM lab you need nothing here: once the lab is up, its Monitor page shows how your own VM joins." : internalOnly ? "This lab has an analysis role, so its network is internal-only and cannot take a connection from outside." : null;
   const vmChoice = addresses.find((a) => a.kind === "vmware" || a.kind === "virtualbox");
 
   return (

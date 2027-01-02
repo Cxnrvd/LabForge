@@ -16,7 +16,7 @@ from __future__ import annotations
 import hashlib
 import ipaddress
 
-from labforge_schema import LabConfig
+from labforge_schema import LabConfig, NodeType
 
 from labforge_core.services.docker_roles import parse_role
 
@@ -24,6 +24,8 @@ ROLE = "wan-router"
 FIREWALL = "zone-firewall"
 #: What a machine needs to change its own default route to the firewall.
 ROUTE_CMD = 'ip route replace default via "$$LABFORGE_GATEWAY" && exec sleep infinity'
+#: The container that lets a machine of your own into the lab (see lab_gateway).
+GATEWAY = "labgw"
 #: The network that other parts of LabForge attach to. It is the first router's branch.
 MAIN = "labforge"
 
@@ -67,7 +69,8 @@ def _split_zones(
         if other == host:
             continue
         if other not in ip_of:  # LabForge's own helpers, such as the lab DNS
-            services[other]["networks"] = {MAIN: {}}
+            if other != GATEWAY:
+                services[other]["networks"] = {MAIN: {}}
             continue
         zone = _zone(ip_of[other])
         if zone not in name_of:
@@ -84,6 +87,17 @@ def _split_zones(
             continue
         if _zone(ip_of[a]) != _zone(ip_of[b]):
             allowed.append(f"{ip_of[a]}>{ip_of[b]}:{edge.port}")
+    if GATEWAY in services:
+        # Your own machine stands next to the lab's attacker, and the firewall treats it the same.
+        attacker = next((n.config.hostname for n in topology.nodes if n.type == NodeType.ATTACKER and n.config.hostname in attached), None)
+        zone = _zone(ip_of[attacker]) if attacker else main
+        own = _place_gateway(topology, services[GATEWAY], name_of[zone], zone, zone.network_address + 1 if zone != main else ip_of[host])
+        if attacker:
+            mine, theirs = str(own), str(ip_of[attacker])
+            for a, _, rest in [rule.partition(">") for rule in allowed]:
+                b, _, port = rest.partition(":")
+                if theirs in (a, b):
+                    allowed.append(f"{mine if a == theirs else a}>{mine if b == theirs else b}:{port}")
     services[host]["environment"] = {"LABFORGE_FIREWALL_ALLOW": " ".join(allowed)}
 
     # A bare Linux machine has no start script of its own that could set the route.
@@ -92,6 +106,20 @@ def _split_zones(
             service["command"] = ["sh", "-c", ROUTE_CMD]
             service["cap_add"] = ["NET_ADMIN"]
     return networks, attached
+
+
+def _place_gateway(
+    topology: LabConfig, service: dict[str, object], network: str, zone: ipaddress.IPv4Network, router: ipaddress.IPv4Address
+) -> ipaddress.IPv4Address:
+    """Give the gateway an address in ``zone`` and the way to the rest of the lab through ``router``."""
+    used = {str(n.config.ip) for n in topology.nodes}
+    # The last usable address belongs to this computer, see _network.
+    own = next(ip for ip in (zone.broadcast_address - i for i in range(2, 254)) if str(ip) not in used)
+    service["networks"] = {network: {"ipv4_address": str(own)}}
+    service["cap_add"] = ["NET_ADMIN"]
+    lab = ipaddress.IPv4Network(topology.network_cidr, strict=False)
+    service["environment"] = {"LABFORGE_ROUTE": f"{lab} via {router}"}
+    return own
 
 
 def _network(subnet: ipaddress.IPv4Network, labels: dict[str, str]) -> dict[str, object]:
@@ -149,7 +177,11 @@ def split(
         if host in names:
             continue
         if host not in ip_of:  # LabForge's own helpers, such as the lab DNS
-            services[host]["networks"] = {MAIN: {}}
+            if host == GATEWAY:
+                if names:
+                    _place_gateway(topology, services[host], MAIN, _zone(ip_of[names[0]]), ip_of[names[0]])
+            else:
+                services[host]["networks"] = {MAIN: {}}
             continue
         subnet = ipaddress.IPv4Network(f"{ip_of[host]}/24", strict=False)
         if subnet not in branch:
