@@ -204,6 +204,6 @@
       "label": "Logs"
     }
   ],
-  "experimental": true,
-  "experimental_reason": "New lab. It has not been built twice on a real computer yet."
+  "experimental": false,
+  "experimental_reason": null
 }
