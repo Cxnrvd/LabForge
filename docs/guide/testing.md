@@ -34,7 +34,7 @@ A lab is **Supported** when it was built twice, **Run the checks** said **Proven
 | [PAM Backdoor](labs/pam-backdoor-lab.md) | VMware | 8 GB | Passed (ef1a314) | Passed (ef1a314) | Proven, both times | Nothing left | Supported |
 | [Fake CAPTCHA](labs/fake-captcha-lab.md) | VMware | 16 GB | Passed (5bdb584) | Passed (5bdb584) | Proven, both times | Nothing left | Supported |
 | [Redis Miners](labs/redis-miner-lab.md) | Docker | 7 GB | Passed (ef1a314) | Passed (ef1a314) | Proven, both times | Nothing left | Supported |
-| [WordPress Backdoor](labs/wordpress-backdoor-lab.md) | Docker | 7.5 GB | Not yet | Not yet | Not yet | Not yet | Experimental |
+| [WordPress Backdoor](labs/wordpress-backdoor-lab.md) | Docker | 7.5 GB | Passed (ef1a314) | Passed (ef1a314) | Proven, both times | Nothing left | Supported |
 | [Help Desk Call](labs/help-desk-call-lab.md) | VMware | 12 GB | Passed (ef1a314) | Passed (ef1a314) | Proven, both times | Nothing left | Supported |
 | [Wind Farm Attack](labs/wind-farm-lab.md) | Docker | 9.2 GB | Not yet | Not yet | Not yet | Not yet | Experimental |
 | [npm Worm](labs/npm-worm-lab.md) | Docker | 7.5 GB | Not yet | Not yet | Not yet | Not yet | Experimental |
