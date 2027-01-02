@@ -128,7 +128,7 @@ export function LaunchDialog(): React.ReactElement {
   };
 
   const totalRam = builtNodes.reduce((a, n) => a + (n.config.memory_mb ?? 0), 0);
-  const totalCpu = (topology?.nodes ?? []).reduce((a, n) => a + (n.config.cpus ?? 0), 0);
+  const totalCpu = builtNodes.reduce((a, n) => a + (n.config.cpus ?? 0), 0);
   const freeMb =
     host.data?.memory.total_mb != null && host.data.memory.used_mb != null
       ? host.data.memory.total_mb - host.data.memory.used_mb
@@ -348,7 +348,7 @@ export function LaunchDialog(): React.ReactElement {
                 </tr>
               </thead>
               <tbody>
-                {(topology?.nodes ?? []).map((n) => (
+                {builtNodes.map((n) => (
                   <tr key={n.id} className="border-t border-border">
                     <td className="px-3 py-2 font-medium">{n.config.hostname}</td>
                     <td className="px-3 py-2 text-muted-foreground">{String(n.config.os).replace(/_/g, " ")}</td>
