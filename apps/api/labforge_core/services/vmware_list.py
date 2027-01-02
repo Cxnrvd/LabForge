@@ -147,7 +147,8 @@ def report() -> dict[str, Any]:
     return {
         "supported": True,
         "open": _is_open(),
-        "total": len(_values(lines, "vmlist", "config")),
+        # VMware also writes empty places (config = "") and its own folders here.
+        "total": sum(v.lower().endswith(".vmx") for v in _values(lines, "vmlist", "config").values()),
         "dead": len(_dead(lines)),
     }
 

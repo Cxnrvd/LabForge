@@ -50,7 +50,7 @@ def vmware(tmp_path, monkeypatch):
 
 
 def test_only_deleted_labforge_machines_go(vmware):
-    assert vmware_list.report() == {"supported": True, "open": False, "total": 8, "dead": 2}
+    assert vmware_list.report() == {"supported": True, "open": False, "total": 7, "dead": 2}
     assert vmware_list.clean()["removed"] == 2
     raw = (vmware / "inventory.vmls").read_bytes()
     assert raw.endswith(b"\r\n") and b"\n" not in raw.replace(b"\r\n", b"")
@@ -135,3 +135,13 @@ def test_the_api_runs_it_at_start(monkeypatch):
     monkeypatch.setattr(vmware_list, "clean_at_start", ran.set)
     with TestClient(app):
         assert ran.wait(5)
+
+
+def test_empty_places_are_not_counted_and_stay(vmware):
+    path = vmware / "inventory.vmls"
+    path.write_bytes(path.read_bytes() + b'vmlist9.config = ""\r\nvmlist10.config = ""\r\n')
+    assert vmware_list.report()["total"] == 7
+    vmware_list.clean()
+    assert vmware_list.report()["total"] == 5
+    lines = path.read_text().splitlines()
+    assert list(vmware_list._values(lines, "vmlist", "config").values())[-2:] == ["", ""]
