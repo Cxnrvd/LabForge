@@ -3,7 +3,7 @@
   "difficulty": "intermediate",
   "id": "pam-backdoor-lab",
   "name": "PAM Backdoor",
-  "description": "A Linux server with four normal users, for the story of Plague, a login module (PAM) that lets an attacker in and hides it. Wazuh watches the folders of the login modules, the SSH server and the audit log, so every change shows up. The lab has no malware in it: you bring the module yourself. Runs in VMware and uses about 8 GB of memory.",
+  "description": "The file server of a four-person company that builds playgrounds, for the story of Plague, a login module (PAM) that lets an attacker in and hides it. The four log in from their own computers every few minutes, read and change files, and sometimes mistype a password, so a strange login has to be picked out. Wazuh watches the folders of the login modules, the SSH server and the audit log, so every change shows up. The lab has no malware in it: you bring the module yourself. Runs in VMware and uses about 8 GB of memory.",
   "network_cidr": "10.84.20.0/24",
   "provider": "vmware",
   "siem": "wazuh",
@@ -23,7 +23,8 @@
         "hostname": "siem",
         "cves": [],
         "roles": [
-          "wazuh-manager"
+          "wazuh-manager",
+          "office-logins"
         ],
         "packs": [
           {
@@ -43,7 +44,7 @@
     {
       "id": "server",
       "type": "target",
-      "label": "Linux server",
+      "label": "File server",
       "position": {
         "x": 260,
         "y": 60

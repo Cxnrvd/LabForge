@@ -41,3 +41,8 @@ verify:
     command: 'curl -sk -m 40 -u ''admin:LabForge!2026'' https://127.0.0.1:8089/services/search/jobs/export -d output_mode=csv -d preview=0 --data-urlencode ''search=search index=* source="WinEventLog:Microsoft-Windows-PowerShell/Operational" earliest=-24h | stats count'' | tail -1'
     expect_regex: '^[1-9][0-9]*$'
     timeout: 60
+  - type: command
+    name: Alice and Bob are at work
+    command: 'curl -sk -m 40 -u ''admin:LabForge!2026'' https://127.0.0.1:8089/services/search/jobs/export -d output_mode=csv -d preview=0 --data-urlencode ''search=search index=* source="WinEventLog:Microsoft-Windows-Sysmon/Operational" EventCode=1 "notepad.exe" ("Deadlines.csv" OR "Royalties.csv") earliest=-24h | stats dc(host)'' | tail -1'
+    expect_regex: '^2$'
+    timeout: 60

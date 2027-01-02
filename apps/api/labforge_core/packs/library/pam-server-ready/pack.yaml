@@ -12,6 +12,16 @@ verify:
     expect_regex: '^4$'
     timeout: 60
   - type: command
+    name: The team's folders are there
+    command: 'ls /srv/team | tr ''\n'' '' '''
+    expect_regex: '^finance projects shared'
+    timeout: 60
+  - type: command
+    name: The team is at work
+    command: 'zcat -f /var/log/auth.log* | grep -E ''Accepted password for (grace|peter|amina|tomas) from [0-9.]+[.]3[1-4] '' | wc -l'
+    expect_regex: '^[1-9]'
+    timeout: 60
+  - type: command
     name: Wazuh watches the login modules
     command: 'grep -c ''realtime=.*x86_64-linux-gnu/security,/etc/pam.d'' /var/ossec/etc/ossec.conf'
     expect_regex: '^1$'

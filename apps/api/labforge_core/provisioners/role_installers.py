@@ -2438,7 +2438,7 @@ systemctl restart wazuh-agent
     ),
     "office-users": _bash(
         "office-users",
-        "Four normal users who can log in over SSH with a password. One of them may use sudo",
+        "A team's file server: four people who log in over SSH with a password, and their shared folders",
         _APT_PREAMBLE + r"""
 apt-get install -y openssh-server sudo
 add_user() {  # name, full name, password
@@ -2451,6 +2451,62 @@ add_user peter 'Peter Lang' 'Blue-Kettle-52'
 add_user amina 'Amina Yusuf' 'Paper-Lamp-77'
 add_user tomas 'Tomas Berg' 'Quiet-Harbor-30'
 usermod -aG sudo grace
+
+# The files of a small company that builds playgrounds. Everything in them is made up.
+for group in finance projects; do getent group "$group" >/dev/null || groupadd "$group"; done
+usermod -aG finance peter
+usermod -aG finance,projects amina
+usermod -aG projects tomas
+if [ ! -d /srv/team ]; then
+  install -d -m 755 /srv/team
+  install -d -g finance -m 2770 /srv/team/finance
+  install -d -g projects -m 2770 /srv/team/projects /srv/team/projects/riverside /srv/team/projects/mill-lane
+  install -d -g users -m 2775 /srv/team/shared
+  usermod -aG users grace; usermod -aG users peter; usermod -aG users amina; usermod -aG users tomas
+  put() {  # owner, days old, file. The text comes from the input
+    cat > "$3"; chown "$1" "$3"; chmod 664 "$3"; touch -d "$2 days ago" "$3"
+  }
+  put peter 3 /srv/team/finance/invoices.csv <<'FILE'
+number,customer,project,amount,state
+OP-311,Riverside council,riverside,48200,paid
+OP-312,Mill Lane school,mill-lane,17650,sent
+OP-313,Riverside council,riverside,48200,draft
+OP-314,Harrow Park,-,2400,paid
+FILE
+  put peter 12 /srv/team/finance/salaries.csv <<'FILE'
+name,role,monthly
+Grace Otieno,IT,4100
+Peter Lang,Finance,3900
+Amina Yusuf,Projects,4300
+Tomas Berg,Design,3800
+FILE
+  put amina 6 /srv/team/projects/riverside/minutes.txt <<'FILE'
+Riverside playground, meeting with the council
+- The climbing tower may be 3.2 m high, not 3.5
+- Rubber floor instead of sand, the council pays the difference
+- Opening planned for the first warm weekend
+FILE
+  put tomas 4 /srv/team/projects/riverside/measurements.csv <<'FILE'
+part,width_m,length_m,height_m
+climbing tower,2.4,2.4,3.2
+slide,0.6,4.1,2.1
+swings,1.8,5.5,2.4
+FILE
+  put tomas 20 /srv/team/projects/mill-lane/brief.txt <<'FILE'
+Mill Lane school wants one play corner for the youngest children.
+Budget 18,000. No metal, nothing higher than a teacher can reach.
+FILE
+  put grace 40 /srv/team/shared/phone-list.txt <<'FILE'
+Grace 201, Peter 202, Amina 203, Tomas 204
+Front door 210, workshop 215
+FILE
+  put amina 9 /srv/team/shared/holidays.csv <<'FILE'
+name,from,to
+Peter,Monday,Wednesday
+Tomas,Friday,Friday
+FILE
+  touch -d '4 days ago' /srv/team/projects /srv/team/finance /srv/team/shared
+fi
 install -d -o peter -g peter -m 700 /home/peter/reports
 printf 'Quarterly numbers, draft. Made up for this lab.\n' > /home/peter/reports/q3-draft.txt
 chown peter: /home/peter/reports/q3-draft.txt
@@ -2458,6 +2514,87 @@ chown peter: /home/peter/reports/q3-draft.txt
 printf 'PasswordAuthentication yes\nPermitRootLogin no\n' > /etc/ssh/sshd_config.d/00-labforge.conf
 systemctl enable ssh
 systemctl restart ssh
+""",
+    ),
+    "office-logins": _bash(
+        "office-logins",
+        "Four office computers, as extra addresses ending in 31 to 34. Their users work on the machine with the office-users role",
+        _APT_PREAMBLE + r"""
+{% set servers = (topology.nodes | selectattr("config.roles", "defined") | list) %}
+{% set ns = namespace(server=none) %}
+{% for other in servers if "office-users" in other.config.roles and ns.server is none %}{% set ns.server = other.config.ip %}{% endfor %}
+{% if ns.server is none %}
+echo "ERROR: office-logins needs a machine with the office-users role"; exit 1
+{% else %}
+apt-get install -y openssh-client sshpass iproute2
+install -d -m 755 /opt/office
+cat > /opt/office/settings <<'SETTINGS'
+SERVER={{ ns.server }}
+OWN={{ node.config.ip }}
+SETTINGS
+cat > /opt/office/work.sh <<'WORK'
+#!/bin/bash
+# One or two people log in to the file server, type a few commands like anyone would, and leave.
+. /opt/office/settings
+net=${OWN%.*}
+card=$(ip -o -4 addr show | awk -v a="$OWN/" 'index($4, a) == 1 {print $2; exit}')
+[ -n "$card" ] || { echo "The address $OWN is not here yet"; exit 0; }
+
+type_in() {  # Sends each line after a short pause, as someone at a keyboard.
+  sleep $((3 + RANDOM % 4))
+  for line in "$@"; do printf '%s\n' "$line"; sleep $((4 + RANDOM % 12)); done
+}
+login() {  # address, name, password
+  SSHPASS="$3" sshpass -e ssh -tt -b "$1" -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null \
+    -o PreferredAuthentications=password -o NumberOfPasswordPrompts=1 -o ConnectTimeout=8 "$2@$SERVER" >/dev/null 2>&1
+}
+visit() {
+  local lines
+  case "$1$((RANDOM % 3))" in
+    grace0) set -- grace 31 River-Stone-18; lines=('df -h /srv/team' 'uptime' 'last -n 5') ;;
+    # -k makes sudo ask every time, so the next line is always the password.
+    grace1) set -- grace 31 River-Stone-18; lines=('sudo -k systemctl status ssh --no-pager' "$3" 'free -m') ;;
+    grace2) set -- grace 31 River-Stone-18; lines=('ls -l /srv/team' 'du -sh /srv/team/shared' 'cat /srv/team/shared/phone-list.txt') ;;
+    peter0) set -- peter 32 Blue-Kettle-52; lines=('cd /srv/team/finance' 'ls -l' 'cat invoices.csv') ;;
+    peter1) set -- peter 32 Blue-Kettle-52; lines=('cd /srv/team/finance' 'grep draft invoices.csv' 'cp invoices.csv ~/reports/' 'ls ~/reports') ;;
+    peter2) set -- peter 32 Blue-Kettle-52; lines=('echo "Checked the invoices on $(date +%F)" >> ~/reports/q3-draft.txt' 'tail -3 ~/reports/q3-draft.txt') ;;
+    amina0) set -- amina 33 Paper-Lamp-77; lines=('cd /srv/team/projects/riverside' 'cat minutes.txt') ;;
+    amina1) set -- amina 33 Paper-Lamp-77; lines=('cat /srv/team/shared/holidays.csv' 'ls -lt /srv/team/projects/riverside') ;;
+    amina2) set -- amina 33 Paper-Lamp-77; lines=('cd /srv/team/projects' 'touch riverside/minutes.txt' 'head -2 mill-lane/brief.txt') ;;
+    tomas0) set -- tomas 34 Quiet-Harbor-30; lines=('cd /srv/team/projects/riverside' 'cat measurements.csv' 'cp measurements.csv ~/') ;;
+    tomas1) set -- tomas 34 Quiet-Harbor-30; lines=('cat /srv/team/projects/mill-lane/brief.txt' 'ls') ;;
+    tomas2) set -- tomas 34 Quiet-Harbor-30; lines=('cd /srv/team/projects/riverside' 'touch measurements.csv' 'ls -l') ;;
+  esac
+  ip addr replace "$net.$2/24" dev "$card"
+  # Now and then somebody mistypes the password.
+  [ $((RANDOM % 15)) != 0 ] || { login "$net.$2" "$1" "${3}1" < /dev/null; sleep 4; }
+  type_in "${lines[@]}" exit | login "$net.$2" "$1" "$3"
+}
+for person in $(shuf -n $((1 + RANDOM % 2)) -e grace peter amina tomas); do visit "$person" & done
+wait
+WORK
+chmod 700 /opt/office/work.sh
+cat > /etc/systemd/system/office-logins.service <<'UNIT'
+[Unit]
+Description=People of the office use the file server
+[Service]
+Type=oneshot
+ExecStart=/opt/office/work.sh
+UNIT
+cat > /etc/systemd/system/office-logins.timer <<'UNIT'
+[Unit]
+Description=Every few minutes somebody uses the file server
+[Timer]
+OnActiveSec=30
+OnUnitInactiveSec=60
+RandomizedDelaySec=120
+AccuracySec=5
+[Install]
+WantedBy=timers.target
+UNIT
+systemctl daemon-reload
+systemctl enable --now office-logins.timer
+{% endif %}
 """,
     ),
     "monitored-host": _bash(
@@ -3485,6 +3622,66 @@ try {
     $missing += "help-desk-accounts"
 }
 {% endif %}
+{% if "office-staff" in node.config.roles %}
+
+# office-staff: the people and shared folders of Penrose Lane Books, a small publisher that does not exist.
+try {
+    $org = "Penrose Lane Books"
+    foreach ($s in @(
+        @("alice", "Alice", "Hartley", "Editor", "Editorial"),
+        @("bob", "Bob", "Mercer", "Royalties", "Finance"),
+        @("nadia.koury", "Nadia", "Koury", "Head of publishing", "Editorial"),
+        @("simon.achebe", "Simon", "Achebe", "Finance manager", "Finance"),
+        @("lotte.visser", "Lotte", "Visser", "Marketing", "Editorial"),
+        @("femi.adeyemi", "Femi", "Adeyemi", "IT support", "IT"))) {
+        if (-not (Get-ADUser -Filter "SamAccountName -eq '$($s[0])'")) {
+            # Nobody has to log in as these people, so nobody knows their passwords.
+            $random = "Aa1!" + [guid]::NewGuid().ToString()
+            New-ADUser -Name ($s[1] + " " + $s[2]) -SamAccountName $s[0] -UserPrincipalName ($s[0] + "@labforge.local") `
+                -Enabled $true -PasswordNeverExpires $true `
+                -AccountPassword (ConvertTo-SecureString $random -AsPlainText -Force) -ErrorAction Stop
+        }
+        Set-ADUser $s[0] -GivenName $s[1] -Surname $s[2] -DisplayName ($s[1] + " " + $s[2]) -Title $s[3] `
+            -Department $s[4] -Company $org -Description $s[3] -ErrorAction Stop
+        if (-not (Get-ADGroup -Filter "Name -eq '$($s[4])'")) { New-ADGroup -Name $s[4] -GroupScope Global -ErrorAction Stop }
+        Add-ADGroupMember -Identity $s[4] -Members $s[0] -ErrorAction Stop
+    }
+
+    function Save-Work([string]$File, [int]$DaysOld, [string[]]$Lines) {
+        $path = "C:\Shares\$File"
+        if ($File -like "*.rtf") {
+            $Lines = @("{\rtf1\ansi{\fonttbl{\f0 Calibri;}}\f0\fs22") + @($Lines | ForEach-Object { $_ + "\par" }) + "}"
+        }
+        Set-Content -Path $path -Value $Lines -Encoding ASCII -ErrorAction Stop
+        (Get-Item $path).LastWriteTime = (Get-Date).AddDays(-$DaysOld).AddMinutes(-7 * $Lines.Count)
+    }
+    foreach ($share in "Editorial", "Finance") {
+        New-Item -ItemType Directory -Force "C:\Shares\$share" | Out-Null
+        # Only the department itself, the administrators and Windows.
+        icacls "C:\Shares\$share" /inheritance:r /grant "LABFORGE\${share}:(OI)(CI)M" "*S-1-5-32-544:(OI)(CI)F" "*S-1-5-18:(OI)(CI)F" | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw "could not set the rights on $share" }
+        if (-not (Get-SmbShare -Name $share -ErrorAction SilentlyContinue)) {
+            New-SmbShare -Name $share -Path "C:\Shares\$share" -ChangeAccess "LABFORGE\Domain Users" -FullAccess "LABFORGE\Domain Admins" -ErrorAction Stop | Out-Null
+        }
+    }
+    Save-Work "Editorial\Deadlines.csv" 2 @("title,author,text due,to the printer", "The Salt Path Home,M. Okello,15 March,20 April",
+        "Birds of the North Quay,J. Lindqvist,2 March,1 April", "A Short Year,P. Moreau,late,ask Nadia", "Cooking for Nobody,R. Haddad,done,10 February")
+    Save-Work "Editorial\Spring list.rtf" 5 @("\b Spring list\b0", "", "1. Cooking for Nobody, R. Haddad. 240 pages, out in March.",
+        "2. Birds of the North Quay, J. Lindqvist. 180 pages with drawings, out in May.", "3. The Salt Path Home, M. Okello. 320 pages, out in June.", "",
+        "A Short Year moves to autumn if the text is not here by the end of the month. Lotte needs the covers before the book fair.")
+    Save-Work "Editorial\Notes on chapter 4.rtf" 1 @("\b The Salt Path Home, chapter 4\b0", "", "The ferry leaves at six on page 81 and at eight on page 84.",
+        "The brother is called Daniel until page 90 and David after that.", "The storm is the best part of the book. Leave it alone.", "", "Alice")
+    Save-Work "Finance\Royalties.csv" 3 @("author,title,sold,rate,to pay", "R. Haddad,Winter Kitchens,4210,0.08,5052", "M. Okello,Harbour Songs,1875,0.10,2812",
+        "J. Lindqvist,Field Guide to Fog,960,0.07,806", "P. Moreau,The Other Aunt,3120,0.09,4212")
+    Save-Work "Finance\Printer invoices.csv" 8 @("number,printer,book,copies,amount,state", "TB-2201,Tallow and Birch,Winter Kitchens,2000,5400,paid",
+        "TB-2230,Tallow and Birch,Cooking for Nobody,3000,7950,wait for the proof", "GR-0147,Greyfield Print,Posters for the book fair,150,420,paid")
+    Save-Work "Finance\Notes for Simon.rtf" 1 @("\b For Simon\b0", "", "P. Moreau asks for the payment early. The contract says April.",
+        "Tallow and Birch changed their bank account. I want to call them before we pay, on the number we already have.", "", "Bob")
+} catch {
+    Write-Host ("[!] ad-stage2: office-staff failed: " + $_)
+    $missing += "office-staff"
+}
+{% endif %}
 {% if "project-share" in node.config.roles %}
 
 # project-share: the file this lab is after, in a share that every employee can read.
@@ -3671,6 +3868,59 @@ Stop-Transcript | Out-Null
         "telecom-accounts",
         "Marker (AD-Domain-Services creates two employees and the login of the billing export)",
         '# telecom-accounts: created by the AD-Domain-Services stage that runs after the restart.' + "\n",
+    ),
+    "office-staff": _pwsh(
+        "office-staff",
+        "The people of a small publisher, and their Editorial and Finance shares on the domain controller",
+        '# office-staff: created by the AD-Domain-Services stage that runs after the restart.' + "\n",
+    ),
+    "office-day": _pwsh(
+        "office-day",
+        "The computer's user opens and copies files of the office-staff shares during the day. Goes before domain-joined",
+        r"""
+{%- set dc = (topology.nodes | selectattr("type.value", "equalto", "domain_controller") | list) %}
+{%- if dc and "office-staff" in dc[0].config.roles %}
+# The user exists only once this computer has joined the domain and restarted, so a task asks every
+# two minutes until it can set up the real ones.
+New-Item -ItemType Directory -Force C:\Labforge | Out-Null
+@'
+Start-Transcript -Path C:\Labforge\office-day.log -Append | Out-Null
+try {
+    if ((Get-CimInstance Win32_ComputerSystem).Domain -ne "labforge.local") { throw "not in the domain yet" }
+    $name = {{ node.config.credentials.username | ps_q }}
+    $user = "LABFORGE\$name"
+    $server = "\\" + {{ dc[0].config.hostname | ps_q }}
+    if ($name -eq "bob") { $share = "$server\Finance"; $table = "Royalties.csv"; $text = "Notes for Simon.rtf" }
+    else { $share = "$server\Editorial"; $table = "Deadlines.csv"; $text = "Notes on chapter 4.rtf" }
+    $sid = (New-Object System.Security.Principal.NTAccount($user)).Translate([System.Security.Principal.SecurityIdentifier]).Value
+    # S-1-5-32-559 is "Performance Log Users". Its members may run scheduled tasks, and nothing else of use.
+    net localgroup (Get-LocalGroup -SID "S-1-5-32-559").Name $user /add 2>$null | Out-Null
+    $settings = New-ScheduledTaskSettingsSet -ExecutionTimeLimit (New-TimeSpan -Minutes 4) -StartWhenAvailable `
+        -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
+    $work = @(
+        @("Read the table", 1, 16, "notepad.exe", "`"$share\$table`""),
+        @("Work on the text", 2, 27, "C:\Program Files\Windows NT\Accessories\wordpad.exe", "`"$share\$text`""),
+        @("Copy of the folder", 3, 45, "cmd.exe", "/c robocopy `"$share`" `"%USERPROFILE%\Documents\Work`" /E /R:1 /W:5"))
+    foreach ($w in $work) {
+        $when = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes($w[1]) -RepetitionInterval (New-TimeSpan -Minutes $w[2])
+        Register-ScheduledTask -TaskPath "\Office\" -TaskName $w[0] -Trigger $when -Settings $settings -Force `
+            -Action (New-ScheduledTaskAction -Execute $w[3] -Argument $w[4]) `
+            -User $user -Password {{ node.config.credentials.password | ps_q }} -ErrorAction Stop | Out-Null
+    }
+    Write-Host "[+] office-day: $user ($sid) works with $share"
+    Unregister-ScheduledTask -TaskName LabForgeOfficeDay -Confirm:$false
+} catch {
+    Write-Host ("[!] office-day: " + $_ + "; trying again in two minutes")
+}
+Stop-Transcript | Out-Null
+'@ | Set-Content -Encoding ASCII C:\Labforge\office-day.ps1 -ErrorAction Stop
+$again = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1) -RepetitionInterval (New-TimeSpan -Minutes 2)
+Register-ScheduledTask -TaskName LabForgeOfficeDay -Trigger $again -Force -User SYSTEM -RunLevel Highest -ErrorAction Stop `
+    -Action (New-ScheduledTaskAction -Execute powershell.exe -Argument "-NoProfile -ExecutionPolicy Bypass -File C:\Labforge\office-day.ps1") | Out-Null
+{%- else %}
+throw "office-day needs a domain controller with the office-staff role"
+{%- endif %}
+""",
     ),
     "project-share": _pwsh(
         "project-share",

@@ -3,7 +3,7 @@
   "difficulty": "beginner",
   "id": "redis-miner-lab",
   "name": "Redis Miners",
-  "description": "Two servers with the same mistake: a Redis database that the whole network can reach, without a password, running as root. Groups that mine coins on other people's computers look for exactly this. The servers also run SSH and cron, and Wazuh watches the files an intruder usually touches. The lab has no miner in it. Runs in Docker and uses about 7 GB of memory.",
+  "description": "Two servers with the same mistake: a Redis database that the whole network can reach, without a password, running as root. They belong to a small tea shop on the web: one holds the shopping carts, the other the customers who are logged in, and both keep changing. Groups that mine coins on other people's computers look for exactly this. The servers also run SSH and cron, and Wazuh watches the files an intruder usually touches. The lab has no miner in it. Runs in Docker and uses about 7 GB of memory.",
   "network_cidr": "10.84.40.0/24",
   "provider": "docker",
   "siem": "wazuh",
@@ -147,7 +147,7 @@
     {
       "id": "cache01",
       "type": "target",
-      "label": "Shop cache",
+      "label": "Shopping carts",
       "position": {
         "x": -150,
         "y": 0
@@ -190,7 +190,7 @@
     {
       "id": "cache02",
       "type": "target",
-      "label": "Session cache",
+      "label": "Customer logins",
       "position": {
         "x": 150,
         "y": 0
@@ -201,7 +201,7 @@
         "hostname": "cache02",
         "cves": [],
         "roles": [
-          "open-redis"
+          "open-redis-sessions"
         ],
         "packs": [
           {

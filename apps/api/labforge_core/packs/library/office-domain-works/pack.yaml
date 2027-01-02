@@ -22,6 +22,16 @@ verify:
     expect_regex: 'labforge\.local.alice'
     timeout: 60
   - type: command
+    name: alice can work in the Editorial share
+    command: 'timeout 50 nxc smb DC01 -d labforge.local -u alice -p ''Summer2025!'' --shares | grep Editorial'
+    expect_regex: 'READ,WRITE'
+    timeout: 60
+  - type: command
+    name: bob can work in the Finance share
+    command: 'timeout 50 nxc smb DC01 -d labforge.local -u bob -p ''Hockey99'' --shares | grep Finance'
+    expect_regex: 'READ,WRITE'
+    timeout: 60
+  - type: command
     name: The web page answers
     command: 'curl -s -m 10 -o /dev/null -w ''%{http_code}'' -H ''Host: news-reader.example'' http://127.0.0.1/'
     expect_regex: '^200$'

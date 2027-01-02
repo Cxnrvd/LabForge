@@ -1190,13 +1190,24 @@ _ROLES: tuple[DockerRole, ...] = (
     DockerRole(
         "open-redis",
         build_dir="open-redis",
-        environment={"WAZUH_MANAGER_IP": "{peer_ip:wazuh-manager}"},
+        environment={"SHOP_PART": "carts", "WAZUH_MANAGER_IP": "{peer_ip:wazuh-manager}"},
         ports=(6379,),
         publish_to_host=False,
         depends_on=("wazuh-manager",),
         healthcheck=_hc("redis-cli ping | grep -q PONG", start=70),
-        note="Server with SSH, cron and a Redis without a password that runs as root. Not published on "
-             "this computer, because anyone who reaches it controls the container.",
+        note="Server with SSH, cron and a Redis without a password that runs as root. It holds the carts of "
+             "a web shop, which keep changing. Not published on this computer, because anyone who reaches it controls the container.",
+    ),
+    DockerRole(
+        "open-redis-sessions",
+        build_dir="open-redis",
+        environment={"SHOP_PART": "sessions", "WAZUH_MANAGER_IP": "{peer_ip:wazuh-manager}"},
+        ports=(6379,),
+        publish_to_host=False,
+        depends_on=("wazuh-manager",),
+        healthcheck=_hc("redis-cli ping | grep -q PONG", start=70),
+        note="Server with SSH, cron and a Redis without a password that runs as root. It holds the "
+             "logged-in customers of a web shop. Not published on this computer, because anyone who reaches it controls the container.",
     ),
     DockerRole(
         "wordpress-site",

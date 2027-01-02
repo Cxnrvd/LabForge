@@ -18,6 +18,7 @@ RUN apt-get update \
     && sed -i 's/^#\?PermitRootLogin.*/PermitRootLogin prohibit-password/' /etc/ssh/sshd_config
 
 COPY entrypoint.sh /usr/local/bin/labforge-entrypoint.sh
-RUN chmod +x /usr/local/bin/labforge-entrypoint.sh
+COPY shop.sh /usr/local/bin/labforge-shop.sh
+RUN chmod +x /usr/local/bin/labforge-entrypoint.sh /usr/local/bin/labforge-shop.sh
 
 ENTRYPOINT ["/usr/local/bin/labforge-entrypoint.sh"]

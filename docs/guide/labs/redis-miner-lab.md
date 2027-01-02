@@ -6,6 +6,8 @@ Two servers with a Redis that anyone can reach, the kind that coin miners look f
 |---|---|---|---|
 | 8 | 7 GB | Docker | Beginner |
 
+The servers belong to a small tea shop on the web. Customers fill carts, pay and log in the whole time. The shop and its customers are made up.
+
 There is no miner in the lab. Redis is not opened to your computer, only to the lab's own network.
 
 ## What it covers
@@ -24,8 +26,8 @@ There is no miner in the lab. Redis is not opened to your computer, only to the 
 | wazuh-dashboard | 10.84.40.52 | Container | Wazuh |
 | wazuh-certgen | 10.84.40.53 | Container | Wazuh |
 | wazuh-secadmin | 10.84.40.54 | Container | Wazuh |
-| cache01 | 10.84.40.20 | Container | Redis, SSH and cron |
-| cache02 | 10.84.40.21 | Container | The same again |
+| cache01 | 10.84.40.20 | Container | Redis with the shopping carts, SSH and cron |
+| cache02 | 10.84.40.21 | Container | Redis with the logged-in customers, SSH and cron |
 | kali | 10.84.40.66 | Container | Attacker |
 
 ## Connections

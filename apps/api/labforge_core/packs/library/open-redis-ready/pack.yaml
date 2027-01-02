@@ -7,9 +7,14 @@ fidelity: real
 check_only: true
 verify:
   - type: command
-    name: Redis runs as root and has its data
-    command: 'echo "$(ps -o user= -C redis-server) $(redis-cli exists cart:1042)"'
-    expect_regex: '^root 1$'
+    name: Redis runs as root and holds the data of the shop
+    command: 'echo "$(ps -o user= -C redis-server) $(redis-cli dbsize)"'
+    expect_regex: '^root ([5-9]|[0-9]{2,})$'
+    timeout: 60
+  - type: command
+    name: Customers are in the shop right now
+    command: 'echo $(( $(date +%s) - $(redis-cli get shop:last-visit) ))'
+    expect_regex: '^[0-9]{1,2}$'
     timeout: 60
   - type: command
     name: SSH and cron are running

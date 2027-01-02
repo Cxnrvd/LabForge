@@ -70,9 +70,5 @@ dbfilename dump.rdb
 syslog-enabled yes
 syslog-ident redis
 CONF
-(
-    until redis-cli ping >/dev/null 2>&1; do sleep 1; done
-    redis-cli set "cart:1042" "3 x tea, 1 x mug" >/dev/null
-    redis-cli set "session:amina" "made up for this lab" >/dev/null
-) &
+/usr/local/bin/labforge-shop.sh &
 exec redis-server /etc/redis/lab.conf

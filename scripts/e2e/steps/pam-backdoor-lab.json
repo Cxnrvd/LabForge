@@ -27,7 +27,7 @@
       "verify": {
         "kind": "exec",
         "on_node": "siem",
-        "command": "sudo tail -c 20000000 /var/ossec/logs/alerts/alerts.json | grep '\"files01\"' | grep -q 'Accepted password for peter'"
+        "command": "sudo tail -c 20000000 /var/ossec/logs/alerts/alerts.json | grep '\"files01\"' | grep -qE 'Accepted password for peter from [0-9.]+[.]66 '"
       }
     },
     {

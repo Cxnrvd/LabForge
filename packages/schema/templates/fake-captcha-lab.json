@@ -3,7 +3,7 @@
   "difficulty": "intermediate",
   "id": "fake-captcha-lab",
   "name": "Fake CAPTCHA",
-  "description": "An office network for the story of the fake CAPTCHA page (ClickFix), where a web page talks people into running a command themselves. One domain controller, two Windows 10 computers joined to the domain, and a Kali machine with an empty web page at http://news-reader.example. Sysmon, PowerShell and Security logs of all three Windows machines go to Splunk. You bring the page. Runs in VMware and uses about 16 GB of memory. The first build downloads Windows and can take two hours.",
+  "description": "The office of a small book publisher, for the story of the fake CAPTCHA page (ClickFix), where a web page talks people into running a command themselves. One domain controller, two Windows 10 computers joined to the domain, shared folders for Editorial and Finance, and a Kali machine with an empty web page at http://news-reader.example. Sysmon, PowerShell and Security logs of all three Windows machines go to Splunk. Alice and Bob open and copy their files during the day, so the logs are not empty. You bring the page. Runs in VMware and uses about 16 GB of memory. The first build downloads Windows and can take two hours.",
   "network_cidr": "10.84.30.0/24",
   "provider": "vmware",
   "siem": "splunk",
@@ -57,7 +57,8 @@
           "sysmon",
           "powershell-transcripts",
           "splunk",
-          "AD-Domain-Services"
+          "AD-Domain-Services",
+          "office-staff"
         ],
         "memory_mb": 4096,
         "cpus": 2,
@@ -90,6 +91,7 @@
           "powershell-transcripts",
           "splunk",
           "lure-site-name",
+          "office-day",
           "domain-joined"
         ],
         "memory_mb": 3072,
@@ -131,6 +133,7 @@
           "powershell-transcripts",
           "splunk",
           "lure-site-name",
+          "office-day",
           "domain-joined"
         ],
         "memory_mb": 3072,
