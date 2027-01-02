@@ -96,4 +96,23 @@
     </mitre>
     <group>ics,modbus,</group>
   </rule>
+
+  <!-- Software team: the package registry and the build runner write JSON. -->
+  <rule id="100290" level="8">
+    <decoded_as>json</decoded_as>
+    <field name="request.method">^PUT$</field>
+    <field name="request.url" type="pcre2">^/(?!-/)</field>
+    <status>^201$</status>
+    <description>A package was published to the registry: $(request.url) by $(user)</description>
+    <mitre>
+      <id>T1195.002</id>
+    </mitre>
+    <group>supply_chain,</group>
+  </rule>
+  <rule id="100291" level="3">
+    <decoded_as>json</decoded_as>
+    <field name="app">^build-runner$</field>
+    <description>Build of $(repo): $(result)</description>
+    <group>supply_chain,</group>
+  </rule>
 </group>

@@ -38,6 +38,9 @@ DOCKER_ONLY_ROLES = {
     "wan-router", "branch-workstation", "branch-fileserver",
     # Factory lab: the same separate networks, with a firewall between them.
     "zone-firewall", "openplc-boiler", "openplc-conveyor", "fuxa-hmi", "test-camera", "eng-workstation",
+    "openplc-substation", "fuxa-substations",
+    # Labs after real attacks: an open Redis, a WordPress site, and a small software team.
+    "open-redis", "wordpress-site", "git-server", "npm-registry", "npm-build-runner", "npm-developer",
     # The Splunk shipper and Zeek are container-only roles (images); no curated Vagrant installer.
     "splunk-forwarder", "zeek",
     # Elastic Agent sidecar: Docker image only.

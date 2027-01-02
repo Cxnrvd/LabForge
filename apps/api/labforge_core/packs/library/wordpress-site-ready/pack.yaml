@@ -1,0 +1,28 @@
+id: wordpress-site-ready
+kind: baseline
+title: The website is ready
+description: >
+  Read-only checks for the WordPress lab, run on the web server.
+fidelity: real
+check_only: true
+verify:
+  - type: command
+    name: The files are the ones WordPress was released with
+    command: 'mkdir -p /opt/.cmp && tar -C /opt/.cmp -xzf /var/backups/site-clean.tar.gz && diff -rq /opt/.cmp/html /var/www/html | grep -v uploads | wc -l; rm -rf /opt/.cmp'
+    expect_regex: '^0$'
+    timeout: 60
+  - type: command
+    name: The posts are there
+    command: 'su -s /bin/bash www-data -c ''cd /var/www/html && wp post list --post_status=publish --format=count'' 2>/dev/null'
+    expect_regex: '^[4-9]$'
+    timeout: 60
+  - type: command
+    name: The two users exist
+    command: 'su -s /bin/bash www-data -c ''cd /var/www/html && wp user list --field=user_login'' 2>/dev/null | sort | paste -sd,'
+    expect_regex: '^helen,owner$'
+    timeout: 60
+  - type: command
+    name: Wazuh watches every file of the site
+    command: 'grep -c ''realtime=.*>/var/www/html<'' /var/ossec/etc/ossec.conf'
+    expect_regex: '^1$'
+    timeout: 60

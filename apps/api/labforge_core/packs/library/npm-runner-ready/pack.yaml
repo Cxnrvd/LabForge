@@ -1,0 +1,23 @@
+id: npm-runner-ready
+kind: baseline
+title: The build runner works
+description: >
+  Read-only checks for the npm worm lab, run on the build runner.
+fidelity: real
+check_only: true
+verify:
+  - type: command
+    name: The first project was built and its tests passed
+    command: 'for i in $(seq 1 10); do r=$(grep ''"repo":"amina/shop-page"'' /var/log/build-runner.log | tail -1 | jq -r .result); [ -n "$r" ] && { echo "$r"; break; }; sleep 5; done'
+    expect_regex: '^passed$'
+    timeout: 60
+  - type: command
+    name: The build runner has its token for the registry
+    command: 'test -s /home/builder/npm-token && echo yes'
+    expect_regex: '^yes$'
+    timeout: 60
+  - type: command
+    name: No way to the internet
+    command: 'ip route get 1.1.1.1 >/dev/null 2>&1 && echo open || echo closed'
+    expect_regex: '^closed$'
+    timeout: 60

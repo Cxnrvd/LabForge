@@ -1,0 +1,209 @@
+{
+  "category": "DFIR",
+  "difficulty": "intermediate",
+  "id": "help-desk-call-lab",
+  "name": "Help Desk Call",
+  "description": "An attacker calls the help desk and asks for a new password, the way Scattered Spider got into large companies. The lab has a staff portal (Keycloak) that uses the accounts of a real Windows domain, and a ticket list where the help desk writes down who called and what was done. Splunk collects the tickets, the portal logins and the Windows logs, so you can follow one phone call through all three. The people and data are made up. Runs in VMware and uses about 12 GB of memory. The first build downloads Windows and can take two hours.",
+  "network_cidr": "10.84.80.0/24",
+  "provider": "vmware",
+  "siem": "splunk",
+  "version": "1.0",
+  "nodes": [
+    {
+      "id": "splunk",
+      "type": "server",
+      "label": "Splunk",
+      "position": {
+        "x": 0,
+        "y": -240
+      },
+      "config": {
+        "os": "ubuntu_2204",
+        "ip": "10.84.80.10",
+        "hostname": "splunk01",
+        "cves": [],
+        "roles": [
+          "splunk-enterprise@9.3.0"
+        ],
+        "packs": [
+          {
+            "id": "call-splunk-watches"
+          }
+        ],
+        "memory_mb": 4096,
+        "cpus": 2,
+        "credentials": {
+          "username": "admin",
+          "password": "LabForge!2026"
+        },
+        "vlan": null,
+        "gateway": "10.84.80.1"
+      }
+    },
+    {
+      "id": "dc",
+      "type": "domain_controller",
+      "label": "Domain controller",
+      "position": {
+        "x": 260,
+        "y": 20
+      },
+      "config": {
+        "os": "windows_server_2019",
+        "ip": "10.84.80.21",
+        "hostname": "DC01",
+        "cves": [],
+        "roles": [
+          "sysmon",
+          "powershell-transcripts",
+          "splunk",
+          "AD-Domain-Services",
+          "help-desk-accounts"
+        ],
+        "memory_mb": 4096,
+        "cpus": 2,
+        "credentials": {
+          "username": "Administrator",
+          "password": "LabForge!2026"
+        },
+        "vlan": null,
+        "gateway": "10.84.80.1",
+        "start_after": [
+          "splunk01"
+        ]
+      },
+      "attack_tags": [
+        {
+          "tactic": "persistence",
+          "technique": "T1098",
+          "note": "The password of mia.hart is changed for the caller"
+        },
+        {
+          "tactic": "initial_access",
+          "technique": "T1078.002",
+          "note": "The new password also opens the Windows domain"
+        }
+      ]
+    },
+    {
+      "id": "idp",
+      "type": "server",
+      "label": "Staff portal and tickets",
+      "position": {
+        "x": -260,
+        "y": 20
+      },
+      "config": {
+        "os": "ubuntu_2204",
+        "ip": "10.84.80.20",
+        "hostname": "idp",
+        "cves": [],
+        "roles": [
+          "keycloak",
+          "help-desk-tickets",
+          "splunk"
+        ],
+        "memory_mb": 2048,
+        "cpus": 2,
+        "credentials": {
+          "username": "admin",
+          "password": "LabForge!2026"
+        },
+        "vlan": null,
+        "gateway": "10.84.80.1",
+        "start_after": [
+          "splunk01",
+          "DC01"
+        ]
+      }
+    },
+    {
+      "id": "kali",
+      "type": "attacker",
+      "label": "Kali, the caller",
+      "position": {
+        "x": 0,
+        "y": 260
+      },
+      "config": {
+        "os": "kali_rolling",
+        "ip": "10.84.80.66",
+        "hostname": "kali",
+        "cves": [],
+        "roles": [
+          "impacket",
+          "crackmapexec",
+          "domain-ready"
+        ],
+        "packs": [
+          {
+            "id": "call-domain-works"
+          }
+        ],
+        "memory_mb": 2048,
+        "cpus": 2,
+        "credentials": {
+          "username": "vagrant",
+          "password": "kali"
+        },
+        "vlan": null,
+        "gateway": "10.84.80.1",
+        "start_after": [
+          "DC01",
+          "idp"
+        ]
+      },
+      "attack_tags": [
+        {
+          "tactic": "initial_access",
+          "technique": "T1566.004",
+          "note": "A phone call to the help desk"
+        }
+      ]
+    }
+  ],
+  "edges": [
+    {
+      "id": "e1",
+      "source": "idp",
+      "target": "dc",
+      "protocol": "ldap",
+      "port": 636,
+      "label": "Accounts and new passwords"
+    },
+    {
+      "id": "e2",
+      "source": "kali",
+      "target": "idp",
+      "protocol": "http",
+      "port": 8080,
+      "label": "Staff portal"
+    },
+    {
+      "id": "e3",
+      "source": "kali",
+      "target": "dc",
+      "protocol": "smb",
+      "port": 445,
+      "label": "Windows domain"
+    },
+    {
+      "id": "e4",
+      "source": "idp",
+      "target": "splunk",
+      "protocol": "tcp",
+      "port": 9997,
+      "label": "Logs"
+    },
+    {
+      "id": "e5",
+      "source": "dc",
+      "target": "splunk",
+      "protocol": "tcp",
+      "port": 9997,
+      "label": "Logs"
+    }
+  ],
+  "experimental": true,
+  "experimental_reason": "New lab. It has not been built twice on a real computer yet."
+}

@@ -66,7 +66,7 @@ ROLE_IDS = _shard(sorted(name for name, r in DOCKER_ROLES.items() if not r.verif
 _HARD_TIMEOUT: dict[str, int] = {"caldera": 3000, "splunk-forwarder": 2100}
 
 
-_PLACEHOLDER = re.compile(r"\{peer(?:_ip)?:([a-z0-9-]+)\}")
+_PLACEHOLDER = re.compile(r"\{(?:peer|peer_ip|peers|login):([a-z0-9-]+)\}")
 
 
 def _peer_refs(role_id: str) -> set[str]:

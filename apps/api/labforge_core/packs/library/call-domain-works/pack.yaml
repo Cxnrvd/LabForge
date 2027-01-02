@@ -1,0 +1,23 @@
+id: call-domain-works
+kind: baseline
+title: The domain, the portal and the tickets work
+description: >
+  Read-only checks for the help desk call lab, run from Kali.
+fidelity: real
+check_only: true
+verify:
+  - type: command
+    name: The domain accepts an employee
+    command: 'timeout 50 nxc smb DC01 -d labforge.local -u liam.cho -p ''Winter-Coat-41'' | grep -F ''[+]'''
+    expect_regex: 'labforge\.local.liam\.cho'
+    timeout: 60
+  - type: command
+    name: The staff portal accepts the same password
+    command: 'curl -s -m 30 http://idp:8080/realms/labforge/protocol/openid-connect/token -d grant_type=password -d client_id=portal -d username=liam.cho --data-urlencode ''password=Winter-Coat-41'' | cut -c1-15'
+    expect_regex: 'access_token'
+    timeout: 60
+  - type: command
+    name: The ticket list has its first tickets
+    command: 'curl -s -m 10 http://idp:8090/tickets.json | grep -o ''"id"'' | wc -l'
+    expect_regex: '^([3-9]|[1-9][0-9]+)$'
+    timeout: 60

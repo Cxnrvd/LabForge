@@ -1,6 +1,6 @@
 # LabForge
 
-Build a cyber range on your own computer. Pick one of 29 labs or draw your own network, click **Generate lab**, and LabForge starts real virtual machines and containers. No cloud account and no shared servers.
+Build a cyber range on your own computer. Pick one of 34 labs or draw your own network, click **Generate lab**, and LabForge starts real virtual machines and containers. No cloud account and no shared servers.
 
 ![The Telecom range on the canvas with its attack path in red and the domain controller selected](docs/pictures/canvas.webp)
 
@@ -99,6 +99,11 @@ Environments for attacks that were reported in public. They hold the machines, t
 | [Bank Heist](docs/guide/labs/bank-heist-lab.md) | A planted computer on a bank's network, next to a make-believe ATM switch. Splunk collects the logs. | 5 | 8 GB | VMware |
 | [PAM Backdoor](docs/guide/labs/pam-backdoor-lab.md) | A Linux server whose login modules are watched by Wazuh. You bring the backdoor. | 3 | 8 GB | VMware |
 | [Fake CAPTCHA](docs/guide/labs/fake-captcha-lab.md) | An office network and an empty web page, for the trick that makes people run the command themselves. | 5 | 16 GB | VMware |
+| [Redis Miners](docs/guide/labs/redis-miner-lab.md) | Two servers with a Redis that anyone can reach, the kind that coin miners look for. | 8 | 7 GB | Docker |
+| [WordPress Backdoor](docs/guide/labs/wordpress-backdoor-lab.md) | A bakery's website, for a backdoor that comes back after every clean-up. | 8 | 7.5 GB | Docker |
+| [Help Desk Call](docs/guide/labs/help-desk-call-lab.md) | One phone call to the help desk, followed through the tickets, the staff portal and the Windows domain in Splunk. | 4 | 12 GB | VMware |
+| [Wind Farm Attack](docs/guide/labs/wind-farm-lab.md) | Two wind farms behind a remote access gateway that still has its first login. | 11 | 9.2 GB | Docker |
+| [npm Worm](docs/guide/labs/npm-worm-lab.md) | A small software team with its own Git server, package registry and build runner, cut off from the internet. | 9 | 7.5 GB | Docker |
 
 ### Small test labs
 

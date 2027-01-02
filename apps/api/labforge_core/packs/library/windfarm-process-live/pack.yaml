@@ -1,0 +1,23 @@
+id: windfarm-process-live
+kind: baseline
+title: Both wind farms give power
+description: >
+  Read-only checks for the wind farm lab, run on the remote access gateway.
+fidelity: real
+check_only: true
+verify:
+  - type: command
+    name: rtu-north gives power to the grid
+    command: 'p=$(mbpoll -1 -q -m tcp -a 1 -t 4 -0 -r 2 -c 1 rtu-north | sed -n ''s/^\[[0-9]*\]:[^0-9]*//p''); [ "${p:-0}" -gt 200 ] && echo "$((p / 10)) MW"'
+    expect_regex: '^[0-9]+ MW$'
+    timeout: 60
+  - type: command
+    name: rtu-south gives power to the grid
+    command: 'p=$(mbpoll -1 -q -m tcp -a 1 -t 4 -0 -r 2 -c 1 rtu-south | sed -n ''s/^\[[0-9]*\]:[^0-9]*//p''); [ "${p:-0}" -gt 200 ] && echo "$((p / 10)) MW"'
+    expect_regex: '^[0-9]+ MW$'
+    timeout: 60
+  - type: command
+    name: The control screen shows what the controller says
+    command: 'for i in 1 2 3 4 5 6; do p=$(mbpoll -1 -q -m tcp -a 1 -t 4 -0 -r 0 -c 1 rtu-north | sed -n ''s/^\[[0-9]*\]:[^0-9]*//p''); h=$(curl -s -m 8 -G --data-urlencode ''ids=["rtu-north.voltage"]'' http://hmi01:1881/api/getTagValue | jq -r ''.[0].value''); [ -n "$p" ] && awk -v p="$p" -v h="$h" ''BEGIN{d=p/10-h; exit !(h+0>0 && d<3 && d>-3)}'' && { echo "both say $h kV"; break; }; sleep 3; done'
+    expect_regex: '^both say [0-9.]+ kV$'
+    timeout: 60

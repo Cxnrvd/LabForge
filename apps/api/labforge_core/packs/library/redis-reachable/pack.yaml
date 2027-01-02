@@ -1,0 +1,23 @@
+id: redis-reachable
+kind: baseline
+title: Redis answers anyone
+description: >
+  Read-only checks for the Redis lab, run from Kali.
+fidelity: real
+check_only: true
+verify:
+  - type: command
+    name: cache01 answers without a password
+    command: 'printf ''PING\r\nQUIT\r\n'' | timeout 8 nc cache01 6379 | head -1'
+    expect_regex: 'PONG'
+    timeout: 60
+  - type: command
+    name: cache02 answers without a password
+    command: 'printf ''PING\r\nQUIT\r\n'' | timeout 8 nc cache02 6379 | head -1'
+    expect_regex: 'PONG'
+    timeout: 60
+  - type: command
+    name: SSH still asks for a password
+    command: 'timeout 20 ssh -o BatchMode=yes -o StrictHostKeyChecking=accept-new root@cache01 id 2>&1 | tail -1'
+    expect_regex: 'Permission denied'
+    timeout: 60

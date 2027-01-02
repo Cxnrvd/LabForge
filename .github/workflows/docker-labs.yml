@@ -45,6 +45,10 @@ jobs:
           - frr-smoke-lab
           - wan-sim
           - smart-factory
+          - redis-miner-lab
+          - wordpress-backdoor-lab
+          - wind-farm-lab
+          - npm-worm-lab
           - llm-red-team-range
           - honeypot-demo-lab
           - k8s-attack-range

@@ -1,0 +1,23 @@
+id: open-redis-ready
+kind: baseline
+title: The server is ready
+description: >
+  Read-only checks for a server with an open Redis.
+fidelity: real
+check_only: true
+verify:
+  - type: command
+    name: Redis runs as root and has its data
+    command: 'echo "$(ps -o user= -C redis-server) $(redis-cli exists cart:1042)"'
+    expect_regex: '^root 1$'
+    timeout: 60
+  - type: command
+    name: SSH and cron are running
+    command: 'pgrep -x sshd >/dev/null && pgrep -x cron >/dev/null && echo both'
+    expect_regex: '^both$'
+    timeout: 60
+  - type: command
+    name: Wazuh watches the usual hiding places
+    command: 'grep -c ''realtime=.*/root/.ssh,/etc/cron.d,/var/spool/cron'' /var/ossec/etc/ossec.conf'
+    expect_regex: '^1$'
+    timeout: 60

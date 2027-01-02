@@ -1,0 +1,64 @@
+{
+  "steps": [
+    {
+      "title": "The controllers cannot be reached from outside",
+      "on_node": "kali",
+      "command": "nc -z -w 4 rtu-north 502; echo exit=$?",
+      "verify": {
+        "kind": "exec",
+        "on_node": "kali",
+        "command": "! nc -z -w 4 rtu-north 502"
+      }
+    },
+    {
+      "title": "Log in to the gateway with the login it was sold with",
+      "on_node": "kali",
+      "command": "sshpass -p admin ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR admin@vpn-gw 'mbpoll -1 -m tcp -a 1 -t 4 -0 -r 0 -c 3 rtu-north' | tee /tmp/read.txt",
+      "verify": {
+        "kind": "exec",
+        "on_node": "kali",
+        "command": "grep -qE '^\\[2\\]:' /tmp/read.txt"
+      }
+    },
+    {
+      "title": "Open both breakers of the northern farm",
+      "on_node": "kali",
+      "command": "sshpass -p admin ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR admin@vpn-gw 'mbpoll -1 -q -m tcp -a 1 -t 0 -0 -r 2 rtu-north 0 0'",
+      "verify": {
+        "kind": "exec",
+        "on_node": "vpn-gw",
+        "command": "for i in $(seq 1 12); do [ \"$(mbpoll -1 -q -m tcp -a 1 -t 4 -0 -r 2 -c 1 rtu-north | sed -n 's/^\\[[0-9]*\\]:[^0-9]*//p')\" -lt 20 ] && exit 0; sleep 3; done; exit 1"
+      }
+    },
+    {
+      "title": "The control screen shows that the connection is lost",
+      "verify": {
+        "kind": "exec",
+        "on_node": "vpn-gw",
+        "command": "for i in $(seq 1 12); do curl -s -m 8 -G --data-urlencode 'ids=[\"rtu-north.lost\"]' http://hmi01:1881/api/getTagValue | jq -r '.[0].value' | grep -qxE '1|true' && exit 0; sleep 3; done; exit 1"
+      }
+    },
+    {
+      "title": "Wazuh reported the write and who sent it",
+      "verify": {
+        "kind": "exec",
+        "on_node": "wazuh-manager",
+        "command": "for i in $(seq 1 15); do tail -c 20000000 /var/ossec/logs/alerts/alerts.json | grep '\"id\":\"100240\"' | grep '10.86.10.20' | grep -q . && exit 0; sleep 4; done; exit 1"
+      }
+    },
+    {
+      "title": "The operator closes the breakers again",
+      "on_node": "vpn-gw",
+      "command": "mbpoll -1 -q -m tcp -a 1 -t 0 -0 -r 2 rtu-north 1 1",
+      "verify": {
+        "kind": "exec",
+        "on_node": "vpn-gw",
+        "command": "for i in $(seq 1 12); do [ \"$(mbpoll -1 -q -m tcp -a 1 -t 4 -0 -r 2 -c 1 rtu-north | sed -n 's/^\\[[0-9]*\\]:[^0-9]*//p')\" -gt 200 ] && exit 0; sleep 3; done; exit 1"
+      }
+    }
+  ],
+  "break": {
+    "on_node": "vpn-gw",
+    "command": "mbpoll -1 -q -m tcp -a 1 -t 0 -0 -r 2 rtu-south 0 0; sleep 5"
+  }
+}

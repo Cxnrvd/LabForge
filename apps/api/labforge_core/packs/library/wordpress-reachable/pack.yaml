@@ -1,0 +1,18 @@
+id: wordpress-reachable
+kind: baseline
+title: The website works, seen from Kali
+description: >
+  Read-only checks for the WordPress lab, run from Kali.
+fidelity: real
+check_only: true
+verify:
+  - type: command
+    name: The front page shows the bakery
+    command: 'curl -s -m 20 http://web01/ | grep -o ''Rye bread is back'' | head -1'
+    expect_regex: '^Rye bread is back$'
+    timeout: 60
+  - type: command
+    name: The login page answers
+    command: 'curl -s -m 20 -o /dev/null -w ''%{http_code}'' http://web01/wp-login.php'
+    expect_regex: '^200$'
+    timeout: 60

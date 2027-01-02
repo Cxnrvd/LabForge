@@ -11,11 +11,11 @@ from labforge_core.services.template_loader import list_templates
 _CATEGORY_IDS = {
     "SIEM": "wazuh wazuh-manager wazuh-dashboard wazuh-indexer wazuh-certgen wazuh-secadmin elastic kibana splunk splunk-enterprise grafana prometheus winlogbeat log-replay",
     "EDR": "suricata snort zeek audit-rules pam-watch sysmon powershell-transcripts malware-analysis-tools malware-analysis fakenet wireshark analyst-workstation",
-    "Web": "apache nginx lure-web-host lure-site-name log4shell-target captive-portal",
-    "Database": "mysql postgresql mongodb redis",
+    "Web": "apache nginx lure-web-host lure-site-name log4shell-target captive-portal wordpress-site",
+    "Database": "mysql postgresql mongodb redis open-redis",
     "Attack": "kali-attack-tooling metasploit bloodhound crackmapexec impacket nmap password-cracking wifi-pentest-env burpsuite ssh-victim planted-box",
-    "OT": "openplc modbus-tcp modbus-master rapidscada mqtt siemens-simatic schneider-modicon rockwell-allenbradley mediamtx rtsp-server motion hikvision dahua openplc-boiler openplc-conveyor fuxa-hmi test-camera eng-workstation",
-    "Identity": "AD-Domain-Services lab-user domain-joined weak-ad-accounts help-desk-accounts affiliate-accounts project-share telecom-accounts customer-portal mssql-express certificate-authority company-mail bank-mail office-users monitored-host public-dns domain-ready telecom-ready ad-cert-tools pivot-tools keycloak vault freeradius samba office rdp",
+    "OT": "openplc modbus-tcp modbus-master rapidscada mqtt siemens-simatic schneider-modicon rockwell-allenbradley mediamtx rtsp-server motion hikvision dahua openplc-boiler openplc-conveyor openplc-substation fuxa-hmi fuxa-substations test-camera eng-workstation",
+    "Identity": "AD-Domain-Services lab-user domain-joined weak-ad-accounts help-desk-accounts help-desk-tickets affiliate-accounts project-share telecom-accounts customer-portal mssql-express certificate-authority company-mail bank-mail office-users monitored-host public-dns domain-ready telecom-ready ad-cert-tools pivot-tools keycloak vault freeradius samba office rdp",
     "Network": "pfsense opnsense pfsense-emulator frr wan-router zone-firewall branch-workstation branch-fileserver iptables openwrt hostapd hostapd-second wifi-client DNS external network-monitor",
     "AI": "ollama openai anthropic huggingface langchain pytorch vllm ai-jailbreak-detector local-llm rag-chatbot qdrant",
 }

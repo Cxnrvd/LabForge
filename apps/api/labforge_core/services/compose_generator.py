@@ -610,12 +610,17 @@ def render(
             values[f"peer:{role_id}"] = peer_host
         for role_id, peer_ip in ip_by_role.items():
             values[f"peer_ip:{role_id}"] = peer_ip
+        # Every machine with a role, and the login of each: for a server that serves several of them.
+        for role_id in host_by_role:
+            peers = [n.config for n in topology.nodes if role_id in {parse_role(r)[0] for r in n.config.roles}]
+            values[f"peers:{role_id}"] = ",".join(c.hostname for c in peers)
+            values[f"login:{role_id}"] = " ".join(f"{c.credentials.username}:{c.credentials.password}" for c in peers)
 
         def subst(text: str, _values: dict[str, str] = values, _host: str = host) -> str:
             rendered = render_template(text, _values)
-            for leftover in re.findall(r"\{peer(?:_ip)?:([a-z0-9-]+)\}", rendered):
+            for leftover in re.findall(r"\{(?:peer|peer_ip|peers|login):([a-z0-9-]+)\}", rendered):
                 warnings.append(f"{_host} expects a node with role '{leftover}' but the topology has none")
-                rendered = re.sub(r"\{peer(?:_ip)?:" + leftover + r"\}", leftover, rendered)
+                rendered = re.sub(r"\{(?:peer|peer_ip|peers|login):" + leftover + r"\}", leftover, rendered)
             return rendered
 
         if primary is not None:
@@ -1022,7 +1027,12 @@ _WEB_ROLES: dict[str, tuple[str, str]] = {
     "openplc": ("/", "OpenPLC"),
     "openplc-boiler": ("/", "Boiler PLC"),
     "openplc-conveyor": ("/", "Conveyor PLC"),
+    "openplc-substation": ("/", "Substation controller"),
     "fuxa-hmi": ("/", "Control screen"),
+    "fuxa-substations": ("/", "Control screen"),
+    "wordpress-site": ("/", "WordPress site"),
+    "git-server": ("/", "Git server"),
+    "npm-registry": ("/", "Package registry"),
     "test-camera": ("/live", "Camera"),
     "wazuh-dashboard": ("/", "Wazuh dashboard"),
     "splunk-enterprise": ("/", "Splunk"),

@@ -1,0 +1,66 @@
+{
+  "steps": [
+    {
+      "title": "The caller does not know the password yet",
+      "on_node": "kali",
+      "command": "curl -s -m 30 http://idp:8080/realms/labforge/protocol/openid-connect/token -d grant_type=password -d client_id=portal -d username=mia.hart --data-urlencode 'password=Reset-2027-Now' | tee /tmp/before.txt",
+      "verify": {
+        "kind": "exec",
+        "on_node": "kali",
+        "command": "grep -q invalid_grant /tmp/before.txt"
+      }
+    },
+    {
+      "title": "The help desk writes down the call",
+      "on_node": "idp",
+      "command": "curl -s -o /dev/null http://127.0.0.1:8090/open --data-urlencode 'caller=Mia Hart' --data-urlencode 'phone=hidden number' --data-urlencode 'asks=Locked out, needs a new password right now'",
+      "verify": {
+        "kind": "exec",
+        "on_node": "splunk01",
+        "command": "for i in $(seq 1 6); do curl -sk -m 40 -u 'admin:LabForge!2026' https://127.0.0.1:8089/services/search/jobs/export -d output_mode=csv -d preview=0 --data-urlencode 'search=search index=* host=idp source=/var/log/lab/tickets.log \"ticket open\" \"Mia Hart\" earliest=-15m | stats count' | tail -1 | grep -qE '^[1-9]' && exit 0; sleep 5; done; exit 1"
+      }
+    },
+    {
+      "title": "The help desk sets a new password in the staff portal",
+      "on_node": "idp",
+      "command": "K=/opt/keycloak/bin/kcadm.sh; sudo $K config credentials --config /tmp/desk.config --server http://127.0.0.1:8080 --realm master --user admin --password 'LabForge!2026' && sudo $K set-password --config /tmp/desk.config -r labforge --username mia.hart --new-password 'Reset-2027-Now'; rc=$?; sudo rm -f /tmp/desk.config; exit $rc",
+      "verify": {
+        "kind": "exec",
+        "on_node": "splunk01",
+        "command": "for i in $(seq 1 6); do curl -sk -m 40 -u 'admin:LabForge!2026' https://127.0.0.1:8089/services/search/jobs/export -d output_mode=csv -d preview=0 --data-urlencode 'search=search index=* host=DC01 source=\"WinEventLog:Security\" EventCode=4724 mia.hart earliest=-15m | stats count' | tail -1 | grep -qE '^[1-9]' && exit 0; sleep 5; done; exit 1"
+      }
+    },
+    {
+      "title": "The caller logs in to the staff portal",
+      "on_node": "kali",
+      "command": "curl -s -m 30 http://idp:8080/realms/labforge/protocol/openid-connect/token -d grant_type=password -d client_id=portal -d username=mia.hart --data-urlencode 'password=Reset-2027-Now' > /tmp/token.txt",
+      "verify": {
+        "kind": "exec",
+        "on_node": "splunk01",
+        "command": "for i in $(seq 1 6); do curl -sk -m 40 -u 'admin:LabForge!2026' https://127.0.0.1:8089/services/search/jobs/export -d output_mode=csv -d preview=0 --data-urlencode 'search=search index=* host=idp sourcetype=syslog \"type=\\\"LOGIN\\\"\" mia.hart earliest=-15m | stats count' | tail -1 | grep -qE '^[1-9]' && exit 0; sleep 5; done; exit 1"
+      }
+    },
+    {
+      "title": "The same password opens the Windows domain",
+      "on_node": "kali",
+      "command": "nxc smb DC01 -d labforge.local -u mia.hart -p 'Reset-2027-Now' --shares | tee /tmp/shares.txt",
+      "verify": {
+        "kind": "exec",
+        "on_node": "kali",
+        "command": "grep -q 'Finance.*READ' /tmp/shares.txt"
+      }
+    },
+    {
+      "title": "Splunk has that login too",
+      "verify": {
+        "kind": "exec",
+        "on_node": "splunk01",
+        "command": "for i in $(seq 1 6); do curl -sk -m 40 -u 'admin:LabForge!2026' https://127.0.0.1:8089/services/search/jobs/export -d output_mode=csv -d preview=0 --data-urlencode 'search=search index=* host=DC01 source=\"WinEventLog:Security\" EventCode=4624 mia.hart earliest=-15m | stats count' | tail -1 | grep -qE '^[1-9]' && exit 0; sleep 5; done; exit 1"
+      }
+    }
+  ],
+  "break": {
+    "on_node": "idp",
+    "command": "sudo systemctl stop keycloak SplunkForwarder; sleep 110"
+  }
+}

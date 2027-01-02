@@ -769,6 +769,28 @@ _ROLES: tuple[DockerRole, ...] = (
              "openplc / openplc). The belt is simulated inside the program.",
     ),
     DockerRole(
+        "openplc-substation",
+        build_dir="openplc",
+        environment={"PLC_PROGRAM": "substation"},
+        cap_add=("NET_ADMIN",),
+        ports=(8080,),
+        healthcheck=_hc("bash -c 'exec 3<>/dev/tcp/127.0.0.1/502' && "
+                        "curl -fsS -o /dev/null http://127.0.0.1:8080/login", start=60),
+        note="OpenPLC runtime with a substation program: two breakers and the power of a wind farm. "
+             "Modbus TCP on 502, web page on 8080 (login openplc / openplc). Everything is simulated.",
+    ),
+    DockerRole(
+        "fuxa-substations",
+        build_dir="fuxa-hmi",
+        environment={"SUBSTATIONS": "{peers:openplc-substation}"},
+        cap_add=("NET_ADMIN",),
+        ports=(1881,),
+        depends_on=("openplc-substation",),
+        healthcheck=_hc("test -f /opt/labforge/loaded && curl -fsS -o /dev/null http://127.0.0.1:1881/", start=60),
+        note="FUXA control screen on 1881 with a page for two wind farms. It asks for no password.",
+        smoke_skip="shows two controllers, which this test does not start",
+    ),
+    DockerRole(
         "fuxa-hmi",
         build_dir="fuxa-hmi",
         environment={"BOILER_PLC": "{peer:openplc-boiler}", "CONVEYOR_PLC": "{peer:openplc-conveyor}"},
@@ -1165,6 +1187,79 @@ _ROLES: tuple[DockerRole, ...] = (
         note="Teaching C2 stand-in for walkthroughs. Benign; logs every request to "
              "/var/log/c2.log in the container. The victim beacons to this service name.",
     ),
+    DockerRole(
+        "open-redis",
+        build_dir="open-redis",
+        environment={"WAZUH_MANAGER_IP": "{peer_ip:wazuh-manager}"},
+        ports=(6379,),
+        publish_to_host=False,
+        depends_on=("wazuh-manager",),
+        healthcheck=_hc("redis-cli ping | grep -q PONG", start=70),
+        note="Server with SSH, cron and a Redis without a password that runs as root. Not published on "
+             "this computer, because anyone who reaches it controls the container.",
+    ),
+    DockerRole(
+        "wordpress-site",
+        build_dir="wordpress-site",
+        environment={
+            "WAZUH_MANAGER_IP": "{peer_ip:wazuh-manager}",
+            "WORDPRESS_DB_HOST": "{peer:mysql}",
+            "WORDPRESS_DB_USER": "root",
+            "WORDPRESS_DB_PASSWORD": "{password}",
+            "WORDPRESS_DB_NAME": "wordpress",
+        },
+        ports=(80,),
+        depends_on=("mysql", "wazuh-manager"),
+        healthcheck=_hc("test -f /var/lib/labforge-ready && curl -fsS -o /dev/null http://127.0.0.1/wp-login.php",
+                        start=60, retries=60),
+        smoke_skip="needs its database, which this test does not start",
+        note="WordPress with a few posts. Its login is the node's, and the mysql node needs the same password. "
+             "A clean copy of the site is in /var/backups.",
+    ),
+    # A small software team: a Git server, and three machines from one image.
+    DockerRole(
+        "git-server",
+        build_dir="git-server",
+        environment={"GIT_USERS": "{login:npm-developer}"},
+        cap_add=("NET_ADMIN",),
+        ports=(3000,),
+        healthcheck=_hc("test -f /data/labforge-users && curl -fsS -o /dev/null http://127.0.0.1:3000/api/healthz", start=30),
+        note="Gitea on 3000. The node's login is the administrator.",
+    ),
+    DockerRole(
+        "npm-registry",
+        build_dir="npm-workshop",
+        environment={"WORKSHOP_PART": "registry", "REGISTRY_HOST": "{hostname}", "WAZUH_MANAGER_IP": "{peer_ip:wazuh-manager}"},
+        cap_add=("NET_ADMIN",),
+        ports=(4873,),
+        depends_on=("wazuh-manager",),
+        healthcheck=_hc("curl -fsS -o /dev/null http://127.0.0.1:4873/-/ping", start=70),
+        note="Verdaccio, a private npm registry, on 4873. It knows only the packages of this lab.",
+    ),
+    DockerRole(
+        "npm-build-runner",
+        build_dir="npm-workshop",
+        environment={"WORKSHOP_PART": "runner", "REGISTRY_HOST": "{peer:npm-registry}", "GIT_HOST": "{peer:git-server}",
+                     "WAZUH_MANAGER_IP": "{peer_ip:wazuh-manager}"},
+        cap_add=("NET_ADMIN",),
+        depends_on=("npm-registry", "git-server", "wazuh-manager"),
+        healthcheck=_hc("pgrep -f build-runner.sh", start=70),
+        smoke_skip="needs the Git server and the registry, which this test does not start",
+        note="Builds every new commit on the Git server: npm install, then npm test.",
+    ),
+    DockerRole(
+        "npm-developer",
+        build_dir="npm-workshop",
+        environment={"WORKSHOP_PART": "developer", "REGISTRY_HOST": "{peer:npm-registry}", "GIT_HOST": "{peer:git-server}",
+                     "WAZUH_MANAGER_IP": "{peer_ip:wazuh-manager}"},
+        cap_add=("NET_ADMIN",),
+        ports=(22,),
+        publish_to_host=False,
+        depends_on=("npm-registry", "git-server", "wazuh-manager"),
+        healthcheck=_hc("test -f /run/labforge-ready", start=90, retries=60),
+        smoke_skip="needs the Git server and the registry, which this test does not start",
+        note="A developer's computer with three small projects, and made-up secrets to steal.",
+    ),
     # The AI chatbot lab: a local model, a vector database and a shop chatbot on top of both.
     DockerRole(
         "local-llm",
@@ -1246,7 +1341,7 @@ def lookup(role: str) -> tuple[DockerRole | None, str | None]:
     return DOCKER_ROLES.get(name), version
 
 
-_PLACEHOLDER = re.compile(r"\{(username|password|hostname|ip|version|peer:[a-z0-9-]+|peer_ip:[a-z0-9-]+)\}")
+_PLACEHOLDER = re.compile(r"\{(username|password|hostname|ip|version|(?:peer|peer_ip|peers|login):[a-z0-9-]+)\}")
 
 
 def render_template(value: str, values: Mapping[str, str]) -> str:

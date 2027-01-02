@@ -1,0 +1,48 @@
+{
+  "steps": [
+    {
+      "title": "Log in as the owner from Kali",
+      "on_node": "kali",
+      "command": "curl -s -m 20 -c /tmp/jar -b 'wordpress_test_cookie=WP%20Cookie%20check' --data-urlencode log=owner --data-urlencode pwd=Flour-and-Salt-3 -d testcookie=1 -o /dev/null http://web01/wp-login.php; curl -s -m 20 -b /tmp/jar -o /tmp/admin.html http://web01/wp-admin/",
+      "verify": {
+        "kind": "exec",
+        "on_node": "kali",
+        "command": "grep -q 'Dashboard' /tmp/admin.html"
+      }
+    },
+    {
+      "title": "Put a harmless file in the folder of extensions",
+      "on_node": "web01",
+      "command": "mkdir -p /var/www/html/wp-content/mu-plugins && echo '<?php // lab note' > /var/www/html/wp-content/mu-plugins/lab-note.php",
+      "verify": {
+        "kind": "exec",
+        "on_node": "wazuh-manager",
+        "command": "for i in $(seq 1 15); do tail -c 20000000 /var/ossec/logs/alerts/alerts.json | grep 'mu-plugins/lab-note.php' | grep '\"name\":\"web01\"' | grep -q . && exit 0; sleep 4; done; exit 1"
+      }
+    },
+    {
+      "title": "Change a file of WordPress",
+      "on_node": "web01",
+      "command": "echo '// lab note' >> /var/www/html/wp-blog-header.php",
+      "verify": {
+        "kind": "exec",
+        "on_node": "wazuh-manager",
+        "command": "for i in $(seq 1 15); do tail -c 20000000 /var/ossec/logs/alerts/alerts.json | grep 'html/wp-blog-header.php' | grep 'modified' | grep -q . && exit 0; sleep 4; done; exit 1"
+      }
+    },
+    {
+      "title": "Clean up with the copy and compare",
+      "on_node": "web01",
+      "command": "rm -rf /var/www/html/wp-content/mu-plugins; tar -C /var/www -xzf /var/backups/site-clean.tar.gz html/wp-blog-header.php",
+      "verify": {
+        "kind": "exec",
+        "on_node": "web01",
+        "command": "mkdir -p /opt/.cmp && tar -C /opt/.cmp -xzf /var/backups/site-clean.tar.gz; diff -rq /opt/.cmp/html /var/www/html | grep -v uploads; n=$(diff -rq /opt/.cmp/html /var/www/html | grep -vc uploads); rm -rf /opt/.cmp; [ \"$n\" = 0 ]"
+      }
+    }
+  ],
+  "break": {
+    "on_node": "web01",
+    "command": "echo '// broken on purpose' >> /var/www/html/index.php"
+  }
+}

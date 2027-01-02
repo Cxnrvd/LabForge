@@ -1,0 +1,15 @@
+# The team's own package registry. It has no uplink: a package that is not here does not exist.
+storage: /var/lib/verdaccio
+auth:
+  htpasswd:
+    file: /var/lib/verdaccio/htpasswd
+    max_users: 20
+uplinks: {}
+packages:
+  "**":
+    access: $all
+    publish: $authenticated
+    unpublish: $authenticated
+server:
+  keepAliveTimeout: 60
+log: { type: file, path: /var/log/verdaccio.log, format: json, level: http }

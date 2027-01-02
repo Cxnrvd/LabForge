@@ -1,0 +1,7 @@
+{
+  "name": "tidy-date",
+  "version": "1.0.0",
+  "description": "Turns a date into text",
+  "main": "index.js",
+  "license": "MIT"
+}

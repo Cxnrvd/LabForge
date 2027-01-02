@@ -1,0 +1,383 @@
+{
+  "category": "DFIR",
+  "difficulty": "intermediate",
+  "id": "npm-worm-lab",
+  "name": "npm Worm",
+  "description": "A small software team for the story of Shai-Hulud, the worm that spread through npm packages. A Git server, a private package registry, a build runner that installs and tests every new commit, and a developer's computer with made-up secrets lying around. Wazuh sees every package that is published and every build. None of these machines can reach the internet, and the registry knows only the packages of this lab. There is no worm in it. Runs in Docker and uses about 8 GB of memory.",
+  "network_cidr": "10.84.70.0/24",
+  "provider": "docker",
+  "siem": "wazuh",
+  "version": "1.0",
+  "nodes": [
+    {
+      "id": "wazuh-manager",
+      "type": "server",
+      "label": "Wazuh manager",
+      "position": {
+        "x": -460,
+        "y": -260
+      },
+      "config": {
+        "os": "ubuntu_2204",
+        "ip": "10.84.70.50",
+        "hostname": "wazuh-manager",
+        "cves": [],
+        "roles": [
+          "wazuh-manager"
+        ],
+        "packs": [
+          {
+            "id": "npm-wazuh-watches"
+          }
+        ],
+        "memory_mb": 1536,
+        "cpus": 2,
+        "credentials": {
+          "username": "admin",
+          "password": "LabForge!2026"
+        },
+        "vlan": null,
+        "gateway": "10.84.70.1"
+      }
+    },
+    {
+      "id": "wazuh-indexer",
+      "type": "server",
+      "label": "Wazuh indexer",
+      "position": {
+        "x": -230,
+        "y": -260
+      },
+      "config": {
+        "os": "ubuntu_2204",
+        "ip": "10.84.70.51",
+        "hostname": "wazuh-indexer",
+        "cves": [],
+        "roles": [
+          "wazuh-indexer"
+        ],
+        "memory_mb": 2048,
+        "cpus": 2,
+        "credentials": {
+          "username": "admin",
+          "password": "LabForge!2026"
+        },
+        "vlan": null,
+        "gateway": "10.84.70.1"
+      }
+    },
+    {
+      "id": "wazuh-dashboard",
+      "type": "server",
+      "label": "Wazuh dashboard",
+      "position": {
+        "x": 0,
+        "y": -260
+      },
+      "config": {
+        "os": "ubuntu_2204",
+        "ip": "10.84.70.52",
+        "hostname": "wazuh-dashboard",
+        "cves": [],
+        "roles": [
+          "wazuh-dashboard"
+        ],
+        "memory_mb": 1024,
+        "cpus": 1,
+        "credentials": {
+          "username": "admin",
+          "password": "LabForge!2026"
+        },
+        "vlan": null,
+        "gateway": "10.84.70.1"
+      }
+    },
+    {
+      "id": "wazuh-certgen",
+      "type": "server",
+      "label": "Wazuh cert generator",
+      "position": {
+        "x": 230,
+        "y": -260
+      },
+      "config": {
+        "os": "ubuntu_2204",
+        "ip": "10.84.70.53",
+        "hostname": "wazuh-certgen",
+        "cves": [],
+        "roles": [
+          "wazuh-certgen"
+        ],
+        "memory_mb": 256,
+        "cpus": 1,
+        "credentials": {
+          "username": "admin",
+          "password": "LabForge!2026"
+        },
+        "vlan": null,
+        "gateway": "10.84.70.1"
+      }
+    },
+    {
+      "id": "wazuh-secadmin",
+      "type": "server",
+      "label": "Wazuh security bootstrap",
+      "position": {
+        "x": 460,
+        "y": -260
+      },
+      "config": {
+        "os": "ubuntu_2204",
+        "ip": "10.84.70.54",
+        "hostname": "wazuh-secadmin",
+        "cves": [],
+        "roles": [
+          "wazuh-secadmin"
+        ],
+        "memory_mb": 256,
+        "cpus": 1,
+        "credentials": {
+          "username": "admin",
+          "password": "LabForge!2026"
+        },
+        "vlan": null,
+        "gateway": "10.84.70.1"
+      }
+    },
+    {
+      "id": "git",
+      "type": "server",
+      "label": "Git server",
+      "position": {
+        "x": -300,
+        "y": 0
+      },
+      "config": {
+        "os": "ubuntu_2204",
+        "ip": "10.84.70.20",
+        "hostname": "git01",
+        "cves": [],
+        "roles": [
+          "git-server"
+        ],
+        "memory_mb": 512,
+        "cpus": 1,
+        "credentials": {
+          "username": "gitadmin",
+          "password": "Branch-Office-6"
+        },
+        "vlan": null,
+        "gateway": "10.84.70.1"
+      }
+    },
+    {
+      "id": "registry",
+      "type": "server",
+      "label": "Package registry",
+      "position": {
+        "x": 0,
+        "y": 0
+      },
+      "config": {
+        "os": "ubuntu_2204",
+        "ip": "10.84.70.21",
+        "hostname": "registry01",
+        "cves": [],
+        "roles": [
+          "npm-registry"
+        ],
+        "memory_mb": 512,
+        "cpus": 1,
+        "credentials": {
+          "username": "vagrant",
+          "password": "vagrant"
+        },
+        "vlan": null,
+        "gateway": "10.84.70.1"
+      },
+      "attack_tags": [
+        {
+          "tactic": "initial_access",
+          "technique": "T1195.002",
+          "note": "A new version of a package with something extra in it"
+        }
+      ]
+    },
+    {
+      "id": "build",
+      "type": "server",
+      "label": "Build runner",
+      "position": {
+        "x": 300,
+        "y": 0
+      },
+      "config": {
+        "os": "ubuntu_2204",
+        "ip": "10.84.70.22",
+        "hostname": "build01",
+        "cves": [],
+        "roles": [
+          "npm-build-runner"
+        ],
+        "packs": [
+          {
+            "id": "npm-runner-ready"
+          }
+        ],
+        "memory_mb": 768,
+        "cpus": 1,
+        "credentials": {
+          "username": "vagrant",
+          "password": "Runner-Night-9"
+        },
+        "vlan": null,
+        "gateway": "10.84.70.1"
+      },
+      "attack_tags": [
+        {
+          "tactic": "credential_access",
+          "technique": "T1552.007",
+          "note": "Builds are handed secrets"
+        }
+      ]
+    },
+    {
+      "id": "dev",
+      "type": "workstation",
+      "label": "Developer's computer",
+      "position": {
+        "x": 0,
+        "y": 240
+      },
+      "config": {
+        "os": "ubuntu_2204",
+        "ip": "10.84.70.30",
+        "hostname": "dev01",
+        "cves": [],
+        "roles": [
+          "npm-developer"
+        ],
+        "packs": [
+          {
+            "id": "npm-team-works"
+          }
+        ],
+        "memory_mb": 768,
+        "cpus": 1,
+        "credentials": {
+          "username": "amina",
+          "password": "Green-Lamp-41"
+        },
+        "vlan": null,
+        "gateway": "10.84.70.1"
+      },
+      "attack_tags": [
+        {
+          "tactic": "credential_access",
+          "technique": "T1552.001",
+          "note": "Tokens in files of the home folder"
+        }
+      ]
+    }
+  ],
+  "edges": [
+    {
+      "id": "e1",
+      "source": "dev",
+      "target": "git",
+      "protocol": "http",
+      "port": 3000,
+      "label": "Code"
+    },
+    {
+      "id": "e2",
+      "source": "dev",
+      "target": "registry",
+      "protocol": "http",
+      "port": 4873,
+      "label": "Packages"
+    },
+    {
+      "id": "e3",
+      "source": "build",
+      "target": "git",
+      "protocol": "http",
+      "port": 3000,
+      "label": "New commits"
+    },
+    {
+      "id": "e4",
+      "source": "build",
+      "target": "registry",
+      "protocol": "http",
+      "port": 4873,
+      "label": "Packages"
+    },
+    {
+      "id": "e5",
+      "source": "dev",
+      "target": "wazuh-manager",
+      "protocol": "tcp",
+      "port": 1514,
+      "label": "Wazuh agent"
+    },
+    {
+      "id": "e6",
+      "source": "registry",
+      "target": "wazuh-manager",
+      "protocol": "tcp",
+      "port": 1514,
+      "label": "Wazuh agent"
+    },
+    {
+      "id": "e7",
+      "source": "build",
+      "target": "wazuh-manager",
+      "protocol": "tcp",
+      "port": 1514,
+      "label": "Wazuh agent"
+    },
+    {
+      "id": "e8",
+      "source": "wazuh-certgen",
+      "target": "wazuh-indexer",
+      "protocol": "custom",
+      "port": 9200,
+      "label": "Certificates"
+    },
+    {
+      "id": "e9",
+      "source": "wazuh-manager",
+      "target": "wazuh-indexer",
+      "protocol": "custom",
+      "port": 9200,
+      "label": "Alerts"
+    },
+    {
+      "id": "e10",
+      "source": "wazuh-dashboard",
+      "target": "wazuh-indexer",
+      "protocol": "custom",
+      "port": 9200,
+      "label": "Searches"
+    },
+    {
+      "id": "e11",
+      "source": "wazuh-dashboard",
+      "target": "wazuh-manager",
+      "protocol": "custom",
+      "port": 55000,
+      "label": "Manager API"
+    },
+    {
+      "id": "e12",
+      "source": "wazuh-secadmin",
+      "target": "wazuh-indexer",
+      "protocol": "custom",
+      "port": 9200,
+      "label": "First logins"
+    }
+  ],
+  "experimental": true,
+  "experimental_reason": "New lab. It has not been built twice on a real computer yet."
+}

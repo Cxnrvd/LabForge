@@ -1,5 +1,5 @@
 #!/bin/bash
-# Runs the OpenPLC web server and starts the lab's own program (PLC_PROGRAM: boiler or conveyor).
+# Runs the OpenPLC web server and starts the lab's own program (PLC_PROGRAM: boiler, conveyor or substation).
 set -euo pipefail
 
 program="${PLC_PROGRAM:-boiler}"

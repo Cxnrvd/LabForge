@@ -1,0 +1,18 @@
+id: windfarm-zones-closed
+kind: baseline
+title: From outside only the gateway answers
+description: >
+  Read-only checks for the wind farm lab, run from Kali.
+fidelity: real
+check_only: true
+verify:
+  - type: command
+    name: The remote access gateway answers
+    command: 'nc -z -w 4 vpn-gw 22 && echo open'
+    expect_regex: '^open$'
+    timeout: 60
+  - type: command
+    name: The control network is closed
+    command: 'n=0; for t in ''rtu-north 502'' ''rtu-south 502'' ''rtu-north 8080'' ''hmi01 1881''; do nc -z -w 3 $t && n=$((n+1)); done; ip route get "$(getent hosts rtu-north | cut -d'' '' -f1)" | grep -q "via $LABFORGE_GATEWAY" && echo "reachable=$n"'
+    expect_regex: '^reachable=0$'
+    timeout: 60

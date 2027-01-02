@@ -1,0 +1,33 @@
+id: npm-team-works
+kind: baseline
+title: The team's tools work together
+description: >
+  Read-only checks for the npm worm lab, run on the developer's computer.
+fidelity: real
+check_only: true
+verify:
+  - type: command
+    name: The registry has both packages
+    command: 'n=0; for p in tidy-date price-tag; do curl -fsS -m 8 http://registry01:4873/$p | jq -e ''.["dist-tags"].latest | startswith("1.")'' >/dev/null && n=$((n+1)); done; echo "packages=$n"'
+    expect_regex: '^packages=2$'
+    timeout: 60
+  - type: command
+    name: The Git server has the three projects
+    command: 'curl -fsS -m 8 http://git01:3000/api/v1/users/amina/repos | jq length'
+    expect_regex: '^3$'
+    timeout: 60
+  - type: command
+    name: The developer is logged in to the registry
+    command: 'su amina -s /bin/bash -c ''cd ~ && npm whoami'''
+    expect_regex: '^amina$'
+    timeout: 60
+  - type: command
+    name: The made-up secrets are in place
+    command: 'ls /home/amina/.npmrc /home/amina/.git-credentials /home/amina/.aws/credentials | wc -l'
+    expect_regex: '^3$'
+    timeout: 60
+  - type: command
+    name: No way to the internet
+    command: 'ip route get 1.1.1.1 >/dev/null 2>&1 && echo open || echo closed'
+    expect_regex: '^closed$'
+    timeout: 60

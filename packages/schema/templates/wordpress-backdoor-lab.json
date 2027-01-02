@@ -1,0 +1,314 @@
+{
+  "category": "DFIR",
+  "difficulty": "beginner",
+  "id": "wordpress-backdoor-lab",
+  "name": "WordPress Backdoor",
+  "description": "The website of a small bakery, for the story of a backdoor that puts itself back after every clean-up. WordPress with a few posts, its database, and a clean copy of the site to compare with. Wazuh watches every file of the site and the log of the web server. The lab has no backdoor in it: you bring your own. Runs in Docker and uses about 8 GB of memory.",
+  "network_cidr": "10.84.50.0/24",
+  "provider": "docker",
+  "siem": "wazuh",
+  "version": "1.0",
+  "nodes": [
+    {
+      "id": "wazuh-manager",
+      "type": "server",
+      "label": "Wazuh manager",
+      "position": {
+        "x": -460,
+        "y": -260
+      },
+      "config": {
+        "os": "ubuntu_2204",
+        "ip": "10.84.50.50",
+        "hostname": "wazuh-manager",
+        "cves": [],
+        "roles": [
+          "wazuh-manager"
+        ],
+        "packs": [
+          {
+            "id": "wordpress-wazuh-watches"
+          }
+        ],
+        "memory_mb": 1536,
+        "cpus": 2,
+        "credentials": {
+          "username": "admin",
+          "password": "LabForge!2026"
+        },
+        "vlan": null,
+        "gateway": "10.84.50.1"
+      }
+    },
+    {
+      "id": "wazuh-indexer",
+      "type": "server",
+      "label": "Wazuh indexer",
+      "position": {
+        "x": -230,
+        "y": -260
+      },
+      "config": {
+        "os": "ubuntu_2204",
+        "ip": "10.84.50.51",
+        "hostname": "wazuh-indexer",
+        "cves": [],
+        "roles": [
+          "wazuh-indexer"
+        ],
+        "memory_mb": 2048,
+        "cpus": 2,
+        "credentials": {
+          "username": "admin",
+          "password": "LabForge!2026"
+        },
+        "vlan": null,
+        "gateway": "10.84.50.1"
+      }
+    },
+    {
+      "id": "wazuh-dashboard",
+      "type": "server",
+      "label": "Wazuh dashboard",
+      "position": {
+        "x": 0,
+        "y": -260
+      },
+      "config": {
+        "os": "ubuntu_2204",
+        "ip": "10.84.50.52",
+        "hostname": "wazuh-dashboard",
+        "cves": [],
+        "roles": [
+          "wazuh-dashboard"
+        ],
+        "memory_mb": 1024,
+        "cpus": 1,
+        "credentials": {
+          "username": "admin",
+          "password": "LabForge!2026"
+        },
+        "vlan": null,
+        "gateway": "10.84.50.1"
+      }
+    },
+    {
+      "id": "wazuh-certgen",
+      "type": "server",
+      "label": "Wazuh cert generator",
+      "position": {
+        "x": 230,
+        "y": -260
+      },
+      "config": {
+        "os": "ubuntu_2204",
+        "ip": "10.84.50.53",
+        "hostname": "wazuh-certgen",
+        "cves": [],
+        "roles": [
+          "wazuh-certgen"
+        ],
+        "memory_mb": 256,
+        "cpus": 1,
+        "credentials": {
+          "username": "admin",
+          "password": "LabForge!2026"
+        },
+        "vlan": null,
+        "gateway": "10.84.50.1"
+      }
+    },
+    {
+      "id": "wazuh-secadmin",
+      "type": "server",
+      "label": "Wazuh security bootstrap",
+      "position": {
+        "x": 460,
+        "y": -260
+      },
+      "config": {
+        "os": "ubuntu_2204",
+        "ip": "10.84.50.54",
+        "hostname": "wazuh-secadmin",
+        "cves": [],
+        "roles": [
+          "wazuh-secadmin"
+        ],
+        "memory_mb": 256,
+        "cpus": 1,
+        "credentials": {
+          "username": "admin",
+          "password": "LabForge!2026"
+        },
+        "vlan": null,
+        "gateway": "10.84.50.1"
+      }
+    },
+    {
+      "id": "db",
+      "type": "server",
+      "label": "Database",
+      "position": {
+        "x": 200,
+        "y": 0
+      },
+      "config": {
+        "os": "ubuntu_2204",
+        "ip": "10.84.50.30",
+        "hostname": "db01",
+        "cves": [],
+        "roles": [
+          "mysql"
+        ],
+        "memory_mb": 768,
+        "cpus": 1,
+        "credentials": {
+          "username": "owner",
+          "password": "Flour-and-Salt-3"
+        },
+        "vlan": null,
+        "gateway": "10.84.50.1"
+      }
+    },
+    {
+      "id": "web",
+      "type": "target",
+      "label": "Bakery website",
+      "position": {
+        "x": -100,
+        "y": 0
+      },
+      "config": {
+        "os": "ubuntu_2204",
+        "ip": "10.84.50.20",
+        "hostname": "web01",
+        "cves": [],
+        "roles": [
+          "wordpress-site"
+        ],
+        "packs": [
+          {
+            "id": "wordpress-site-ready"
+          }
+        ],
+        "memory_mb": 768,
+        "cpus": 1,
+        "credentials": {
+          "username": "owner",
+          "password": "Flour-and-Salt-3"
+        },
+        "vlan": null,
+        "gateway": "10.84.50.1"
+      },
+      "attack_tags": [
+        {
+          "tactic": "persistence",
+          "technique": "T1505.003",
+          "note": "A backdoor in the files of the site"
+        },
+        {
+          "tactic": "persistence",
+          "technique": "T1053.003",
+          "note": "Something that puts it back"
+        }
+      ]
+    },
+    {
+      "id": "kali",
+      "type": "attacker",
+      "label": "Kali",
+      "position": {
+        "x": -100,
+        "y": 240
+      },
+      "config": {
+        "os": "kali_rolling",
+        "ip": "10.84.50.66",
+        "hostname": "kali",
+        "cves": [],
+        "roles": [],
+        "packs": [
+          {
+            "id": "wordpress-reachable"
+          }
+        ],
+        "memory_mb": 1024,
+        "cpus": 1,
+        "credentials": {
+          "username": "kali",
+          "password": "kali"
+        },
+        "vlan": null,
+        "gateway": "10.84.50.1"
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "e1",
+      "source": "kali",
+      "target": "web",
+      "protocol": "http",
+      "port": 80,
+      "label": "Website"
+    },
+    {
+      "id": "e2",
+      "source": "web",
+      "target": "db",
+      "protocol": "mysql",
+      "port": 3306,
+      "label": "Posts and users"
+    },
+    {
+      "id": "e3",
+      "source": "web",
+      "target": "wazuh-manager",
+      "protocol": "tcp",
+      "port": 1514,
+      "label": "Wazuh agent"
+    },
+    {
+      "id": "e4",
+      "source": "wazuh-certgen",
+      "target": "wazuh-indexer",
+      "protocol": "custom",
+      "port": 9200,
+      "label": "Certificates"
+    },
+    {
+      "id": "e5",
+      "source": "wazuh-manager",
+      "target": "wazuh-indexer",
+      "protocol": "custom",
+      "port": 9200,
+      "label": "Alerts"
+    },
+    {
+      "id": "e6",
+      "source": "wazuh-dashboard",
+      "target": "wazuh-indexer",
+      "protocol": "custom",
+      "port": 9200,
+      "label": "Searches"
+    },
+    {
+      "id": "e7",
+      "source": "wazuh-dashboard",
+      "target": "wazuh-manager",
+      "protocol": "custom",
+      "port": 55000,
+      "label": "Manager API"
+    },
+    {
+      "id": "e8",
+      "source": "wazuh-secadmin",
+      "target": "wazuh-indexer",
+      "protocol": "custom",
+      "port": 9200,
+      "label": "First logins"
+    }
+  ],
+  "experimental": true,
+  "experimental_reason": "New lab. It has not been built twice on a real computer yet."
+}

@@ -1,0 +1,7 @@
+{
+  "name": "price-tag",
+  "version": "1.0.0",
+  "description": "Writes an amount of money",
+  "main": "index.js",
+  "license": "MIT"
+}

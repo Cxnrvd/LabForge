@@ -1,7 +1,7 @@
 FROM debian:bookworm-slim
 
 LABEL org.opencontainers.image.title="labforge openplc" \
-      org.opencontainers.image.description="OpenPLC Runtime v3 built from its own source, with a boiler and a conveyor program compiled in"
+      org.opencontainers.image.description="OpenPLC Runtime v3 built from its own source, with a boiler, a conveyor and a substation program compiled in"
 
 ARG OPENPLC_COMMIT=b5d41356dab4aeadca0dd7ca64ba542f870b595d
 
@@ -38,12 +38,12 @@ RUN cd /workdir/webserver/core \
               -e 's/int protocol_type = args\[1\];/&\n    delete[] args;/' server.cpp \
     && grep -q 'new int\[2\]' server.cpp && grep -q 'delete\[\] args' server.cpp
 
-COPY boiler.st conveyor.st /workdir/webserver/st_files/
+COPY boiler.st conveyor.st substation.st /workdir/webserver/st_files/
 COPY entrypoint.sh /usr/local/bin/labforge-entrypoint.sh
 
 RUN chmod +x /usr/local/bin/labforge-entrypoint.sh \
     && cd /workdir/webserver/scripts \
-    && for p in boiler conveyor; do \
+    && for p in boiler conveyor substation; do \
          ./compile_program.sh "$p.st" && mv ../core/openplc "../core/openplc-$p" || exit 1; \
        done
 

@@ -1,0 +1,44 @@
+{
+  "steps": [
+    {
+      "title": "Publish a new version of a package",
+      "on_node": "dev01",
+      "command": "su amina -s /bin/bash -c 'cd ~/code/tidy-date && npm version patch --no-git-tag-version && npm publish'",
+      "verify": {
+        "kind": "exec",
+        "on_node": "dev01",
+        "command": "curl -fsS -m 8 http://registry01:4873/tidy-date | jq -e '.[\"dist-tags\"].latest == \"1.0.1\"'"
+      }
+    },
+    {
+      "title": "Wazuh saw who published it",
+      "verify": {
+        "kind": "exec",
+        "on_node": "wazuh-manager",
+        "command": "for i in $(seq 1 15); do tail -c 20000000 /var/ossec/logs/alerts/alerts.json | grep '\"id\":\"100290\"' | grep 'tidy-date' | grep 'amina' | grep -q . && exit 0; sleep 4; done; exit 1"
+      }
+    },
+    {
+      "title": "Push a commit, so that the build runner installs it",
+      "on_node": "dev01",
+      "command": "su amina -s /bin/bash -c 'cd ~/code/shop-page && echo lab >> NOTES.md && git add -A && git commit -qm Lab && git push -q'",
+      "verify": {
+        "kind": "exec",
+        "on_node": "build01",
+        "command": "for i in $(seq 1 20); do [ \"$(grep -c '\"repo\":\"amina/shop-page\"' /var/log/build-runner.log)\" -ge 2 ] && exit 0; sleep 4; done; exit 1"
+      }
+    },
+    {
+      "title": "Wazuh saw the build",
+      "verify": {
+        "kind": "exec",
+        "on_node": "wazuh-manager",
+        "command": "for i in $(seq 1 15); do tail -c 20000000 /var/ossec/logs/alerts/alerts.json | grep '\"id\":\"100291\"' | grep 'amina/shop-page' | grep -q . && exit 0; sleep 4; done; exit 1"
+      }
+    }
+  ],
+  "break": {
+    "on_node": "registry01",
+    "command": "kill -STOP $(pgrep -x verdaccio || pgrep -f 'verdaccio --confi[g]')"
+  }
+}

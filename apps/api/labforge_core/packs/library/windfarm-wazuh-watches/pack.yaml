@@ -1,0 +1,18 @@
+id: windfarm-wazuh-watches
+kind: baseline
+title: Wazuh listens to the wind farms
+description: >
+  Read-only checks for the wind farm lab, run on the Wazuh manager.
+fidelity: real
+check_only: true
+verify:
+  - type: command
+    name: Wazuh accepts its rules
+    command: '/var/ossec/bin/wazuh-analysisd -t >/dev/null 2>&1; echo "exit=$?"'
+    expect_regex: '^exit=0$'
+    timeout: 60
+  - type: command
+    name: The machines of the lab report to Wazuh
+    command: 'for i in $(seq 1 10); do n=$(/var/ossec/bin/agent_control -l | grep -E ''Name: (fw-grid|vpn-gw),'' | grep -c Active); [ "$n" -eq 2 ] && { echo "connected=$n"; break; }; sleep 5; done'
+    expect_regex: '^connected=2$'
+    timeout: 60

@@ -2680,6 +2680,117 @@ systemctl enable atm-hsm atm-switch atm-customers
 systemctl restart atm-hsm atm-switch atm-customers
 """,
     ),
+    "help-desk-tickets": _bash(
+        "help-desk-tickets",
+        "The ticket list of a make-believe help desk, a web page on port 8090. Every change is logged",
+        _APT_PREAMBLE + r"""
+apt-get install -y python3 curl
+install -d -m 755 /opt/tickets /var/log/lab
+id -u tickets >/dev/null 2>&1 || useradd -r -d /opt/tickets -s /usr/sbin/nologin tickets
+{% raw %}
+cat > /opt/tickets/tickets.py <<'PY'
+# The ticket list of a help desk. Who called, what they wanted, and what the help desk did about it.
+# It asks for no login. Every change is one JSON line in /var/log/lab/tickets.log.
+import datetime
+import html
+import json
+import threading
+import urllib.parse
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+STORE, LOG, LOCK = "/opt/tickets/tickets.json", "/var/log/lab/tickets.log", threading.Lock()
+FIRST = [("Liam Cho", "ext. 204", "The printer on the second floor is out of paper", "Filled it"),
+         ("Mia Hart", "ext. 211", "Cannot find the Finance folder", "Showed the way, it was one level up"),
+         ("Liam Cho", "ext. 204", "New phone, needs the app for the second login step", "Came by the desk with a badge, done")]
+
+
+def now():
+    return datetime.datetime.now().astimezone().isoformat(timespec="seconds")
+
+
+def load():
+    try:
+        with open(STORE) as f:
+            return json.load(f)
+    except FileNotFoundError:
+        return [{"id": i, "opened": now(), "caller": c, "phone": p, "asks": a, "done": d} for i, (c, p, a, d) in enumerate(FIRST, 1)]
+
+
+TICKETS = load()
+
+
+class Page(BaseHTTPRequestHandler):
+    def do_GET(self):
+        if self.path == "/tickets.json":
+            return self.answer(200, "application/json", json.dumps(TICKETS))
+        rows = ""
+        for t in reversed(TICKETS):
+            done = html.escape(t["done"]) or (f"<form method=post action=/close><input type=hidden name=id value={t['id']}>"
+                                              "<input name=done required placeholder='What did you do?'> <button>Close</button></form>")
+            cells = [t["id"], t["opened"][:16].replace("T", " "), t["caller"], t["phone"], t["asks"]]
+            rows += "<tr>" + "".join(f"<td>{html.escape(str(c))}</td>" for c in cells) + f"<td>{done}</td></tr>"
+        self.answer(200, "text/html; charset=utf-8", f'''<!doctype html><title>Help desk</title>
+<style>body{{font:16px sans-serif;max-width:1100px;margin:32px auto;padding:0 16px}}table{{border-collapse:collapse;width:100%}}
+td,th{{text-align:left;padding:8px;border-bottom:1px solid #ccc}}form.new input{{padding:6px;margin-right:6px}}</style>
+<h1>Help desk</h1><form class=new method=post action=/open><input name=caller required placeholder="Who is calling?">
+<input name=phone placeholder="From which number?"><input name=asks required size=50 placeholder="What do they want?"><button>New ticket</button></form>
+<table><tr><th>No.<th>Opened<th>Caller<th>Number<th>Wants<th>Done</tr>{rows}</table>''')
+
+    def do_POST(self):
+        size = min(int(self.headers.get("Content-Length") or 0), 10000)
+        form = {k: v[0].strip()[:300] for k, v in urllib.parse.parse_qs(self.rfile.read(size).decode("utf-8", "replace")).items()}
+        with LOCK:
+            if self.path == "/open" and form.get("caller") and form.get("asks"):
+                t = {"id": len(TICKETS) + 1, "opened": now(), "caller": form["caller"], "phone": form.get("phone", ""), "asks": form["asks"], "done": ""}
+                TICKETS.append(t)
+            elif self.path == "/close" and form.get("done") and form.get("id", "").isdigit() and 1 <= int(form["id"]) <= len(TICKETS):
+                t = TICKETS[int(form["id"]) - 1]
+                t["done"] = form["done"]
+            else:
+                return self.answer(400, "text/plain", "Something is missing.\n")
+            with open(STORE, "w") as f:
+                json.dump(TICKETS, f)
+            with open(LOG, "a") as f:
+                f.write(json.dumps({"time": now(), "event": "ticket " + self.path[1:], "from": self.client_address[0], **t}) + "\n")
+        self.answer(303, "text/plain", "")
+
+    def answer(self, code, kind, body):
+        data = body.encode()
+        self.send_response(code)
+        if code == 303:
+            self.send_header("Location", "/")
+        self.send_header("Content-Type", kind)
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def log_message(self, *_):
+        pass
+
+
+ThreadingHTTPServer(("0.0.0.0", 8090), Page).serve_forever()
+PY
+{% endraw %}
+touch /var/log/lab/tickets.log
+chown -R tickets: /opt/tickets /var/log/lab/tickets.log
+cat > /etc/systemd/system/help-desk-tickets.service <<'UNIT'
+[Unit]
+Description=Ticket list of the help desk (make-believe, for this lab)
+After=network-online.target
+[Service]
+User=tickets
+ExecStart=/usr/bin/python3 /opt/tickets/tickets.py
+Restart=always
+RestartSec=2
+[Install]
+WantedBy=multi-user.target
+UNIT
+systemctl daemon-reload
+systemctl enable help-desk-tickets
+systemctl restart help-desk-tickets
+curl -sf --retry 10 --retry-connrefused --retry-delay 1 -o /dev/null http://127.0.0.1:8090/
+""",
+    ),
     "planted-box": _bash(
         "planted-box",
         "The small computer that somebody plugged into the network: nmap, tcpdump, netcat and an SSH client",

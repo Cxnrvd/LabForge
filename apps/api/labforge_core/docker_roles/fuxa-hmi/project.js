@@ -1,4 +1,5 @@
-// Prints the FUXA project of the factory page: two controllers over Modbus TCP and one screen.
+// Prints the FUXA project of the lab's page: two controllers over Modbus TCP and one screen. The page is
+// the factory floor, or the wind farms when SUBSTATIONS names their two controllers.
 "use strict";
 
 const COIL = "000000";
@@ -6,7 +7,7 @@ const HOLDING = "400000";
 // Temperatures travel as tenths of a degree.
 const TENTHS = { mode: "linear", rawLow: 0, rawHigh: 10000, scaledLow: 0, scaledHigh: 1000 };
 
-const PLCS = [
+const FACTORY = [
   {
     host: process.env.BOILER_PLC || "plc-boiler",
     title: "Boiler",
@@ -36,6 +37,26 @@ const PLCS = [
   },
 ];
 
+const substation = (host, title, x) => ({
+  host,
+  title,
+  x,
+  rows: [
+    ["Voltage (kV)", "voltage", HOLDING, 1, "Int16", TENTHS],
+    ["Current (A)", "current", HOLDING, 2, "Int16", TENTHS],
+    ["Power to the grid (MW)", "feed", HOLDING, 3, "Int16", TENTHS],
+    ["Breaker 1 closed", "breaker1", COIL, 1, "Bool"],
+    ["Breaker 2 closed", "breaker2", COIL, 2, "Bool"],
+    ["Connection to the grid lost", "lost", COIL, 5, "Bool"],
+  ],
+});
+
+const names = (process.env.SUBSTATIONS || "").split(",").filter((n) => n && !n.includes("{"));
+const TITLE = names.length === 2 ? "Wind farms" : "Factory floor";
+const PLCS = names.length === 2
+  ? [substation(names[0], "Wind farm north", 40), substation(names[1], "Wind farm south", 520)]
+  : FACTORY;
+
 const devices = {};
 const items = {};
 const svg = [];
@@ -47,7 +68,7 @@ const property = (tag, more) => ({
   alarmId: "", alarmSrc: "", alarm: "", alarmColor: "", ...more,
 });
 
-svg.push(text(40, 56, 28, "#1f2937", "Factory floor"));
+svg.push(text(40, 56, 28, "#1f2937", TITLE));
 for (const plc of PLCS) {
   const tags = {};
   svg.push(`<rect x="${plc.x}" y="90" width="440" height="420" rx="8" fill="#f3f4f6" stroke="#9ca3af"/>`);
@@ -71,20 +92,22 @@ for (const plc of PLCS) {
       }),
     };
   });
-  const setpoint = { ...tags[`${plc.host}.setpoint`], device: plc.host };
-  const box = `HXI_${plc.host}-setpoint`;
-  svg.push(text(plc.x + 24, 460, 17, "#374151", `Change it (${plc.ask.min} to ${plc.ask.max}, then Enter)`));
-  svg.push(
-    `<g id="${box}" type="svg-ext-html_input" fill="#ffffff" stroke="#6b7280">` +
-    `<rect x="${plc.x + 326}" y="438" width="90" height="32" fill="#ffffff" stroke="#6b7280"/>` +
-    `<foreignObject id="H-${box}" x="${plc.x + 326}" y="438" width="90" height="32">` +
-    `<INPUT id="I-${box}" type="text" style="width: calc(100% - 7px); height: calc(100% - 7px); text-align: right; border: unset; background-color: #ffffff; color: #111827;"/>` +
-    `</foreignObject></g>`,
-  );
-  items[box] = {
-    id: box, type: "svg-ext-html_input", name: `${plc.title} setpoint`, label: "HtmlInput",
-    property: property(setpoint, { options: { numeric: true, min: plc.ask.min, max: plc.ask.max, updated: true } }),
-  };
+  if (plc.ask) {
+    const setpoint = { ...tags[`${plc.host}.setpoint`], device: plc.host };
+    const box = `HXI_${plc.host}-setpoint`;
+    svg.push(text(plc.x + 24, 460, 17, "#374151", `Change it (${plc.ask.min} to ${plc.ask.max}, then Enter)`));
+    svg.push(
+      `<g id="${box}" type="svg-ext-html_input" fill="#ffffff" stroke="#6b7280">` +
+      `<rect x="${plc.x + 326}" y="438" width="90" height="32" fill="#ffffff" stroke="#6b7280"/>` +
+      `<foreignObject id="H-${box}" x="${plc.x + 326}" y="438" width="90" height="32">` +
+      `<INPUT id="I-${box}" type="text" style="width: calc(100% - 7px); height: calc(100% - 7px); text-align: right; border: unset; background-color: #ffffff; color: #111827;"/>` +
+      `</foreignObject></g>`,
+    );
+    items[box] = {
+      id: box, type: "svg-ext-html_input", name: `${plc.title} setpoint`, label: "HtmlInput",
+      property: property(setpoint, { options: { numeric: true, min: plc.ask.min, max: plc.ask.max, updated: true } }),
+    };
+  }
   devices[plc.host] = {
     id: plc.host, name: plc.host, type: "ModbusTCP", enabled: true, polling: 1000,
     property: { address: `${plc.host}:502`, port: null, slot: null, rack: null, slaveid: "1", timeout: 3000 },
@@ -94,7 +117,7 @@ for (const plc of PLCS) {
 
 console.log(JSON.stringify({
   version: "1.01",
-  name: "Factory floor",
+  name: TITLE,
   server: { id: "0", name: "FUXA Server", type: "FuxaServer", property: {} },
   devices,
   hmi: {

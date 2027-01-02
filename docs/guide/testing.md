@@ -33,6 +33,11 @@ A lab is **Supported** when it was built twice, **Run the checks** said **Proven
 | [Bank Heist](labs/bank-heist-lab.md) | VMware | 8 GB | Not yet | Not yet | Not yet | Not yet | Experimental |
 | [PAM Backdoor](labs/pam-backdoor-lab.md) | VMware | 8 GB | Not yet | Not yet | Not yet | Not yet | Experimental |
 | [Fake CAPTCHA](labs/fake-captcha-lab.md) | VMware | 16 GB | Not yet | Not yet | Not yet | Not yet | Experimental |
+| [Redis Miners](labs/redis-miner-lab.md) | Docker | 7 GB | Not yet | Not yet | Not yet | Not yet | Experimental |
+| [WordPress Backdoor](labs/wordpress-backdoor-lab.md) | Docker | 7.5 GB | Not yet | Not yet | Not yet | Not yet | Experimental |
+| [Help Desk Call](labs/help-desk-call-lab.md) | VMware | 12 GB | Not yet | Not yet | Not yet | Not yet | Experimental |
+| [Wind Farm Attack](labs/wind-farm-lab.md) | Docker | 9.2 GB | Not yet | Not yet | Not yet | Not yet | Experimental |
+| [npm Worm](labs/npm-worm-lab.md) | Docker | 7.5 GB | Not yet | Not yet | Not yet | Not yet | Experimental |
 
 - 16 of the 17 Docker labs also run in the app on GitHub when LabForge changes. The VMware labs were tested on Windows with VMware Workstation, and GitHub repeats as much of them as it can.
 - The Wi-Fi lab was tested with three real USB adapters. GitHub tests it with simulated ones.

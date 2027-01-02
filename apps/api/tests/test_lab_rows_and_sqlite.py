@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import sqlite3
+import threading
 
 from sqlalchemy.pool import StaticPool
 from sqlmodel import Session, SQLModel, create_engine, select
@@ -39,6 +41,21 @@ def test_the_real_engine_uses_wal_and_a_busy_timeout(tmp_path, monkeypatch):
     finally:
         db.get_engine.cache_clear()
         get_settings.cache_clear()
+
+
+def test_opening_a_new_database_waits_for_another_writer(tmp_path):
+    from labforge_core.models.db import _tune_sqlite
+
+    path = tmp_path / "x.db"
+    other = sqlite3.connect(path, isolation_level=None, check_same_thread=False)
+    other.execute("CREATE TABLE t (x)")
+    other.execute("BEGIN IMMEDIATE")
+    threading.Timer(0.5, lambda: other.execute("COMMIT")).start()
+    engine = create_engine(f"sqlite:///{path}")
+    _tune_sqlite(engine)
+    with engine.connect() as conn:
+        assert conn.exec_driver_sql("PRAGMA journal_mode").scalar() == "wal"
+    other.close()
 
 
 def test_lab_rows_helper_ignores_labs_table():

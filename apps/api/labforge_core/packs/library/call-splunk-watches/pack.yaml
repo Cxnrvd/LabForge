@@ -1,0 +1,33 @@
+id: call-splunk-watches
+kind: baseline
+title: Splunk follows the call
+description: >
+  Read-only checks for the help desk call lab, run on the Splunk server.
+fidelity: real
+check_only: true
+verify:
+  - type: command
+    name: The Splunk web page answers
+    command: 'curl -s -m 10 -o /dev/null -w ''%{http_code}'' http://127.0.0.1:8000/en-US/account/login'
+    expect_regex: '^200$'
+    timeout: 60
+  - type: command
+    name: DC01 is sending right now
+    command: 'curl -sk -m 40 -u ''admin:LabForge!2026'' https://127.0.0.1:8089/services/search/jobs/export -d output_mode=csv -d preview=0 --data-urlencode ''search=search index=_internal source=*metrics.log* group=tcpin_connections hostname=DC01 earliest=-90s | stats count'' | tail -1'
+    expect_regex: '^[1-9][0-9]*$'
+    timeout: 60
+  - type: command
+    name: idp is sending right now
+    command: 'curl -sk -m 40 -u ''admin:LabForge!2026'' https://127.0.0.1:8089/services/search/jobs/export -d output_mode=csv -d preview=0 --data-urlencode ''search=search index=_internal source=*metrics.log* group=tcpin_connections hostname=idp earliest=-90s | stats count'' | tail -1'
+    expect_regex: '^[1-9][0-9]*$'
+    timeout: 60
+  - type: command
+    name: Logins of the domain are in Splunk
+    command: 'curl -sk -m 40 -u ''admin:LabForge!2026'' https://127.0.0.1:8089/services/search/jobs/export -d output_mode=csv -d preview=0 --data-urlencode ''search=search index=* host=DC01 source="WinEventLog:Security" EventCode=4624 earliest=-24h | stats count'' | tail -1'
+    expect_regex: '^[1-9][0-9]*$'
+    timeout: 60
+  - type: command
+    name: Logins of the staff portal are in Splunk
+    command: 'curl -sk -m 40 -u ''admin:LabForge!2026'' https://127.0.0.1:8089/services/search/jobs/export -d output_mode=csv -d preview=0 --data-urlencode ''search=search index=* host=idp sourcetype=syslog "type=\"LOGIN\"" earliest=-24h | stats count'' | tail -1'
+    expect_regex: '^[1-9][0-9]*$'
+    timeout: 60

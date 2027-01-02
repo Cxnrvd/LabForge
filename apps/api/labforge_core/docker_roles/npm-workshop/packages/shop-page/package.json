@@ -1,0 +1,7 @@
+{
+  "name": "shop-page",
+  "version": "0.3.0",
+  "private": true,
+  "scripts": { "test": "node test.js" },
+  "dependencies": { "price-tag": "^1.0.0", "tidy-date": "^1.0.0" }
+}

@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import sqlite3
+import time
 from collections.abc import Iterator
 from datetime import UTC, datetime
 from functools import lru_cache
@@ -155,7 +157,16 @@ def _tune_sqlite(engine) -> None:
     def _on_connect(dbapi_connection, _record) -> None:
         cur = dbapi_connection.cursor()
         try:
-            cur.execute("PRAGMA journal_mode=WAL")
+            # This switch does not wait for another connection that is writing; it fails at once.
+            # It only matters for a new database: once switched, the file stays that way.
+            for left in range(50, -1, -1):
+                try:
+                    cur.execute("PRAGMA journal_mode=WAL")
+                    break
+                except sqlite3.OperationalError:
+                    if not left:
+                        raise
+                    time.sleep(0.1)
             cur.execute("PRAGMA synchronous=NORMAL")
             cur.execute("PRAGMA busy_timeout=30000")
         finally:
