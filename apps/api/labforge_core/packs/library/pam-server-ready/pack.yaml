@@ -23,6 +23,6 @@ verify:
     timeout: 60
   - type: command
     name: The login modules are the ones of Ubuntu
-    command: 'dpkg -V libpam-modules libpam-runtime libpam0g openssh-server | grep -c ''[.]so'''
+    command: 'dpkg -V libpam-modules libpam-runtime libpam0g openssh-server | grep ''[.]so'' | wc -l'
     expect_regex: '^0$'
     timeout: 60

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -80,3 +81,15 @@ def test_steps_go_over_plain_ssh_and_use_vagrant_when_that_gets_no_answer(tmp_pa
     assert said == [f"{h} 3 it is 2" for h in ("up", "built", "silent", "asked", "asked", "unknown")], done.stderr
     assert (tmp_path / "asked").read_text().splitlines() == [
         "ssh", "ssh", "ssh", "ssh", "config silent", "vagrant silent", "config asked", "ssh", "ssh", "ssh", "config unknown", "vagrant unknown"]
+
+
+def test_no_check_wants_zero_from_grep_c() -> None:
+    """grep -c ends with an error when it counts 0, and a command that ends with an error fails its check."""
+    import yaml
+
+    library = Path(__file__).resolve().parents[1] / "labforge_core" / "packs" / "library"
+    for path in library.glob("*/pack.yaml"):
+        for check in yaml.safe_load(path.read_text(encoding="utf-8")).get("verify") or []:
+            last = str(check.get("command") or "").rsplit("|", 1)[-1]
+            wants_zero = re.fullmatch(str(check.get("expect_regex") or "x"), "0")
+            assert not (wants_zero and "grep -c" in last), f"{path.parent.name}: {check.get('name')}"
