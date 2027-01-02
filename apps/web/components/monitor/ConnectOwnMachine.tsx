@@ -192,6 +192,21 @@ export function ConnectOwnMachine({ labId, labStatus }: { labId: number; labStat
         )}
         {g.commands.key && <CopyLine label="Lock the key file" text={g.commands.key} />}
         <CopyLine label="2. Test the connection" text={g.commands.test} />
+        {g.from_a_vm && (
+          <details className="text-xs">
+            <summary className="cursor-pointer font-medium">No answer? Windows Firewall may be blocking port {g.port}</summary>
+            <div className="mt-2 grid gap-2">
+              <p className="text-muted-foreground">
+                On the Windows computer that runs the lab, open PowerShell as administrator. The rule lets in only machines on that computer&apos;s own networks.
+              </p>
+              <CopyLine
+                label="Allow it"
+                text={`New-NetFirewallRule -DisplayName 'LabForge gateway' -Direction Inbound -Protocol TCP -LocalPort ${g.port} -RemoteAddress LocalSubnet -Action Allow`}
+              />
+              <CopyLine label="Take the rule away when you are done" text="Remove-NetFirewallRule -DisplayName 'LabForge gateway'" />
+            </div>
+          </details>
+        )}
         <CopyLine label="3. Open the tunnel to the lab (needs sshuttle: sudo apt install sshuttle)" text={g.commands.sshuttle} />
         <details className="text-xs">
           <summary className="cursor-pointer font-medium">No sshuttle? Use a SOCKS proxy instead</summary>

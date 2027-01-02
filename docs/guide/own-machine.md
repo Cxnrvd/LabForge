@@ -27,6 +27,8 @@ and shows a free address.
 LabForge adds one small gateway machine, at the address of the lab's attacker. Download the key from
 the panel and open the tunnel with the command it shows.
 
+- If the connection test gets no answer on Windows, its firewall may be blocking the gateway's port.
+  The panel has the command that allows it, and the one that removes the rule afterwards.
 - TCP and DNS go through. Ping does not, and nmap needs `-sT -Pn`.
 - For a connection back to your machine, use the "Let the lab connect back" command in the panel.
 - In a lab with a firewall between zones, your machine is allowed what the lab's own attacker is allowed.
