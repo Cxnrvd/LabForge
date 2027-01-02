@@ -32,7 +32,7 @@ A lab is **Supported** when it was built twice, **Run the checks** said **Proven
 | [pfSense stand-in smoke test](labs/network-standin-smoke-lab.md) | Docker | 0.8 GB | Passed (ed9a846) | Passed (ed9a846) | Proven, both times | Nothing left | Supported |
 | [Bank Heist](labs/bank-heist-lab.md) | VMware | 8 GB | Passed (336a605) | Passed (336a605) | Proven, both times | Nothing left | Supported |
 | [PAM Backdoor](labs/pam-backdoor-lab.md) | VMware | 8 GB | Not yet | Not yet | Not yet | Not yet | Experimental |
-| [Fake CAPTCHA](labs/fake-captcha-lab.md) | VMware | 16 GB | Not yet | Not yet | Not yet | Not yet | Experimental |
+| [Fake CAPTCHA](labs/fake-captcha-lab.md) | VMware | 16 GB | Passed (5bdb584) | Passed (5bdb584) | Proven, both times | Nothing left | Supported |
 | [Redis Miners](labs/redis-miner-lab.md) | Docker | 7 GB | Not yet | Not yet | Not yet | Not yet | Experimental |
 | [WordPress Backdoor](labs/wordpress-backdoor-lab.md) | Docker | 7.5 GB | Not yet | Not yet | Not yet | Not yet | Experimental |
 | [Help Desk Call](labs/help-desk-call-lab.md) | VMware | 12 GB | Not yet | Not yet | Not yet | Not yet | Experimental |
