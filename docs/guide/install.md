@@ -15,6 +15,9 @@ For the VMware labs, also:
 - [Vagrant](https://developer.hashicorp.com/vagrant/install) 2.4 or newer
 - The [Vagrant VMware plugin and utility](https://developer.hashicorp.com/vagrant/docs/providers/vmware/installation)
 
+VMware Workstation keeps deleted labs in its list and opens no new machines when too many pile up. On
+Windows, **Settings, Providers, Clean up VMware's list** removes them. Close VMware first.
+
 Labs with Windows machines need an Intel or AMD computer.
 
 ## Install and open

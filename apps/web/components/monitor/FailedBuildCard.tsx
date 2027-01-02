@@ -2,6 +2,7 @@
 
 import { EnableKvmButton } from "@/components/preflight/EnableKvmButton";
 import * as React from "react";
+import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 
 import { Button } from "@/components/ui/button";
@@ -19,6 +20,22 @@ interface Props {
   exitCode: number | null | undefined;
   /** Newest last. */
   logLines: string[];
+}
+
+/** What to do about the failure, when the API knows the error: it puts plain advice after that log line. */
+export function BuildAdvice({ logLines }: { logLines: string[] }): React.ReactElement | null {
+  const advice = logLines.filter((l) => l.startsWith("LabForge: VMware")).at(-1)?.slice("LabForge: ".length);
+  if (!advice) return null;
+  return (
+    <Callout tone="warn" title="What to do">
+      {advice}
+      {advice.includes("Settings > Providers") && (
+        <Link href="/settings/providers" className="mt-1 block underline">
+          Open Settings, Providers
+        </Link>
+      )}
+    </Callout>
+  );
 }
 
 /** What went wrong in a failed build: the stage, the exit code, the end of the log and a retry. */
@@ -109,6 +126,7 @@ export function FailedBuildCard({
           {kvm.id === "kvm" && kvm.status === "fail" && <EnableKvmButton className="mt-2" />}
         </Callout>
       )}
+      <BuildAdvice logLines={logLines} />
       <pre
         className="max-h-56 overflow-auto rounded-lg border border-border bg-background p-3 font-mono text-xs leading-relaxed whitespace-pre-wrap break-words"
         aria-label="End of the build log"

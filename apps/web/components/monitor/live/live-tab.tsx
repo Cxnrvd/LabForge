@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { BuildAdvice } from "@/components/monitor/FailedBuildCard";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { MoreHorizontal, Plus, X } from "lucide-react";
 
@@ -375,6 +376,7 @@ export function LiveTab({
     <Card title="Build failed" aside={<span className="text-xs text-ink-mute">The lab stopped before it finished</span>}>
       <div className="space-y-3">
         <JobProgress steps={buildSteps(phases?.per_vm ?? {}, provider, true)} elapsed="n/a" failure={null} className="[&>div:last-child]:hidden" />
+        <BuildAdvice logLines={logTail} />
         <pre aria-label="End of the build log" className="max-h-44 overflow-auto rounded-md bg-[#0a0a0a] p-3 font-mono text-xs leading-relaxed text-[#e6e6e6]">
           {logTail.slice(-3).join("\n") || "No log output yet."}
         </pre>

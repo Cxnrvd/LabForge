@@ -2318,6 +2318,13 @@ _VMWARE_NETWORK_HINT = (
 )
 
 
+_VMWARE_FULL_HINT = (
+    "LabForge: VMware did not open this machine. Most often its window still holds too many old machines. "
+    "Shut down your own machines and close VMware completely. Then open LabForge > Settings > Providers, "
+    "press Clean up VMware's list, and build the lab again."
+)
+
+
 def _with_hints(lines: list[str]) -> list[str]:
     """Plain-language advice added after a known Vagrant error line."""
     out: list[str] = []
@@ -2325,6 +2332,8 @@ def _with_hints(lines: list[str]) -> list[str]:
         out.append(ln)
         if "Failed to create new device" in ln or "failed to create a new VMware networking device" in ln:
             out.append(_VMWARE_NETWORK_HINT)
+        elif "Error: There was an error in communication" in ln:
+            out.append(_VMWARE_FULL_HINT)
     return out
 
 

@@ -29,6 +29,7 @@ from labforge_core.services import (
     providers,
     sources,
     storage,
+    vmware_list,
     webhooks,
 )
 from labforge_core.settings import get_settings
@@ -376,6 +377,23 @@ providers_router = APIRouter(prefix="/providers", tags=["providers"])
 @providers_router.get("")
 def list_providers() -> dict[str, Any]:
     return {"providers": providers.list_providers()}
+
+
+@providers_router.get("/vmware/list")
+def vmware_machine_list() -> dict[str, Any]:
+    """Deleted LabForge machines that VMware still lists."""
+    try:
+        return vmware_list.report()
+    except (vmware_list.VmwareListError, OSError):
+        return {"supported": False, "open": False, "total": 0, "dead": 0}
+
+
+@providers_router.post("/vmware/list/clean", dependencies=_AUTH)
+def clean_vmware_machine_list() -> dict[str, Any]:
+    try:
+        return vmware_list.clean()
+    except vmware_list.VmwareListError as exc:
+        raise HTTPException(status_code=409, detail={"detail": str(exc), "code": "vmware_list"}) from exc
 
 
 @providers_router.post("/{provider_id}/test", dependencies=_AUTH)

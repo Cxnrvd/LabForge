@@ -126,6 +126,14 @@ export interface ProviderRow {
   version: string;
 }
 
+/** Deleted LabForge machines that VMware Workstation still lists. */
+export interface VmwareList {
+  supported: boolean;
+  open: boolean;
+  total: number;
+  dead: number;
+}
+
 const json = (body: unknown): RequestInit => ({ method: "POST", body: JSON.stringify(body) });
 
 export const hub = {
@@ -160,6 +168,8 @@ export const hub = {
   storage: () => request<StorageReport>("/storage"),
   removeStorage: (ids: string[]) => request<RemoveResult>("/storage/remove", json({ ids })),
 
+  vmwareList: () => request<VmwareList>("/providers/vmware/list"),
+  cleanVmwareList: () => request<{ removed: number; folder: string }>("/providers/vmware/list/clean", json(null)),
   providers: () => request<{ providers: ProviderRow[] }>("/providers"),
   testProvider: (id: string) => request<{ id: string; ok: boolean; message: string }>(`/providers/${id}/test`, json(null)),
 };

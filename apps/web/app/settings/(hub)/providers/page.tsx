@@ -3,7 +3,7 @@
 /** Settings, Providers: which tools run labs on this computer. Remote providers are not built. */
 
 import * as React from "react";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { PageHead } from "@/components/patterns/catalog";
 import { Button } from "@/components/ui/button";
@@ -78,6 +78,7 @@ export default function ProvidersPage(): React.ReactElement {
           );
         })}
       </ul>
+      <VmwareListCard />
       <Sheet open={configure !== null} onOpenChange={(o) => !o && setConfigure(null)}>
         <SheetContent side="right">
           <SheetHeader>
@@ -98,5 +99,40 @@ export default function ProvidersPage(): React.ReactElement {
         </SheetContent>
       </Sheet>
     </>
+  );
+}
+
+/** VMware keeps the machines of deleted labs in its list and its tabs, until its window is full and opens no more. */
+function VmwareListCard(): React.ReactElement | null {
+  const qc = useQueryClient();
+  const q = useQuery({ queryKey: ["vmware-list"], queryFn: hub.vmwareList, refetchInterval: 10_000, retry: 0 });
+  const clean = useMutation({
+    mutationFn: hub.cleanVmwareList,
+    onSuccess: (r) => notify.success(`${r.removed} old machine${r.removed === 1 ? "" : "s"} removed from VMware's list`),
+    onError: (e: { detail?: string }) => notify.error("Nothing was cleaned up", { description: e.detail }),
+    onSettled: () => void qc.invalidateQueries({ queryKey: ["vmware-list"] }),
+  });
+  if (!q.data?.supported) return null;
+  const { dead, open, total } = q.data;
+  return (
+    <section className="mt-4 rounded-lg border border-line bg-elev p-3.5" aria-labelledby="vmware-list">
+      <h2 id="vmware-list" className="text-[13px] font-semibold">VMware&apos;s list of machines</h2>
+      <p className="mt-1 text-[12px] text-ink-mute">
+        {dead === 0
+          ? `VMware lists ${total} machines. None of them is from a deleted lab.`
+          : `VMware lists ${total} machines. ${dead} of them ${dead === 1 ? "is" : "are"} from labs you deleted. When too many pile up, VMware opens no new ones and builds fail.`}
+      </p>
+      {dead > 0 && (
+        <>
+          <p className="mt-1 text-[12px] text-ink-mute">
+            The clean-up removes only LabForge machines whose files are gone. Your own machines stay, and a copy of the old list is kept.
+          </p>
+          {open && <p className="mt-2 text-[12px] font-medium">Shut down your machines and close VMware first. This page notices when it is closed.</p>}
+          <Button size="sm" variant="secondary" className="mt-2.5" disabled={open || clean.isPending} onClick={() => clean.mutate()}>
+            Clean up VMware&apos;s list
+          </Button>
+        </>
+      )}
+    </section>
   );
 }
