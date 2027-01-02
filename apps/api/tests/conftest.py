@@ -160,6 +160,14 @@ def _isolated_config_dir(tmp_path_factory, monkeypatch):
     monkeypatch.setenv("LABFORGE_CONFIG_DIR", str(tmp_path_factory.mktemp("lf-config")))
 
 
+@pytest.fixture(autouse=True)
+def _no_real_vmware_list(monkeypatch):
+    """Starting the app cleans VMware's list. Tests must never touch the real one."""
+    from labforge_core.services import vmware_list
+
+    monkeypatch.setattr(vmware_list, "_folder", lambda: None)
+
+
 import labforge_core.models.db as _db_mod  # noqa: E402
 
 # The real lru_cached engine factory, captured before any test can rebind the

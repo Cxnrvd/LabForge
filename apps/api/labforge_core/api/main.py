@@ -51,7 +51,7 @@ from labforge_core.api.routers import settings as settings_router
 from labforge_core.logging_setup import configure_logging
 from labforge_core.models import create_db_and_tables, get_session
 from labforge_core.provisioners.role_registry import load_plugins as _load_role_plugins
-from labforge_core.services import app_settings, events, role_files
+from labforge_core.services import app_settings, events, role_files, vmware_list
 from labforge_core.services import health_checks as health_checks_service
 from labforge_core.services import lab_insights as lab_insights_service
 from labforge_core.services.build_runner import reattach_daemons, reconcile_orphan_builds
@@ -172,6 +172,8 @@ async def _lifespan(_: FastAPI) -> AsyncIterator[None]:
     health.start()
     # Warm the image catalog so the first visit to the Images page or the Launch dialog is fast.
     threading.Thread(target=_warm_images, name="warm-images", daemon=True).start()
+    # Take the machines of deleted labs out of VMware's list while its window is closed.
+    threading.Thread(target=vmware_list.clean_at_start, name="vmware-list", daemon=True).start()
     # Turn lab status changes into events (bell, webhooks) and delete old stopped labs when asked to.
     watcher = events.start_watcher(stop)
     idle = threading.Thread(

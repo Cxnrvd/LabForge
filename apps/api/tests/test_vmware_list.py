@@ -105,3 +105,33 @@ def test_a_computer_without_vmware_has_nothing_to_show(monkeypatch):
 def test_the_vmware_error_says_what_to_do():
     lines = build_runner._with_hints(["Stdout: Error: There was an error in communication"])
     assert len(lines) == 2 and "Settings > Providers" in lines[1]
+
+
+def test_starting_labforge_cleans_up_when_vmware_is_closed(vmware):
+    vmware_list.clean_at_start()
+    assert vmware_list.report()["dead"] == 0
+
+
+def test_starting_labforge_leaves_an_open_vmware_alone(vmware, monkeypatch):
+    monkeypatch.setattr(vmware_list, "_is_open", lambda: True)
+    before = {p.name: p.read_bytes() for p in vmware.iterdir()}
+    vmware_list.clean_at_start()
+    assert {p.name: p.read_bytes() for p in vmware.iterdir()} == before
+
+
+def test_a_list_that_cannot_be_read_does_not_stop_the_start(vmware):
+    (vmware / "inventory.vmls").write_bytes(b'.encoding = "UTF-8"\r\n\xff\xfe')
+    vmware_list.clean_at_start()
+
+
+def test_the_api_runs_it_at_start(monkeypatch):
+    import threading
+
+    from fastapi.testclient import TestClient
+
+    from labforge_core.api.main import app
+
+    ran = threading.Event()
+    monkeypatch.setattr(vmware_list, "clean_at_start", ran.set)
+    with TestClient(app):
+        assert ran.wait(5)

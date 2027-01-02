@@ -12,8 +12,10 @@ kept next to it.
 from __future__ import annotations
 
 import codecs
+import logging
 import os
 import re
+import threading
 from datetime import datetime
 from pathlib import Path, PureWindowsPath
 from typing import Any
@@ -24,6 +26,8 @@ from labforge_core.settings import get_settings
 #: Where Vagrant puts the machines of a lab: ...\<lab>\.vagrant\machines\<name>\vmware_desktop\<id>\<box>.vmx
 _LAB_VMX = re.compile(r"\\\.vagrant\\machines\\[^\\]+\\vmware_desktop\\[^\\]+\\[^\\]+\.vmx$", re.IGNORECASE)
 _LINE = re.compile(r'^(?P<group>vmlist|index|pref\.ws\.session\.window\d+\.tab)(?P<n>\d+)\.(?P<key>\S+)\s*=\s*"(?P<value>.*)"\s*$')
+_LOGGER = logging.getLogger(__name__)
+_LOCK = threading.Lock()
 BACKUP = ".labforge-backup-"
 _KEEP_BACKUPS = 3
 
@@ -148,8 +152,23 @@ def report() -> dict[str, Any]:
     }
 
 
+def clean_at_start() -> None:
+    """Clean up when LabForge starts, if VMware is closed. A problem here never stops LabForge."""
+    try:
+        state = report()
+        if state["dead"] and not state["open"]:
+            _LOGGER.info("vmware_list_cleaned", extra={"removed": clean()["removed"]})
+    except Exception as exc:
+        _LOGGER.warning("vmware_list_clean_failed", extra={"error": str(exc)})
+
+
 def clean() -> dict[str, Any]:
     """Remove the deleted LabForge machines from VMware's list and its tabs."""
+    with _LOCK:
+        return _clean()
+
+
+def _clean() -> dict[str, Any]:
     folder = _folder()
     inventory = folder / "inventory.vmls" if folder else None
     if folder is None or inventory is None or not inventory.is_file():

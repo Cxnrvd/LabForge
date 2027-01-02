@@ -125,7 +125,7 @@ function VmwareListCard(): React.ReactElement | null {
       {dead > 0 && (
         <>
           <p className="mt-1 text-[12px] text-ink-mute">
-            The clean-up removes only LabForge machines whose files are gone. Your own machines stay, and a copy of the old list is kept.
+            The clean-up removes only LabForge machines whose files are gone. Your own machines stay, and a copy of the old list is kept. LabForge also does this when it starts, if VMware is closed.
           </p>
           {open && <p className="mt-2 text-[12px] font-medium">Shut down your machines and close VMware first. This page notices when it is closed.</p>}
           <Button size="sm" variant="secondary" className="mt-2.5" disabled={open || clean.isPending} onClick={() => clean.mutate()}>
