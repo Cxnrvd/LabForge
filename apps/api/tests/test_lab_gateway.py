@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import stat
 import subprocess
 
@@ -469,6 +470,18 @@ def test_the_checks_script_runs_and_counts(tmp_path):
     assert "[ok]   The domain accepts alice" in done.stdout, done.stdout + done.stderr
     assert "1 of 8 checks passed" in done.stdout and done.returncode == 1
     assert len(kali.config.packs) == 1
+
+
+def test_the_checks_script_names_a_missing_program(tmp_path):
+    lab_gateway.write_vm_checks(lab_gateway.replace_attacker(get_template("pam-backdoor-lab")), tmp_path)
+    if os.name == "nt":
+        pytest.skip("needs bash")
+    empty = tmp_path / "bin"
+    empty.mkdir()
+    done = subprocess.run([shutil.which("bash") or "bash", str(tmp_path / lab_gateway.CHECKS_FILE)], capture_output=True,
+                          text=True, timeout=30, check=False, env={"PATH": str(empty)})
+    assert "sudo apt install -y sshpass\n" in done.stdout and done.returncode == 2
+    assert "checks passed" not in done.stdout
 
 
 def test_the_names_command_replaces_the_names_of_an_earlier_lab(tmp_path):

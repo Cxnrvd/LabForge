@@ -397,6 +397,20 @@ _WIFI_TOOLS = (
 
 CHECKS_FILE = "own-machine/labforge-checks.sh"
 
+# Programs the attacker's checks call, and the Kali package each one comes from.
+_CHECK_TOOLS = {
+    "aircrack-ng": "aircrack-ng",
+    "curl": "curl",
+    "dig": "bind9-dnsutils",
+    "impacket-GetNPUsers": "impacket-scripts",
+    "impacket-GetUserSPNs": "impacket-scripts",
+    "iw": "iw",
+    "nc": "netcat-traditional",
+    "nxc": "netexec",
+    "smbclient": "smbclient",
+    "sshpass": "sshpass",
+}
+
 
 def _vm_hosts(topology: LabConfig) -> list[str]:
     nodes = [n for n in topology.nodes if n.type != NodeType.INTERNET]
@@ -418,9 +432,18 @@ def write_vm_checks(topology: LabConfig, workspace: Path) -> None:
     script = own_checks(topology)
     if script is None:
         return
+    checks = "\n".join(line for line in script.splitlines() if line.startswith("lf_check"))
+    tools = " ".join(f"{t}:{pkg}" for t, pkg in _CHECK_TOOLS.items() if re.search(rf"(?<![\w-]){re.escape(t)}(?![\w-])", checks))
     body = f"""#!/bin/bash
 # The checks of this lab that run from the attacker's side. They only look, they change nothing in the lab.
 # Run it on your own machine: sudo bash labforge-checks.sh
+need=""
+for x in {tools}; do command -v "${{x%%:*}}" >/dev/null 2>&1 || need="$need ${{x#*:}}"; done
+if [ -n "$need" ]; then
+  echo "The checks need programs that this machine does not have. Install them, then run this again:"
+  echo "  sudo apt update && sudo apt install -y$need"
+  exit 2
+fi
 t=$(mktemp)
 trap 'rm -f "$t"' EXIT
 cat > "$t" <<'LABFORGE_CHECKS'
