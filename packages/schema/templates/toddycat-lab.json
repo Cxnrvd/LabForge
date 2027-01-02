@@ -1,0 +1,261 @@
+{
+  "category": "DFIR",
+  "difficulty": "intermediate",
+  "id": "toddycat-lab",
+  "name": "ToddyCat",
+  "description": "The office of a small port authority, for the story of ToddyCat, a group that hides its programs in ordinary services, moves from one computer to the next and takes documents away. One domain controller, two Windows 10 computers joined to the domain, a Kali machine and Wazuh. Bob's computer holds the finance files, and Alice from IT is an administrator on it. The Windows, Sysmon and PowerShell logs of all three Windows machines go to Wazuh. The lab has no attack in it: you bring your own. Runs in VMware and uses about 16 GB of memory. The first build downloads Windows and can take two hours.",
+  "network_cidr": "10.84.60.0/24",
+  "provider": "vmware",
+  "siem": "wazuh",
+  "version": "1.0",
+  "nodes": [
+    {
+      "id": "siem",
+      "type": "server",
+      "label": "Wazuh",
+      "position": {
+        "x": 0,
+        "y": -260
+      },
+      "config": {
+        "os": "ubuntu_2204",
+        "ip": "10.84.60.11",
+        "hostname": "siem",
+        "cves": [],
+        "roles": [
+          "wazuh-manager"
+        ],
+        "packs": [
+          {
+            "id": "harbour-wazuh-watches"
+          }
+        ],
+        "memory_mb": 4096,
+        "cpus": 2,
+        "credentials": {
+          "username": "admin",
+          "password": "LabForge!2026"
+        },
+        "vlan": null,
+        "gateway": "10.84.60.1"
+      }
+    },
+    {
+      "id": "dc01",
+      "type": "domain_controller",
+      "label": "DC01",
+      "position": {
+        "x": 0,
+        "y": 0
+      },
+      "config": {
+        "os": "windows_server_2019",
+        "ip": "10.84.60.10",
+        "hostname": "DC01",
+        "cves": [],
+        "roles": [
+          "sysmon",
+          "wazuh",
+          "AD-Domain-Services",
+          "harbour-staff"
+        ],
+        "memory_mb": 4096,
+        "cpus": 2,
+        "credentials": {
+          "username": "Administrator",
+          "password": "Passw0rd!Lab"
+        },
+        "vlan": null,
+        "gateway": "10.84.60.1",
+        "start_after": [
+          "siem"
+        ]
+      }
+    },
+    {
+      "id": "wks01",
+      "type": "workstation",
+      "label": "WKS01",
+      "position": {
+        "x": 360,
+        "y": -120
+      },
+      "config": {
+        "os": "windows_10",
+        "ip": "10.84.60.20",
+        "hostname": "WKS01",
+        "cves": [],
+        "roles": [
+          "sysmon",
+          "wazuh",
+          "office-day",
+          "harbour-pc",
+          "domain-joined"
+        ],
+        "memory_mb": 3072,
+        "cpus": 2,
+        "credentials": {
+          "username": "alice",
+          "password": "Summer2025!"
+        },
+        "vlan": null,
+        "gateway": "10.84.60.1",
+        "start_after": [
+          "DC01",
+          "siem"
+        ]
+      },
+      "attack_tags": [
+        {
+          "tactic": "persistence",
+          "technique": "T1543.003",
+          "note": "A service that runs a file of the attacker"
+        }
+      ]
+    },
+    {
+      "id": "wks02",
+      "type": "workstation",
+      "label": "WKS02",
+      "position": {
+        "x": 360,
+        "y": 160
+      },
+      "config": {
+        "os": "windows_10",
+        "ip": "10.84.60.21",
+        "hostname": "WKS02",
+        "cves": [],
+        "roles": [
+          "sysmon",
+          "wazuh",
+          "office-day",
+          "harbour-pc",
+          "domain-joined"
+        ],
+        "memory_mb": 3072,
+        "cpus": 2,
+        "credentials": {
+          "username": "bob",
+          "password": "Hockey99"
+        },
+        "vlan": null,
+        "gateway": "10.84.60.1",
+        "start_after": [
+          "DC01",
+          "siem"
+        ]
+      },
+      "attack_tags": [
+        {
+          "tactic": "collection",
+          "technique": "T1005",
+          "note": "Recent documents are copied to one folder"
+        },
+        {
+          "tactic": "lateral_movement",
+          "technique": "T1053.005",
+          "note": "A scheduled task, created from WKS01"
+        }
+      ]
+    },
+    {
+      "id": "kali",
+      "type": "attacker",
+      "label": "Kali",
+      "position": {
+        "x": -360,
+        "y": 0
+      },
+      "config": {
+        "os": "kali_rolling",
+        "ip": "10.84.60.66",
+        "hostname": "kali",
+        "cves": [],
+        "roles": [
+          "impacket",
+          "crackmapexec",
+          "domain-ready"
+        ],
+        "packs": [
+          {
+            "id": "harbour-office-works"
+          }
+        ],
+        "memory_mb": 2048,
+        "cpus": 2,
+        "credentials": {
+          "username": "vagrant",
+          "password": "kali"
+        },
+        "vlan": null,
+        "gateway": "10.84.60.1",
+        "start_after": [
+          "DC01",
+          "WKS01",
+          "WKS02"
+        ]
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "e1",
+      "source": "wks01",
+      "target": "dc01",
+      "protocol": "kerberos",
+      "port": 88,
+      "label": "Domain"
+    },
+    {
+      "id": "e2",
+      "source": "wks02",
+      "target": "dc01",
+      "protocol": "kerberos",
+      "port": 88,
+      "label": "Domain"
+    },
+    {
+      "id": "e3",
+      "source": "wks01",
+      "target": "wks02",
+      "protocol": "smb",
+      "port": 445,
+      "label": "IT support"
+    },
+    {
+      "id": "e4",
+      "source": "dc01",
+      "target": "siem",
+      "protocol": "tcp",
+      "port": 1514,
+      "label": "Logs"
+    },
+    {
+      "id": "e5",
+      "source": "wks01",
+      "target": "siem",
+      "protocol": "tcp",
+      "port": 1514,
+      "label": "Logs"
+    },
+    {
+      "id": "e6",
+      "source": "wks02",
+      "target": "siem",
+      "protocol": "tcp",
+      "port": 1514,
+      "label": "Logs"
+    },
+    {
+      "id": "e7",
+      "source": "wks01",
+      "target": "kali",
+      "protocol": "http",
+      "port": 8080,
+      "label": "Web"
+    }
+  ],
+  "experimental": true,
+  "experimental_reason": "New. It has not been built on a real computer yet."
+}

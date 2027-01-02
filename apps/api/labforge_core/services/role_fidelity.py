@@ -49,6 +49,7 @@ _PLATFORM_OVERRIDES: dict[tuple[str, str], str] = {
     ("weak-ad-accounts", "windows"): REAL,
     ("help-desk-accounts", "windows"): REAL,
     ("office-staff", "windows"): REAL,
+    ("harbour-staff", "windows"): REAL,
     ("affiliate-accounts", "windows"): REAL,
     ("project-share", "windows"): REAL,
     ("telecom-accounts", "windows"): REAL,

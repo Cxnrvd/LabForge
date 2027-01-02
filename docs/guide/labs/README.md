@@ -1,4 +1,4 @@
-# The 34 labs
+# The 35 labs
 
 Every lab has its own page with its network, its machines and pictures.
 
@@ -47,6 +47,7 @@ Every lab has its own page with its network, its machines and pictures.
 | [Bank Heist](bank-heist-lab.md) | 5 | 8 GB | VMware |
 | [PAM Backdoor](pam-backdoor-lab.md) | 3 | 8 GB | VMware |
 | [Fake CAPTCHA](fake-captcha-lab.md) | 5 | 16 GB | VMware |
+| [ToddyCat](toddycat-lab.md) | 5 | 16 GB | VMware |
 | [Redis Miners](redis-miner-lab.md) | 8 | 7 GB | Docker |
 | [WordPress Backdoor](wordpress-backdoor-lab.md) | 8 | 7.5 GB | Docker |
 | [Help Desk Call](help-desk-call-lab.md) | 4 | 12 GB | VMware |

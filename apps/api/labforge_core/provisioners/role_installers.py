@@ -19,6 +19,8 @@ import base64
 from dataclasses import dataclass
 from pathlib import Path
 
+from labforge_core.provisioners import harbour_files
+
 # Kernel-6.1 port of the AltoBeam out-of-tree driver (gtxaspec/atbm-wifi, pinned
 # commit below). Shipped as a patch and embedded base64 so the provisioner needs
 # nothing from the LabForge host but the internet to clone the upstream tree.
@@ -3622,18 +3624,30 @@ try {
     $missing += "help-desk-accounts"
 }
 {% endif %}
-{% if "office-staff" in node.config.roles %}
+{% if "office-staff" in node.config.roles or "harbour-staff" in node.config.roles %}
+{% set harbour = "harbour-staff" in node.config.roles %}
 
-# office-staff: the people and shared folders of Penrose Lane Books, a small publisher that does not exist.
+# office-staff and harbour-staff: the people and shared folders of an office that does not exist.
 try {
-    $org = "Penrose Lane Books"
+    $org = {{ '"Larkmoor Port Authority"' if harbour else '"Penrose Lane Books"' }}
     foreach ($s in @(
+{% if harbour %}
+        @("alice", "Alice", "Moreau", "IT support", "IT"),
+        @("bob", "Bob", "Tanaka", "Finance officer", "Finance"),
+        @("daniel.osei", "Daniel", "Osei", "Head of finance", "Finance"),
+        @("priya.nair", "Priya", "Nair", "Procurement officer", "Finance"),
+        @("ruth.calder", "Ruth", "Calder", "Director", "Management"),
+        @("emil.falk", "Emil", "Falk", "Harbour pilot", "Operations"),
+        @("tomasz.wolny", "Tomasz", "Wolny", "Head of IT", "IT"),
+        @("adm.wolny", "Tomasz", "Wolny (admin)", "Head of IT, admin account", "IT"))) {
+{% else %}
         @("alice", "Alice", "Hartley", "Editor", "Editorial"),
         @("bob", "Bob", "Mercer", "Royalties", "Finance"),
         @("nadia.koury", "Nadia", "Koury", "Head of publishing", "Editorial"),
         @("simon.achebe", "Simon", "Achebe", "Finance manager", "Finance"),
         @("lotte.visser", "Lotte", "Visser", "Marketing", "Editorial"),
         @("femi.adeyemi", "Femi", "Adeyemi", "IT support", "IT"))) {
+{% endif %}
         if (-not (Get-ADUser -Filter "SamAccountName -eq '$($s[0])'")) {
             # Nobody has to log in as these people, so nobody knows their passwords.
             $random = "Aa1!" + [guid]::NewGuid().ToString()
@@ -3655,7 +3669,7 @@ try {
         Set-Content -Path $path -Value $Lines -Encoding ASCII -ErrorAction Stop
         (Get-Item $path).LastWriteTime = (Get-Date).AddDays(-$DaysOld).AddMinutes(-7 * $Lines.Count)
     }
-    foreach ($share in "Editorial", "Finance") {
+    foreach ($share in {% if harbour %}"IT"{% else %}"Editorial", "Finance"{% endif %}) {
         New-Item -ItemType Directory -Force "C:\Shares\$share" | Out-Null
         # Only the department itself, the administrators and Windows.
         icacls "C:\Shares\$share" /inheritance:r /grant "LABFORGE\${share}:(OI)(CI)M" "*S-1-5-32-544:(OI)(CI)F" "*S-1-5-18:(OI)(CI)F" | Out-Null
@@ -3664,6 +3678,14 @@ try {
             New-SmbShare -Name $share -Path "C:\Shares\$share" -ChangeAccess "LABFORGE\Domain Users" -FullAccess "LABFORGE\Domain Admins" -ErrorAction Stop | Out-Null
         }
     }
+{% if harbour %}
+    Add-ADGroupMember -Identity "Domain Admins" -Members "adm.wolny" -ErrorAction Stop
+    Save-Work "IT\Open tickets.csv" 1 @("number,from,what,state", "418,Bob Tanaka,Excel asks for a password,waiting for Bob", "421,Emil Falk,Tablet on the pilot boat,ordered",
+        "422,Ruth Calder,Printer on the second floor,done", "425,Priya Nair,Access to the tender folder,ask Daniel")
+    Save-Work "IT\File server.rtf" 3 @("\b The new file server\b0", "", "The old one is full and out of support. Tomasz wants two offers before he asks for the money.",
+        "Until the new one is here, the finance files stay on Bob's computer. I keep my access there for the backup.",
+        "After the move: take me out of the administrators on Bob's computer.", "", "Alice")
+{% else %}
     Save-Work "Editorial\Deadlines.csv" 2 @("title,author,text due,to the printer", "The Salt Path Home,M. Okello,15 March,20 April",
         "Birds of the North Quay,J. Lindqvist,2 March,1 April", "A Short Year,P. Moreau,late,ask Nadia", "Cooking for Nobody,R. Haddad,done,10 February")
     Save-Work "Editorial\Spring list.rtf" 5 @("\b Spring list\b0", "", "1. Cooking for Nobody, R. Haddad. 240 pages, out in March.",
@@ -3677,9 +3699,10 @@ try {
         "TB-2230,Tallow and Birch,Cooking for Nobody,3000,7950,wait for the proof", "GR-0147,Greyfield Print,Posters for the book fair,150,420,paid")
     Save-Work "Finance\Notes for Simon.rtf" 1 @("\b For Simon\b0", "", "P. Moreau asks for the payment early. The contract says April.",
         "Tallow and Birch changed their bank account. I want to call them before we pay, on the number we already have.", "", "Bob")
+{% endif %}
 } catch {
-    Write-Host ("[!] ad-stage2: office-staff failed: " + $_)
-    $missing += "office-staff"
+    Write-Host ("[!] ad-stage2: the staff failed: " + $_)
+    $missing += {{ '"harbour-staff"' if harbour else '"office-staff"' }}
 }
 {% endif %}
 {% if "project-share" in node.config.roles %}
@@ -3876,10 +3899,11 @@ Stop-Transcript | Out-Null
     ),
     "office-day": _pwsh(
         "office-day",
-        "The computer's user opens and copies files of the office-staff shares during the day. Goes before domain-joined",
+        "The computer's user opens and copies office files during the day. Goes before domain-joined",
         r"""
 {%- set dc = (topology.nodes | selectattr("type.value", "equalto", "domain_controller") | list) %}
-{%- if dc and "office-staff" in dc[0].config.roles %}
+{%- set harbour = dc and "harbour-staff" in dc[0].config.roles %}
+{%- if harbour or (dc and "office-staff" in dc[0].config.roles) %}
 # The user exists only once this computer has joined the domain and restarted, so a task asks every
 # two minutes until it can set up the real ones.
 New-Item -ItemType Directory -Force C:\Labforge | Out-Null
@@ -3890,8 +3914,13 @@ try {
     $name = {{ node.config.credentials.username | ps_q }}
     $user = "LABFORGE\$name"
     $server = "\\" + {{ dc[0].config.hostname | ps_q }}
+{% if harbour %}
+    if ($name -eq "bob") { $share = "C:\Users\Public\Documents\Finance"; $table = "to do.txt"; $text = "Memo first payment Varley.docx" }
+    else { $share = "$server\IT"; $table = "Open tickets.csv"; $text = "File server.rtf" }
+{% else %}
     if ($name -eq "bob") { $share = "$server\Finance"; $table = "Royalties.csv"; $text = "Notes for Simon.rtf" }
     else { $share = "$server\Editorial"; $table = "Deadlines.csv"; $text = "Notes on chapter 4.rtf" }
+{% endif %}
     $sid = (New-Object System.Security.Principal.NTAccount($user)).Translate([System.Security.Principal.SecurityIdentifier]).Value
     # S-1-5-32-559 is "Performance Log Users". Its members may run scheduled tasks, and nothing else of use.
     net localgroup (Get-LocalGroup -SID "S-1-5-32-559").Name $user /add 2>$null | Out-Null
@@ -3918,9 +3947,154 @@ $again = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1) -Repetition
 Register-ScheduledTask -TaskName LabForgeOfficeDay -Trigger $again -Force -User SYSTEM -RunLevel Highest -ErrorAction Stop `
     -Action (New-ScheduledTaskAction -Execute powershell.exe -Argument "-NoProfile -ExecutionPolicy Bypass -File C:\Labforge\office-day.ps1") | Out-Null
 {%- else %}
-throw "office-day needs a domain controller with the office-staff role"
+throw "office-day needs a domain controller with the office-staff or harbour-staff role"
 {%- endif %}
 """,
+    ),
+    "harbour-staff": _pwsh(
+        "harbour-staff",
+        "The people of a made-up port authority and the share of its IT department, on the domain controller",
+        '# harbour-staff: created by the AD-Domain-Services stage that runs after the restart.' + "\n",
+    ),
+    "harbour-pc": _pwsh(
+        "harbour-pc",
+        "A computer of the port authority: Bob's holds the finance files, Alice's has 7-Zip, and Alice is an administrator on both. Goes before domain-joined",
+        r"""
+& {
+$ErrorActionPreference = "Stop"
+New-Item -ItemType Directory -Force C:\Labforge | Out-Null
+
+# Record new programs, and new and changed scheduled tasks ("Process Creation" and "Other Object Access
+# Events", in any language).
+foreach ($guid in "{0CCE922B-69AE-11D9-BED3-505054503030}", "{0CCE9227-69AE-11D9-BED3-505054503030}") {
+    auditpol /set /subcategory:"$guid" /success:enable | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw "harbour-pc: could not turn on auditing for $guid" }
+}
+# IT looks after the computers from a distance: the remote registry, and "Remote Scheduled Tasks
+# Management" by its language-independent name.
+Set-Service -Name RemoteRegistry -StartupType Automatic
+Start-Service -Name RemoteRegistry
+Get-NetFirewallRule -Group "@FirewallAPI.dll,-33252" | Set-NetFirewallRule -Enabled True -Profile Any
+{%- if node.config.credentials.username == "bob" %}
+
+@'
+__HARBOUR_FILES__
+'@ | Set-Content -Encoding ASCII C:\Labforge\finance-files.b64
+@'
+# Writes Bob's finance files, with dates that fit today. It runs when Windows starts and once a day, and
+# does something only after three days, so the files never grow too old for the story.
+$ErrorActionPreference = "Stop"
+$mark = "C:\Labforge\finance-files.txt"
+$folder = "C:\Users\Public\Documents\Finance"
+if ((Test-Path $mark) -and (Get-Item $mark).LastWriteTime -gt (Get-Date).AddDays(-3) -and (Get-Item $mark).LastWriteTime -lt (Get-Date).AddDays(1)) { exit 0 }
+Add-Type -AssemblyName System.IO.Compression
+$now = Get-Date
+$english = [Globalization.CultureInfo]::InvariantCulture
+function Get-WorkDay([int]$Ago) {
+    $d = $now.AddDays(-$Ago)
+    while ($d.DayOfWeek -in "Saturday", "Sunday") { $d = $d.AddDays(-1) }
+    $d
+}
+$budget = $now.AddDays(-60).Year + 1
+$fill = [Text.RegularExpressions.MatchEvaluator]{
+    param($m)
+    $n = [int]$m.Groups[2].Value
+    $text = switch -CaseSensitive ($m.Groups[1].Value) {
+        "D" { (Get-WorkDay $n).ToString("d MMMM yyyy", $english) }
+        "I" { (Get-WorkDay $n).ToString("yyyy-MM-dd", $english) }
+        "F" { $now.AddDays($n).ToString("d MMMM yyyy", $english) }
+        "M" { $now.AddDays(1 - $now.Day).AddMonths(-$n).ToString("MMMM", $english) }
+        "Y" { [string]($budget - $n) }
+        "Z" { [string]$now.AddDays(-$n).Year }
+    }
+    if ($m.Groups[3].Length) { $text.PadRight($m.Length) } else { $text }
+}
+function Set-Dates([string]$Text) { [regex]::Replace($Text, "@([DIFMYZ])(\d+)@(~*)", $fill) }
+function Read-Entry($Entry) {
+    $in = $Entry.Open(); $out = New-Object IO.MemoryStream
+    try { $in.CopyTo($out); , $out.ToArray() } finally { $in.Dispose() }
+}
+# One byte is one letter here, in both directions. All the marks are plain letters.
+$bytes = [Text.Encoding]::GetEncoding(28591)
+$data = [Convert]::FromBase64String(((Get-Content C:\Labforge\finance-files.b64) -join ""))
+$zip = New-Object IO.Compression.ZipArchive((New-Object IO.MemoryStream(, $data)))
+$work = @{}
+foreach ($e in $zip.Entries) { $work[$e.FullName] = Read-Entry $e }
+New-Item -ItemType Directory -Force $folder | Out-Null
+# The names carry dates too, so the earlier set goes first.
+Get-Content $mark -ErrorAction SilentlyContinue | Where-Object { $_ } | ForEach-Object { Remove-Item -LiteralPath "$folder\$_" -Force -ErrorAction SilentlyContinue }
+$names = @()
+$i = 0
+foreach ($line in $bytes.GetString($work["ages.txt"]) -split "`r`n") {
+    $ago, $mask = $line -split "\|", 2
+    $name = Set-Dates $mask
+    $content = $work[$mask]
+    if ($name -match "\.(docx|xlsx)$") {
+        # Office files are zip files themselves.
+        $old = New-Object IO.Compression.ZipArchive((New-Object IO.MemoryStream(, $content)))
+        $store = New-Object IO.MemoryStream
+        $new = New-Object IO.Compression.ZipArchive($store, [IO.Compression.ZipArchiveMode]::Create, $true)
+        foreach ($part in $old.Entries) {
+            $raw = $bytes.GetBytes((Set-Dates $bytes.GetString((Read-Entry $part))))
+            $to = $new.CreateEntry($part.FullName).Open()
+            $to.Write($raw, 0, $raw.Length); $to.Dispose()
+        }
+        $new.Dispose(); $old.Dispose()
+        $content = $store.ToArray()
+    } else {
+        $content = $bytes.GetBytes((Set-Dates $bytes.GetString($content)))
+    }
+    $path = "$folder\$name"
+    [IO.File]::WriteAllBytes($path, $content)
+    $when = (Get-WorkDay ([int]$ago)).Date.AddHours(9 + ($i * 2) % 8).AddMinutes(($i * 17 + 6) % 60)
+    $file = Get-Item -LiteralPath $path
+    $file.CreationTime = $when.AddMinutes(-40)
+    $file.LastWriteTime = $when
+    $names += $name
+    $i++
+}
+Set-Content -Path $mark -Value $names -Encoding ASCII
+'@ | Set-Content -Encoding ASCII C:\Labforge\finance-files.ps1
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File C:\Labforge\finance-files.ps1
+if ($LASTEXITCODE -ne 0) { throw "harbour-pc: the finance files were not written" }
+Register-ScheduledTask -TaskName LabForgeFinanceFiles -Force -User SYSTEM -RunLevel Highest `
+    -Trigger (New-ScheduledTaskTrigger -AtStartup), (New-ScheduledTaskTrigger -Daily -At "06:10") `
+    -Action (New-ScheduledTaskAction -Execute powershell.exe -Argument "-NoProfile -ExecutionPolicy Bypass -File C:\Labforge\finance-files.ps1") | Out-Null
+{%- else %}
+
+if (-not (Test-Path "C:\Program Files\7-Zip\7z.exe")) {
+    $ProgressPreference = "SilentlyContinue"
+    [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+    $msi = "$env:TEMP\7zip.msi"
+    Invoke-WebRequest -UseBasicParsing -Uri "https://github.com/ip7z/7zip/releases/download/24.09/7z2409-x64.msi" -OutFile $msi
+    if ((Get-FileHash $msi -Algorithm SHA256).Hash -ne "ec6af1ea0367d16dde6639a89a080a524cebc4d4bedfe00ed0cac4b865a918d8") { throw "harbour-pc: the 7-Zip download is not the expected file" }
+    $p = Start-Process msiexec.exe -Wait -PassThru -ArgumentList "/i `"$msi`" /qn /norestart"
+    if ($p.ExitCode -ne 0 -and $p.ExitCode -ne 3010) { throw "harbour-pc: 7-Zip setup ended with code $($p.ExitCode)" }
+}
+{%- endif %}
+
+# Alice's account is known here only after this computer has joined the domain and restarted, so a task
+# asks every two minutes until it can make her an administrator.
+@'
+Start-Transcript -Path C:\Labforge\harbour-pc.log -Append | Out-Null
+try {
+    if ((Get-CimInstance Win32_ComputerSystem).Domain -ne "labforge.local") { throw "not in the domain yet" }
+    $sid = (New-Object System.Security.Principal.NTAccount("LABFORGE\alice")).Translate([System.Security.Principal.SecurityIdentifier]).Value
+    $group = (Get-LocalGroup -SID "S-1-5-32-544").Name
+    net localgroup $group LABFORGE\alice /add 2>$null | Out-Null
+    if (-not ((net localgroup $group) -match "LABFORGE\\alice")) { throw "alice is not an administrator yet" }
+    Write-Host "[+] harbour-pc: LABFORGE\alice ($sid) is an administrator here"
+    Unregister-ScheduledTask -TaskName LabForgeHarbourPc -Confirm:$false
+} catch {
+    Write-Host ("[!] harbour-pc: " + $_ + "; trying again in two minutes")
+}
+Stop-Transcript | Out-Null
+'@ | Set-Content -Encoding ASCII C:\Labforge\harbour-pc.ps1
+$again = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1) -RepetitionInterval (New-TimeSpan -Minutes 2)
+Register-ScheduledTask -TaskName LabForgeHarbourPc -Trigger $again -Force -User SYSTEM -RunLevel Highest `
+    -Action (New-ScheduledTaskAction -Execute powershell.exe -Argument "-NoProfile -ExecutionPolicy Bypass -File C:\Labforge\harbour-pc.ps1") | Out-Null
+}
+""".replace("__HARBOUR_FILES__", harbour_files.payload()),
     ),
     "project-share": _pwsh(
         "project-share",

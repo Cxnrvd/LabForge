@@ -1,0 +1,48 @@
+id: harbour-office-works
+kind: baseline
+title: The port authority works
+description: >
+  Read-only checks for the ToddyCat lab, run from Kali.
+fidelity: real
+check_only: true
+verify:
+  - type: command
+    name: The domain accepts alice
+    command: 'timeout 50 nxc smb DC01 -d labforge.local -u alice -p ''Summer2025!'' | grep -F ''[+]'''
+    expect_regex: 'labforge\.local.alice'
+    timeout: 60
+  - type: command
+    name: WKS01 is in the domain
+    command: 'timeout 50 nxc smb WKS01 -d labforge.local -u bob -p ''Hockey99'' | grep -F ''[+]'''
+    expect_regex: 'labforge\.local.bob'
+    timeout: 60
+  - type: command
+    name: alice is an administrator on WKS01
+    command: 'timeout 50 nxc smb WKS01 -d labforge.local -u alice -p ''Summer2025!'' | grep -F ''[+]'''
+    expect_regex: 'Pwn3d'
+    timeout: 60
+  - type: command
+    name: alice is an administrator on WKS02
+    command: 'timeout 50 nxc smb WKS02 -d labforge.local -u alice -p ''Summer2025!'' | grep -F ''[+]'''
+    expect_regex: 'Pwn3d'
+    timeout: 60
+  - type: command
+    name: alice can work in the IT share
+    command: 'timeout 50 nxc smb DC01 -d labforge.local -u alice -p ''Summer2025!'' --shares | grep -w IT'
+    expect_regex: 'READ,WRITE'
+    timeout: 60
+  - type: command
+    name: Bob has nine recent files and two old ones
+    command: 'timeout 80 nxc winrm --http-timeout 40 WKS02 -d labforge.local -u alice -p ''Summer2025!'' -x ''powershell -NoProfile -Command "$f = Get-ChildItem C:\Users\Public\Documents\Finance; $n = @($f | Where-Object LastWriteTime -gt (Get-Date).AddDays(-20)).Count; Write-Output files=$n/$($f.Count)"'''
+    expect_regex: 'files=9/11'
+    timeout: 90
+  - type: command
+    name: New scheduled tasks on WKS02 are written to its log
+    command: 'timeout 80 nxc winrm --http-timeout 40 WKS02 -d labforge.local -u alice -p ''Summer2025!'' -x ''auditpol /get /subcategory:{0CCE9227-69AE-11D9-BED3-505054503030}'''
+    expect_regex: 'Success'
+    timeout: 90
+  - type: command
+    name: 7-Zip is on WKS01
+    command: 'timeout 80 nxc winrm --http-timeout 40 WKS01 -d labforge.local -u alice -p ''Summer2025!'' -x ''dir "C:\Program Files\7-Zip\7z.exe"'''
+    expect_regex: '7z\.exe'
+    timeout: 90

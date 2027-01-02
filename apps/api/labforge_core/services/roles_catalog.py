@@ -15,7 +15,7 @@ _CATEGORY_IDS = {
     "Database": "mysql postgresql mongodb redis open-redis open-redis-sessions",
     "Attack": "kali-attack-tooling metasploit bloodhound crackmapexec impacket nmap password-cracking wifi-pentest-env burpsuite ssh-victim planted-box",
     "OT": "openplc modbus-tcp modbus-master rapidscada mqtt siemens-simatic schneider-modicon rockwell-allenbradley mediamtx rtsp-server motion hikvision dahua openplc-boiler openplc-conveyor openplc-substation fuxa-hmi fuxa-substations test-camera eng-workstation",
-    "Identity": "AD-Domain-Services lab-user domain-joined weak-ad-accounts help-desk-accounts office-staff office-day help-desk-tickets affiliate-accounts project-share telecom-accounts customer-portal mssql-express certificate-authority company-mail bank-mail office-users office-logins monitored-host public-dns domain-ready telecom-ready ad-cert-tools pivot-tools keycloak vault freeradius samba office rdp",
+    "Identity": "AD-Domain-Services lab-user domain-joined weak-ad-accounts help-desk-accounts office-staff office-day harbour-staff harbour-pc help-desk-tickets affiliate-accounts project-share telecom-accounts customer-portal mssql-express certificate-authority company-mail bank-mail office-users office-logins monitored-host public-dns domain-ready telecom-ready ad-cert-tools pivot-tools keycloak vault freeradius samba office rdp",
     "Network": "pfsense opnsense pfsense-emulator frr wan-router zone-firewall branch-workstation branch-fileserver iptables openwrt hostapd hostapd-second wifi-client DNS external network-monitor",
     "AI": "ollama openai anthropic huggingface langchain pytorch vllm ai-jailbreak-detector local-llm rag-chatbot qdrant",
 }

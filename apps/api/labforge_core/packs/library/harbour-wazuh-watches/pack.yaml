@@ -1,0 +1,43 @@
+id: harbour-wazuh-watches
+kind: baseline
+title: Wazuh watches the three Windows machines
+description: >
+  Read-only checks for the ToddyCat lab, run on the Wazuh server.
+fidelity: real
+check_only: true
+verify:
+  - type: command
+    name: The Wazuh page answers
+    command: 'curl -sk -m 20 -o /dev/null -w ''%{http_code}'' https://127.0.0.1/app/login'
+    expect_regex: '^(200|302)$'
+    timeout: 60
+  - type: command
+    name: DC01 is sending now
+    command: '/var/ossec/bin/agent_control -l | grep -i '' DC01,'''
+    expect_regex: 'Active'
+    timeout: 60
+  - type: command
+    name: WKS01 is sending now
+    command: '/var/ossec/bin/agent_control -l | grep -i '' WKS01,'''
+    expect_regex: 'Active'
+    timeout: 60
+  - type: command
+    name: WKS02 is sending now
+    command: '/var/ossec/bin/agent_control -l | grep -i '' WKS02,'''
+    expect_regex: 'Active'
+    timeout: 60
+  - type: command
+    name: New programs on WKS01 arrive
+    command: 'tail -c 60000000 /var/ossec/logs/alerts/alerts.json | grep ''"name":"WKS01"'' | grep -c ''"eventID":"4688"'''
+    expect_regex: '^[1-9][0-9]*$'
+    timeout: 60
+  - type: command
+    name: New programs on WKS02 arrive
+    command: 'tail -c 60000000 /var/ossec/logs/alerts/alerts.json | grep ''"name":"WKS02"'' | grep -c ''"eventID":"4688"'''
+    expect_regex: '^[1-9][0-9]*$'
+    timeout: 60
+  - type: command
+    name: Alice and Bob are at work
+    command: 'tail -c 60000000 /var/ossec/logs/alerts/alerts.json | grep -F ''notepad.exe'' | grep -oE ''"name":"WKS0[12]"'' | sort -u | wc -l'
+    expect_regex: '^2$'
+    timeout: 60

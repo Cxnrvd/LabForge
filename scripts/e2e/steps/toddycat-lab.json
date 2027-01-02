@@ -1,0 +1,46 @@
+{
+  "steps": [
+    {
+      "title": "Look at Bob's files from Kali as alice",
+      "on_node": "kali",
+      "command": "smbclient //WKS02/C$ -U 'LABFORGE/alice%Summer2025!' -t 30 -c 'cd Users\\Public\\Documents\\Finance; ls' | tee /tmp/bob.txt",
+      "verify": {
+        "kind": "exec",
+        "on_node": "kali",
+        "command": "grep -q 'Tender LPA-014 evaluation.docx' /tmp/bob.txt"
+      }
+    },
+    {
+      "title": "Create a harmless task on WKS02 from WKS01",
+      "on_node": "kali",
+      "command": "nxc winrm --http-timeout 50 WKS01 -d labforge.local -u alice -p 'Summer2025!' -x 'schtasks /create /s WKS02 /u LABFORGE\\alice /p Summer2025! /tn lab-check /ru system /sc daily /st 23:59 /tr whoami.exe /f' | tee /tmp/task.txt",
+      "verify": {
+        "kind": "exec",
+        "on_node": "kali",
+        "command": "grep -q SUCCESS /tmp/task.txt"
+      }
+    },
+    {
+      "title": "Wazuh saw the new task",
+      "verify": {
+        "kind": "exec",
+        "on_node": "siem",
+        "command": "for i in $(seq 1 12); do sudo tail -c 20000000 /var/ossec/logs/alerts/alerts.json | grep '\"name\":\"WKS02\"' | grep '\"id\":\"60228\"' | grep -q lab-check && exit 0; sleep 5; done; exit 1"
+      }
+    },
+    {
+      "title": "Take the task away again",
+      "on_node": "kali",
+      "command": "nxc winrm --http-timeout 50 WKS01 -d labforge.local -u alice -p 'Summer2025!' -x 'schtasks /delete /s WKS02 /u LABFORGE\\alice /p Summer2025! /tn lab-check /f' | tee /tmp/task.txt",
+      "verify": {
+        "kind": "exec",
+        "on_node": "kali",
+        "command": "grep -q SUCCESS /tmp/task.txt"
+      }
+    }
+  ],
+  "break": {
+    "on_node": "kali",
+    "command": "nxc winrm --http-timeout 40 WKS02 -d labforge.local -u Administrator -p 'Passw0rd!Lab' -x 'net stop WazuhSvc' | grep -qi stopped && sleep 20"
+  }
+}
