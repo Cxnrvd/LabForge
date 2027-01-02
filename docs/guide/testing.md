@@ -36,7 +36,7 @@ A lab is **Supported** when it was built twice, **Run the checks** said **Proven
 | [Redis Miners](labs/redis-miner-lab.md) | Docker | 7 GB | Passed (ef1a314) | Passed (ef1a314) | Proven, both times | Nothing left | Supported |
 | [WordPress Backdoor](labs/wordpress-backdoor-lab.md) | Docker | 7.5 GB | Passed (ef1a314) | Passed (ef1a314) | Proven, both times | Nothing left | Supported |
 | [Help Desk Call](labs/help-desk-call-lab.md) | VMware | 12 GB | Passed (ef1a314) | Passed (ef1a314) | Proven, both times | Nothing left | Supported |
-| [Wind Farm Attack](labs/wind-farm-lab.md) | Docker | 9.2 GB | Not yet | Not yet | Not yet | Not yet | Experimental |
+| [Wind Farm Attack](labs/wind-farm-lab.md) | Docker | 9.2 GB | Passed (ef1a314) | Passed (ef1a314) | Proven, both times | Nothing left | Supported |
 | [npm Worm](labs/npm-worm-lab.md) | Docker | 7.5 GB | Passed (ef1a314) | Passed (ef1a314) | Proven, both times | Nothing left | Supported |
 
 - 16 of the 17 Docker labs also run in the app on GitHub when LabForge changes. The VMware labs were tested on Windows with VMware Workstation, and GitHub repeats as much of them as it can.
