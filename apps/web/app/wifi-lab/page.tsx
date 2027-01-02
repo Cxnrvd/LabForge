@@ -255,7 +255,9 @@ export default function WifiLabPage(): React.ReactElement {
               id: `usb-${a.hostname}`,
               title: `Adapter for ${a.hostname}`,
               state: "warn",
-              detail: `${a.vendor}:${a.product} not detected. Plug it in, then rescan.`,
+              detail:
+                `${a.vendor}:${a.product} not detected. Plug it in, then rescan.` +
+                (a.hostname === "kali-wifi" ? " Not needed when you launch with your own machine." : ""),
             },
       );
     }
@@ -602,7 +604,7 @@ export default function WifiLabPage(): React.ReactElement {
               >
                 <h2 className="mb-1 text-sm font-semibold">Attacker toolkit</h2>
                 <p className="mb-3 text-xs text-muted-foreground">
-                  Tools the run sheet uses on kali-wifi.
+                  Tools the run sheet uses on kali-wifi, or on your own Kali.
                 </p>
                 <div className="flex flex-wrap gap-1.5">
                   {tools.map((t) => (

@@ -403,8 +403,8 @@ def test_every_lab_with_an_attacker_is_built_without_it():
     for topology in list_templates():
         attackers = [n for n in topology.nodes if n.type.value == "attacker"]
         out = lab_gateway.replace_attacker(topology)
-        if topology.id == "wifi-lab" or not attackers:
-            assert out == topology, topology.id  # the Wi-Fi of that lab is inside its Kali
+        if not attackers:
+            assert out == topology, topology.id
             continue
         name = attackers[0].config.hostname
         if topology.provider.value == "docker":
@@ -414,9 +414,22 @@ def test_every_lab_with_an_attacker_is_built_without_it():
             assert attached["ipv4_address"] == attackers[0].config.ip, topology.id
             assert name not in str([s.get("depends_on") for s in services.values()]), topology.id
         else:
-            vagrantfile = generate_artifacts(out).vagrantfile
-            assert f'"{name}"' not in vagrantfile, topology.id
+            lines = generate_artifacts(out).vagrantfile.splitlines()
+            assert not [x for x in lines if f'"{name}"' in x and not x.startswith("#")], topology.id
             assert f'"{name}"' in generate_artifacts(topology).vagrantfile, topology.id
+
+
+def test_the_wifi_lab_takes_your_own_kali(tmp_path):
+    out = lab_gateway.replace_attacker(get_template("wifi-lab"))
+    vagrantfile = generate_artifacts(out).vagrantfile
+    assert "0x0e8d" not in vagrantfile  # its adapter is free for your machine
+    assert "0x0bda" in vagrantfile and "0x007a" in vagrantfile  # the access points keep theirs
+    (tmp_path / "topology.json").write_text(out.model_dump_json())
+    lab_gateway.write_vm_checks(out, tmp_path)
+    info = lab_gateway.vm_connect_info(tmp_path)
+    assert info["wifi"] and info["address"] == "10.71.0.10" and info["has_checks"]
+    for tool in ("aircrack-ng", "hcxdumptool", "hcxtools", "mdk4", "eaphammer", "hostapd-wpe"):
+        assert tool in info["commands"]["wifi_tools"]
 
 
 def test_the_vm_firewall_rules_still_know_the_attackers_address():

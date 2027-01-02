@@ -188,10 +188,6 @@ def bind_ip(bind: str) -> str:
 
 # ------------------------------------------------------------------ instead of the lab's attacker
 
-#: An attacker with one of these has a part of the lab inside it, so it stays.
-_STAYS = {"wifi-pentest-env"}
-
-
 def own_node(topology: LabConfig) -> TopologyNode | None:
     """The place your own machine has in the lab, when it replaces the lab's attacker."""
     return next((n for n in topology.nodes if n.own_machine), None)
@@ -203,10 +199,7 @@ def replace_attacker(topology: LabConfig) -> LabConfig:
     The node stays in the plan as a place outside the lab, so firewall rules still know its address.
     """
     out = topology.model_copy(deep=True)
-    attackers = [
-        n for n in out.nodes
-        if n.type == NodeType.ATTACKER and not {r.split("@")[0] for r in n.config.roles} & _STAYS
-    ]
+    attackers = [n for n in out.nodes if n.type == NodeType.ATTACKER]
     if not attackers or len(out.nodes) == len(attackers):
         return out
     gone = {n.config.hostname for n in attackers} | {n.id for n in attackers}
@@ -397,6 +390,11 @@ def _free_vm_address(net: ipaddress.IPv4Network, used: set[str]) -> str | None:
     return None
 
 
+# What the lab's own Wi-Fi Kali gets on top of a normal Kali.
+_WIFI_TOOLS = (
+    "sudo apt update && sudo apt install -y iw rfkill usbutils firmware-mediatek aircrack-ng hcxdumptool hcxtools mdk4 eaphammer hostapd-wpe"
+)
+
 CHECKS_FILE = "own-machine/labforge-checks.sh"
 
 
@@ -422,7 +420,7 @@ def write_vm_checks(topology: LabConfig, workspace: Path) -> None:
         return
     body = f"""#!/bin/bash
 # The checks of this lab that run from the attacker's side. They only look, they change nothing in the lab.
-# Run it on your own machine: bash labforge-checks.sh
+# Run it on your own machine: sudo bash labforge-checks.sh
 t=$(mktemp)
 trap 'rm -f "$t"' EXIT
 cat > "$t" <<'LABFORGE_CHECKS'
@@ -454,6 +452,7 @@ def vm_connect_info(workspace: Path) -> dict[str, Any] | None:
     used = {str(n.config.ip) for n in topology.nodes}
     notes = []
     roles = {r.split("@")[0] for r in attacker.config.roles} if attacker else set()
+    wifi = "wifi-pentest-env" in roles
     if own is not None:
         address: str | None = str(here)
         notes.append(f"Your machine has the place and the address of {own.config.hostname}, which was not built.")
@@ -486,6 +485,7 @@ def vm_connect_info(workspace: Path) -> dict[str, Any] | None:
     return {
         "kind": "vm",
         "replaced": own.config.hostname if own is not None else None,
+        "wifi": wifi,
         "has_checks": (workspace / CHECKS_FILE).is_file(),
         "network": _network_name(workspace, net),
         "subnet": str(net),
@@ -497,6 +497,8 @@ def vm_connect_info(workspace: Path) -> dict[str, Any] | None:
                     "&& sudo nmcli con up labforge",
             "test": test,
             "names": _names_command(hosts),
+            "wifi_tools": _WIFI_TOOLS if wifi else None,
+            "wifi_test": "sudo rfkill unblock all; iw dev" if wifi else None,
             "leave": "sudo nmcli con delete labforge; sudo sed -i '/# labforge$/d' /etc/hosts",
             "windows_find": "Get-NetAdapter",
             "windows_join": f"New-NetIPAddress -InterfaceAlias 'Ethernet1' -IPAddress {address} -PrefixLength 24",
@@ -509,6 +511,8 @@ def vm_connect_info(workspace: Path) -> dict[str, Any] | None:
             "It is a real place on the network: ping, every kind of scan and connections back to your machine all work.",
             "Keep the first adapter of your machine as it is. That one is for the internet.",
             *([f"For a second machine, use {second}."] if second and not topology.enforce_edges else []),
-            "Only VMs on this computer can join. A separate laptop cannot reach this network.",
+            "A Kali on another computer can attack the Wi-Fi with its own adapter too, when it is near the access points. "
+            "It cannot reach the cable side of the lab directly." if wifi
+            else "Only VMs on this computer can join. A separate laptop cannot reach this network.",
         ],
     }

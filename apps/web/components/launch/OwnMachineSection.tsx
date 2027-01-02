@@ -29,7 +29,7 @@ export function OwnMachineSection({
   provider,
   internalOnly,
   attacker,
-  keepsAttacker,
+  needsWifi,
 }: {
   value: OwnMachineOptions;
   onChange: (v: OwnMachineOptions) => void;
@@ -37,8 +37,8 @@ export function OwnMachineSection({
   internalOnly: boolean;
   /** The lab's own attacker, which is left out when your machine takes its place. */
   attacker: { hostname: string; memoryMb: number } | null;
-  /** The attacker is part of the lab itself and cannot be left out. */
-  keepsAttacker: boolean;
+  /** The attacker works over Wi-Fi, so your machine needs an adapter. */
+  needsWifi: boolean;
 }): React.ReactElement {
   const addressesQ = useQuery({
     queryKey: ["host-addresses"],
@@ -49,9 +49,8 @@ export function OwnMachineSection({
   const addresses = addressesQ.data?.addresses ?? [];
   const problem = ownMachineProblem(value, addressesQ.data ? addresses.map((a) => a.ip) : null);
   const isDocker = provider === "docker";
-  const unavailable = keepsAttacker
-    ? "The Wi-Fi of this lab lives inside its own Kali, so that one is always used."
-    : isDocker && internalOnly
+  const unavailable =
+    isDocker && internalOnly
       ? "This lab has an analysis role, so its network is internal-only and cannot take a connection from outside."
       : null;
   const vmChoice = addresses.find((a) => a.kind === "vmware" || a.kind === "virtualbox");
@@ -73,13 +72,18 @@ export function OwnMachineSection({
               <Plug className="h-4 w-4" aria-hidden /> Use my own machine
             </span>
             <span className="block text-xs text-muted-foreground">
-              {attacker && !keepsAttacker
+              {attacker
                 ? `Use the Kali (or any machine) you already have. ${attacker.hostname} is not built, which saves ${(attacker.memoryMb / 1024).toFixed(1).replace(/\.0$/, "")} GB of memory, and your machine takes its place.`
                 : "Bring the Kali (or any machine) you already have into this lab."}{" "}
               {isDocker ? "LabForge adds one small gateway machine. " : ""}The Monitor page shows how to connect once the lab is up.
             </span>
           </span>
         </label>
+        {value.enabled && needsWifi && (
+          <p className="mt-2 text-xs text-muted-foreground">
+            Your machine needs its own USB Wi-Fi adapter with monitor mode. The two access points still need theirs on this computer.
+          </p>
+        )}
         {unavailable && <p className="mt-2 text-xs text-muted-foreground">{unavailable}</p>}
 
         {value.enabled && !unavailable && isDocker && (

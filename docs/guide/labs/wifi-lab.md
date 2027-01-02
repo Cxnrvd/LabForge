@@ -7,6 +7,8 @@ Real access points on USB adapters: open, WEP, WPA2, WPA3, WPS, hidden, MAC filt
 | 5 | 13 GB | VMware | Intermediate |
 
 > Needs three USB Wi-Fi adapters: MediaTek for Kali, Realtek RTL8188FU and AltoBeam for the two access points.
+>
+> You can also [use your own Kali](../own-machine.md) with any adapter that does monitor mode and injection.
 
 ## What it covers
 

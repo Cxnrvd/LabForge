@@ -87,10 +87,13 @@ export function LaunchDialog(): React.ReactElement {
   const providerInfo = new Map((providersQ.data?.providers ?? []).map((p) => [p.id, p]));
   const better = (providersQ.data?.providers ?? []).find((p) => p.usable && p.recommended);
   const selectedInfo = providerInfo.get(provider);
+  const [ownMachine, setOwnMachine] = React.useState<OwnMachineOptions>({ enabled: false, bind: "loopback", public_key: "" });
+  // With your own machine, the lab's attacker is not built: it needs no memory and no adapter here.
+  const builtNodes = (topology?.nodes ?? []).filter((n) => !(ownMachine.enabled && n.type === "attacker"));
   const windowsCount = (topology?.nodes ?? []).filter((n) => String(n.config.os).startsWith("windows")).length;
   const dockerPreflight = useQuery({
-    queryKey: ["host-preflight", windowsCount, totalRamForQuery(topology)],
-    queryFn: () => api.preflight({ windowsGuests: windowsCount, memoryMb: totalRamForQuery(topology) || undefined }),
+    queryKey: ["host-preflight", windowsCount, totalRamForQuery({ nodes: builtNodes })],
+    queryFn: () => api.preflight({ windowsGuests: windowsCount, memoryMb: totalRamForQuery({ nodes: builtNodes }) || undefined }),
     enabled: open && provider === "docker",
     refetchInterval: open ? 10_000 : false,
   });
@@ -105,7 +108,7 @@ export function LaunchDialog(): React.ReactElement {
   // Nodes that asked for a host USB device via the wifi-pentest-env role (or
   // any role ending in "-usb-passthrough", for future device roles). Only
   // meaningful on a VM provider — Docker doesn't go through Vagrant/VBoxManage.
-  const usbNodes = (topology?.nodes ?? []).filter((n) =>
+  const usbNodes = builtNodes.filter((n) =>
     (n.config.roles ?? []).some(
       (r) => r === "wifi-pentest-env" || r === "hostapd" || /-usb-passthrough(@|$)/.test(r),
     ),
@@ -124,7 +127,7 @@ export function LaunchDialog(): React.ReactElement {
     }));
   };
 
-  const totalRam = (topology?.nodes ?? []).reduce((a, n) => a + (n.config.memory_mb ?? 0), 0);
+  const totalRam = builtNodes.reduce((a, n) => a + (n.config.memory_mb ?? 0), 0);
   const totalCpu = (topology?.nodes ?? []).reduce((a, n) => a + (n.config.cpus ?? 0), 0);
   const freeMb =
     host.data?.memory.total_mb != null && host.data.memory.used_mb != null
@@ -191,11 +194,9 @@ export function LaunchDialog(): React.ReactElement {
     });
   }
 
-  const [ownMachine, setOwnMachine] = React.useState<OwnMachineOptions>({ enabled: false, bind: "loopback", public_key: "" });
   const ownProblem = ownMachineProblem(ownMachine, null);
   const attackerNode = topology?.nodes.find((n) => n.type === "attacker") ?? null;
-  const keepsAttacker = (attackerNode?.config.roles ?? []).some((r) => r.split("@")[0] === "wifi-pentest-env");
-  const ownActive = ownMachine.enabled && !keepsAttacker;
+  const ownActive = ownMachine.enabled;
   const ownDocker = ownActive && provider === "docker";
   if (ownDocker && ownMachine.bind === "loopback") {
     checks.push({
@@ -333,7 +334,7 @@ export function LaunchDialog(): React.ReactElement {
           <div className="mb-2 flex items-baseline justify-between">
             <h3 className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">Machines</h3>
             <span className="text-xs text-muted-foreground">
-              {topology?.nodes.length ?? 0} machines · {formatSize(totalRam)} RAM · {totalCpu} CPU
+              {builtNodes.length} machines · {formatSize(totalRam)} RAM · {totalCpu} CPU
             </span>
           </div>
           <div className="overflow-hidden rounded-xl border border-border">
@@ -404,7 +405,8 @@ export function LaunchDialog(): React.ReactElement {
         )}
 
         <OwnMachineSection value={ownMachine} onChange={setOwnMachine} provider={provider} internalOnly={false}
-          attacker={attackerNode ? { hostname: attackerNode.config.hostname, memoryMb: attackerNode.config.memory_mb } : null} keepsAttacker={keepsAttacker} />
+          attacker={attackerNode ? { hostname: attackerNode.config.hostname, memoryMb: attackerNode.config.memory_mb } : null}
+          needsWifi={(attackerNode?.config.roles ?? []).some((r) => r.split("@")[0] === "wifi-pentest-env")} />
 
         <section aria-label="Images">
           <div className="mb-2 flex items-baseline justify-between">

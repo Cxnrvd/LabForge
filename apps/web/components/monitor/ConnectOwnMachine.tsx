@@ -55,6 +55,18 @@ function JoinVmLab({ info, labId }: { info: VmJoinInfo; labId: number }): React.
           </span>
         </summary>
         <div className="mt-3 grid gap-3">
+          {info.wifi && (
+            <div className="grid gap-3 rounded-lg bg-muted/40 p-3">
+              <p className="text-xs">
+                <strong>First, the Wi-Fi.</strong> This lab is attacked over the air, so your machine needs a USB Wi-Fi adapter that can do monitor
+                mode and packet injection on 2.4 GHz. Plug it in, then hand it to your VM: in VMware, VM, Removable Devices, your adapter, Connect.
+                Leave the adapters of ap-target and ap-second where they are.
+              </p>
+              {info.commands.wifi_tools && <CopyLine label="Install the tools this lab uses" text={info.commands.wifi_tools} />}
+              {info.commands.wifi_test && <CopyLine label="See if your adapter is there (it shows an interface such as wlan0)" text={info.commands.wifi_test} />}
+              <p className="text-xs">The steps below add the cable side: the portal, RADIUS and Wazuh.</p>
+            </div>
+          )}
           <p className="text-xs">
             1. In VMware or VirtualBox, add a second network adapter to your own VM and connect it to <strong>{network}</strong>.
             {info.network === null && " Look at the second adapter of any lab machine to see which one that is."}
@@ -79,7 +91,7 @@ function JoinVmLab({ info, labId }: { info: VmJoinInfo; labId: number }): React.
                 <Download className="mr-1 h-4 w-4" aria-hidden /> Download checks
               </Button>
               <span className="text-xs text-muted-foreground">
-                Copy the file to your machine and run: <code className="font-mono">bash labforge-checks.sh</code>
+                Copy the file to your machine and run: <code className="font-mono">sudo bash labforge-checks.sh</code>
               </span>
             </div>
           )}

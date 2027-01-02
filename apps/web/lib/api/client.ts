@@ -222,6 +222,8 @@ export interface VmJoinInfo {
   replaced: string | null;
   /** The left-out attacker's checks can be downloaded as a script. */
   has_checks: boolean;
+  /** The lab is attacked over Wi-Fi, so the machine needs a Wi-Fi adapter of its own. */
+  wifi: boolean;
   /** What VMware calls the network, such as VMnet2, or null when it is not known yet. */
   network: string | null;
   subnet: string;
@@ -231,6 +233,8 @@ export interface VmJoinInfo {
     join: string;
     test: string;
     names: string;
+    wifi_tools: string | null;
+    wifi_test: string | null;
     leave: string;
     windows_find: string;
     windows_join: string;

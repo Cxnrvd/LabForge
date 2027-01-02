@@ -17,7 +17,7 @@ back to your machine all work. The panel also has the commands for a Windows mac
 it to the lab's domain.
 
 Some checks of a lab run from the attacker's side. Without the lab's own attacker, the panel gives you
-those checks as a small script to run on your machine. It needs the tools Kali comes with.
+those checks as a small script to run on your machine. Run it with `sudo`. It needs the tools Kali comes with.
 
 If you launched with the lab's own attacker and want to add a machine later, the panel is there too
 and shows a free address.
@@ -34,7 +34,10 @@ the panel and open the tunnel with the command it shows.
 
 ## Labs where it differs
 
-- **Wi-Fi Lab:** its Wi-Fi lives inside its own Kali, so that one is always used.
+- **WiFi Lab:** your machine needs its own USB Wi-Fi adapter that can do monitor mode and packet
+  injection on 2.4 GHz. Hand it to your VM in VMware (VM, Removable Devices). The panel has the command
+  that installs the tools. The two access points still need their adapters on the computer with the lab.
+  A Kali on another computer near the access points can attack the Wi-Fi too.
 - **Malware Triage:** it is closed on purpose, so nothing from outside can join it.
 - **Fake CAPTCHA:** the lab's Kali is also the web server of the fake page. With your own machine, that
   is your job: put the page on port 80 of your machine.
